@@ -947,7 +947,7 @@ module Beryl::CLI::Apply
   # Pose DNS de la primitive `dns-record` : zone de la société de l'hôte
   # (la plus longue qui contient le nom), son `dns_provider`, les
   # identifiants du coffre déjà appliqués pour l'hôte. Mêmes validations que
-  # `beryl dns-record`.
+  # `beryl dns record`.
   def self.dns_hook(config_root : String, host : Beryl::Config::ResolvedHost) : Beryl::Apply::DnsHook
     ->(fqdn : String, type : String, target : String, dry_run : Bool) do
       root = Beryl::Config::Root.load(config_root)

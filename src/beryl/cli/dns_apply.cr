@@ -8,7 +8,7 @@ require "./scope"
 
 module Beryl::CLI
   # Cœur partagé du nommage DNS multi-provider (ADR-014), extrait de
-  # `beryl dns` pour que `beryl scan --dns` ET `beryl dns` posent les
+  # `beryl dns host` pour que `beryl scan --dns` ET `beryl dns host` posent les
   # records EXACTEMENT de la même façon :
   #
   #   - forward A/AAAA  → via le **dns_provider** de la zone
@@ -30,7 +30,7 @@ module Beryl::CLI
   module DnsApply
     extend self
 
-    # Issue d'une tentative de nommage. `beryl dns` la traduit en code
+    # Issue d'une tentative de nommage. `beryl dns host` la traduit en code
     # de sortie ; `scan --dns` s'en sert pour continuer en best-effort
     # (le DNS est SECONDAIRE par rapport au scan disques + write).
     enum Outcome
@@ -56,11 +56,11 @@ module Beryl::CLI
     # Pose / resynchronise le DNS de `host` (déjà résolu, credentials
     # déjà appliqués par l'appelant via `apply_all_credentials_to_env!`).
     #
-    # `cmd` préfixe les messages (« beryl dns » ou « beryl scan ») pour
+    # `cmd` préfixe les messages (« beryl dns host » ou « beryl scan ») pour
     # que la sortie reste juste selon l'appelant.
     #
     # Ne lève PAS sur un échec de forward : retourne `Outcome::Failed`.
-    # L'appelant décide si c'est bloquant (`beryl dns`) ou best-effort
+    # L'appelant décide si c'est bloquant (`beryl dns host`) ou best-effort
     # (`scan --dns`).
     # Pose le forward A/AAAA via le dns_provider RÉEL de la zone
     # (`host.dns_provider`), puis refresh. C'est la brique multi-provider
@@ -250,7 +250,7 @@ module Beryl::CLI
         STDERR.puts "#{cmd} : forward DNS posé ✓, mais des étapes SECONDAIRES ont échoué :"
         warnings.each { |msg| STDERR.puts "  ⚠ #{msg}" }
         STDERR.puts "  (Le host reste joignable par son nom — ces étapes sont secondaires.)"
-        STDERR.puts "  → pour rejouer le reverse quand l'API répond : beryl dns #{Beryl::CLI::AccountUtils.host_ref(host)} --apply"
+        STDERR.puts "  → pour rejouer le reverse quand l'API répond : beryl dns host #{Beryl::CLI::AccountUtils.host_ref(host)} --apply"
       end
       Result.new(Outcome::Applied, short, warnings)
     end

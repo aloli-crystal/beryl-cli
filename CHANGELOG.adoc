@@ -9,6 +9,28 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl dns` en sous-commandes, `beryl terminate` (0.6.202)
+
+* ⚠️ `beryl dns <sous-commande>` : `host` (ex-`beryl dns <host>`),
+  `alias` (ex-`beryl dns-alias`), `record` (ex-`beryl dns-record`) et
+  `purge`. `beryl dns-alias` et `beryl dns-record` n'existent plus ; une
+  sous-commande absente ou inconnue est refusée, jamais prise pour un nom
+  de serveur.
+* `beryl dns purge <portée> [--zone=a,b] [--name=x,y]` : retire des zones
+  les A/AAAA vers les IP des serveurs rendus, les CNAME vers leurs noms, et
+  les noms donnés par `--name` ; zone du domaine des serveurs, ou `--zone`.
+  Essai à blanc par défaut.
+* `beryl terminate <portée> [--undo]` : arrête la facturation de serveurs
+  OVH rendus (plus de renouvellement, serveur supprimé par OVH à son
+  échéance ; rien de remboursé, un engagement reste dû). Essai à blanc par
+  défaut, `--apply` demande OUI ; `--undo` rétablit le renouvellement
+  jusqu'à l'échéance. Échéance et engagement écrits au format de la langue
+  de l'utilisateur (`Beryl::I18n.date`).
+* `beryl wipe` (et toute commande `fresh_only`) : un refus sur une portée
+  qui contient des serveurs installés nomme la ligne à ajouter
+  (`installed: false`) et la fiche de chacun, ou le `_defaults.yml` du
+  groupe.
+
 === vRack imité par WireGuard (0.6.201)
 
 * `vrack.transport: wireguard` : réseau privé imité par un

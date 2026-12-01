@@ -104,6 +104,15 @@ describe Beryl::CLI::Scope do
       Beryl::CLI::Scope.fan_out("wipe", FAN_FIXTURE, ["web"], ["web"], fresh_only: true) { |_| 0 }.should eq 1
     end
 
+    it "fresh_only : le refus nomme la ligne à ajouter et la fiche de chaque serveur installé" do
+      root = Beryl::Config::Root.load(FAN_FIXTURE)
+      installed = Beryl::CLI::Info.scoped_hosts(root, "web").select(&.installed?)
+      hint = Beryl::CLI::Scope.fresh_only_hint("wipe", installed)
+      hint.should contain "`installed: false`"
+      installed.each { |h| hint.should contain h.node.source_path }
+      hint.should contain File.join(File.dirname(installed.first.node.source_path), "_defaults.yml")
+    end
+
     it "fresh_only : un serveur installé nommé seul reste possible" do
       Beryl::CLI::Scope.fan_out("wipe", FAN_FIXTURE, ["db01"], ["db01"], fresh_only: true) { |_| 0 }.should be_nil
     end

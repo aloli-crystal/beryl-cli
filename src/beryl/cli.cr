@@ -13,9 +13,7 @@ require "./cli/vrack"
 require "./cli/scan"
 require "./cli/info"
 require "./cli/fmt"
-require "./cli/dns"
-require "./cli/dns_alias"
-require "./cli/dns_record"
+require "./cli/dns_commands"
 require "./cli/init"
 require "./cli/add_provider"
 require "./cli/add_domain"
@@ -39,6 +37,7 @@ require "./cli/build_status"
 require "./cli/pg_upgrade"
 require "./cli/session_log"
 require "./cli/monitoring"
+require "./cli/terminate"
 
 # Point d'entrée CLI de beryl.
 #
@@ -151,15 +150,14 @@ module Beryl::CLI
     when "rescue"             then Beryl::CLI::Rescue.run(config_root, sub_args)
     when "boot-hd"            then Beryl::CLI::BootHd.run(config_root, sub_args)
     when "wipe"               then Beryl::CLI::Wipe.run(config_root, sub_args)
+    when "terminate"          then Beryl::CLI::Terminate.run(config_root, sub_args)
     when "bootstrap"          then Beryl::CLI::Bootstrap.run(config_root, sub_args)
     when "build-status"       then Beryl::CLI::BuildStatus.run(config_root, sub_args)
     when "follow-install"     then Beryl::CLI::FollowInstall.run(config_root, sub_args)
     when "scan"               then Beryl::CLI::Scan.run(config_root, sub_args)
     when "info"               then Beryl::CLI::Info.run(config_root, sub_args)
     when "fmt"                then Beryl::CLI::Fmt.run(config_root, sub_args)
-    when "dns"                then Beryl::CLI::Dns.run(config_root, sub_args)
-    when "dns-alias"          then Beryl::CLI::DnsAlias.run(config_root, sub_args)
-    when "dns-record"         then Beryl::CLI::DnsRecord.run(config_root, sub_args)
+    when "dns"                then Beryl::CLI::DnsCommands.run(config_root, sub_args)
     when "sync"               then Beryl::CLI::Apply.run(config_root, sub_args)
     when "rotate-key"         then Beryl::CLI::RotateKey.run(config_root, sub_args)
     when "vrack"              then Beryl::CLI::Vrack.run(config_root, sub_args)
@@ -201,9 +199,7 @@ module Beryl::CLI
     {"boot-hd", "bh", "Bascule sur le disque via l'API (inverse rescue)"},
     {"bootstrap", "b", "Installe FreeBSD 15 (mfsBSD-in-QEMU)"},
     {"build-status", "bst", "État des builds de paquets poudriere d'un builder (en cours, échecs, durées)"},
-    {"dns", "", "Pose les records DNS (forward + reverse + rename)"},
-    {"dns-alias", "", "Pose un alias DNS A/AAAA <label>.<zone> → IP d'un host (forward seul ; ex. failover headscale)"},
-    {"dns-record", "", "Pose un enregistrement DNS quelconque (A, AAAA, CNAME, MX, TXT) dans une zone gérée"},
+    {"dns", "", "Zones DNS : enregistrements d'un host, alias, enregistrement quelconque, purge des serveurs rendus (sous-commandes)"},
     {"env", "e", "Gère le coffre de credentials chiffré (.env.toml.age)"},
     {"fmt", "", "Normalise les host.yml (clés triées, commentaires gardés, FQDN en tête)"},
     {"follow-install", "fi", "Suit l'installation FreeBSD en cours"},
@@ -229,6 +225,7 @@ module Beryl::CLI
     {"sync", "sy", "Synchronise packages/users/clés SSH (recettes) — ex-`apply`"},
     {"status", "st", "État pools / services chiffrés d'un host"},
     {"tang-enroll", "te", "Enrôle les pools chiffrés via Tang"},
+    {"terminate", "", "Arrête la facturation de serveurs OVH rendus (supprimés à l'échéance ; --undo) — DRY-RUN par défaut"},
     {"update", "", "pkg update (rafraîchit le catalogue) sur une portée"},
     {"upgrade", "", "pkg upgrade sur une portée — DRY-RUN par défaut, --apply pour exécuter"},
     {"unlock", "u", "Déverrouille les pools chiffrés (clé du coffre ou du poste → SSH ; --key-file pour le séquestre)"},
@@ -296,7 +293,7 @@ module Beryl::CLI
     when "scan"           then Beryl::CLI::Scan.run(config_root, ["--help"])
     when "info"           then Beryl::CLI::Info.run(config_root, ["--help"])
     when "fmt"            then Beryl::CLI::Fmt.run(config_root, ["--help"])
-    when "dns"            then Beryl::CLI::Dns.run(config_root, ["--help"])
+    when "dns"            then Beryl::CLI::DnsCommands.run(config_root, ["--help"])
     when "sync"           then Beryl::CLI::Apply.run(config_root, ["--help"])
     when "prep-rescue"    then Beryl::CLI::PrepRescue.run(["--help"])
     when "bake-seed"      then Beryl::CLI::BakeSeed.run(["--help"])
@@ -308,6 +305,7 @@ module Beryl::CLI
     when "host-keys"      then Beryl::CLI::HostKeysImport.run(config_root, ["--help"])
     when "status"         then Beryl::CLI::Status.run(config_root, ["--help"])
     when "tang-enroll"    then Beryl::CLI::TangEnroll.run(config_root, ["--help"])
+    when "terminate"      then Beryl::CLI::Terminate.run(config_root, ["--help"])
     when "zpool-create"   then Beryl::CLI::ZpoolCreate.run(config_root, ["--help"])
     when "env"            then Beryl::CLI::Env.run(config_root, ["--help"])
     when "keys"           then Beryl::CLI::Keys.run(config_root, ["--help"])

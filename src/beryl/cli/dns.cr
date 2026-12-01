@@ -5,7 +5,7 @@ require "./dns_apply"
 require "./account_utils"
 
 module Beryl::CLI
-  # `beryl dns <host>` — pose / resynchronise les enregistrements DNS d'un
+  # `beryl dns host <host>` — pose / resynchronise les enregistrements DNS d'un
   # host DÉJÀ déclaré, indépendamment du scan. À lancer quand on a oublié
   # `scan --dns`, après un changement d'IP, ou pour reposer un reverse.
   #
@@ -35,7 +35,7 @@ module Beryl::CLI
       positional = [] of String
 
       parser = OptionParser.new do |p|
-        p.banner = "Usage: beryl dns <host> [options]\n\n" \
+        p.banner = "Usage: beryl dns host <host> [options]\n\n" \
                    "Pose les records DNS d'un host : forward (A/AAAA) via le dns_provider\n" \
                    "de la zone, reverse (PTR) + rename via le compute provider."
         p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
@@ -52,13 +52,13 @@ module Beryl::CLI
       all_args = args.dup
       Beryl::CLI.handle_option_errors(parser).parse(args)
       # Plusieurs serveurs (liste, groupe, domaine, société) : rejouée pour chacun.
-      if code = Beryl::CLI::Scope.fan_out("dns", config_root, all_args, positional) { |a| run(config_root, a) }
+      if code = Beryl::CLI::Scope.fan_out("dns host", config_root, all_args, positional) { |a| run(config_root, a) }
         return code
       end
 
       raw = positional.first?
       unless raw
-        STDERR.puts "beryl dns : hôte non précisé. USAGE : beryl dns <société>/<host> [-n]"
+        STDERR.puts "beryl dns host : hôte non précisé. USAGE : beryl dns host <société>/<host> [-n]"
         return EXIT_USAGE
       end
       parsed = Beryl::CLI::AccountUtils.split_host_path(raw)
@@ -73,7 +73,7 @@ module Beryl::CLI
       # Portée multiple : un serveur dont la zone n'est pas gérée par beryl
       # (pas de `dns_provider`, ex. domaine d'un client) est sauté, pas en échec.
       if Beryl::CLI::Scope.fanning? && host.dns_provider.to_s.empty?
-        STDERR.puts "beryl dns : #{host.fqdn} sauté — aucun `dns_provider` pour #{host.domain_name} (zone non gérée par beryl)."
+        STDERR.puts "beryl dns host : #{host.fqdn} sauté — aucun `dns_provider` pour #{host.domain_name} (zone non gérée par beryl)."
         Beryl::CLI::Scope.warn("sauté : zone #{host.domain_name} sans dns_provider")
         return EXIT_OK
       end
@@ -89,7 +89,7 @@ module Beryl::CLI
       in DnsApply::Outcome::Applied then EXIT_OK
       end
     rescue ex : Beryl::Config::Root::HostNotFound | Beryl::Config::Root::AmbiguousHost | Beryl::Config::Root::UnknownDomain
-      STDERR.puts "beryl dns : #{ex.message}"
+      STDERR.puts "beryl dns host : #{ex.message}"
       EXIT_USAGE
     end
   end

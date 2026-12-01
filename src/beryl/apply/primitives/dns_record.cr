@@ -3,7 +3,7 @@ require "../primitive"
 module Beryl::Apply
   # Primitive `dns-record` : pose (ou corrige) UN enregistrement DNS chez le
   # fournisseur de la zone (`dns_provider` du domaine), avec les identifiants
-  # du coffre de la société — comme `beryl dns-record`, mais depuis une
+  # du coffre de la société — comme `beryl dns record`, mais depuis une
   # recette : le nom d'un service vit avec la recette qui le sert.
   #
   #     - dns-record:

@@ -137,11 +137,30 @@ module Beryl::CLI::Scope
       STDERR.puts "beryl #{cmd} : refusé sur la portée #{raw} — #{installed.size} serveur(s) déjà installé(s) : " \
                   "#{installed.map(&.short_name).join(", ")}. Sur plusieurs serveurs, #{cmd} n'efface que des serveurs " \
                   "pas encore installés (installed: false) ; pour un serveur installé, nommez-le seul."
+      STDERR.puts fresh_only_hint(cmd, installed)
       return 1
     end
     refs = hosts.map { |h| Beryl::CLI::AccountUtils.host_ref(h) }
     base = without_scope(args, positional.size - joined.size + 1, positional)
     run_each(cmd, raw, refs, base) { |a| yield a }
+  end
+
+  # Marche à suivre après un refus `fresh_only` : la ligne à ajouter à la
+  # fiche de chaque serveur installé à effacer quand même. Pur.
+  def fresh_only_hint(cmd : String, installed : Array(Beryl::Config::ResolvedHost)) : String
+    String.build do |s|
+      s << "        Pour lancer #{cmd} sur ces serveurs, ajoutez la ligne `installed: false` à la fiche de\n"
+      s << "        CHACUN de ceux à effacer (et seulement ceux-là — retirez-les de la portée sinon) :\n"
+      installed.each { |h| s << "          " << h.node.source_path << "\n" }
+      # Groupe ENTIER à effacer : une seule ligne dans son _defaults.yml,
+      # fusionnée dans chaque fiche du groupe.
+      groups = installed.select(&.group).map { |h| File.join(File.dirname(h.node.source_path), "_defaults.yml") }.uniq
+      unless groups.empty?
+        s << "        ou, si TOUT le groupe est à effacer, une seule fois dans :\n"
+        groups.each { |g| s << "          " << g << "\n" }
+      end
+      s << "        puis relancez la commande."
+    end
   end
 
   # Rejoue la commande pour chaque serveur, à la suite ; résumé à la fin. Code :

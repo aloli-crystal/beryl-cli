@@ -60,9 +60,9 @@ module Beryl::CLI::SessionLog
   end
 
   # Sous-commandes en essai à blanc par défaut (`--apply` pour agir).
-  DRY_RUN_BY_DEFAULT = {"sync", "boot-hd", "bootstrap", "dns", "dns-alias", "dns-record", "headscale-authkey",
+  DRY_RUN_BY_DEFAULT = {"sync", "boot-hd", "bootstrap", "dns", "headscale-authkey",
                         "lock", "monitoring", "os-upgrade", "pg-upgrade", "reboot", "rescue", "scaleway-reinstall", "scan", "ssh-config",
-                        "tang-enroll", "unlock", "upgrade", "vrack", "wipe"}
+                        "tang-enroll", "terminate", "unlock", "upgrade", "vrack", "wipe"}
 
   # Libellé de la commande dans le nom du journal : `upgrade-dry-run` pour un
   # essai à blanc, `upgrade` quand elle agit (`--apply` ; `-W`/`--write-to`
