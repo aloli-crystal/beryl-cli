@@ -6,6 +6,97 @@ build_status:
   bench:
     option: "Bancs d'essai poudriere (recette poudriere-bench) : passage en cours, résultats par branche"
     read_failed: "beryl : lecture impossible sur %{host} (exit %{code}) : %{message}"
+cli:
+  error: "beryl : %{message}"
+  help:
+    known_subcommands: "Sous-commandes connues : %{list}"
+    list-hosts: |-
+      USAGE : beryl list-hosts
+
+      Liste tous les hosts de tous les domaines configurés dans %{root}.
+      Affiche FQDN, provider, groupe d'usage (ou -), et identifiant hébergeur
+      (service_name OVH ou server_id Scaleway).
+    no_topic: "beryl : aucune aide pour « %{topic} »."
+    show: |-
+      USAGE : beryl show <host> [--domain=NAME]
+
+      Affiche la config effective d'un host (résultat du merge _default +
+      domaine + groupe éventuel + host) et la liste des fichiers YAML qui
+      contribuent à cette config.
+    version: |-
+      USAGE : beryl version
+
+      Affiche la version courante de beryl.
+  list_hosts:
+    empty: "(aucun host dans %{root})"
+  option:
+    config: "Racine de configuration (défaut : ~/.config/beryl)"
+    help: "Affiche cette aide"
+    no-log: "Pas de journal de session (défaut : ~/.local/state/beryl/logs/, sauf aide, coffre et saisie de clés)"
+    transport: "Transport SSH : public (défaut), overlay (via mesh Headscale) ou direct (host caché joint par son IP publique, sans bastion)"
+    v: "Alias de -V (version)"
+    version: "Affiche la version de beryl"
+  show:
+    bad_args: "beryl show : argument(s) non reconnu(s) : %{args}"
+    config_title: "config mergée effective :"
+    files_title: "fichiers mergés depuis :"
+    usage: "USAGE : beryl show <host>  ou  beryl show <société>/<host>"
+  subcommand:
+    add-domain: "Ajoute un domaine à une société (zone DNS)"
+    add-provider: "Ajoute un fournisseur à une société (credentials)"
+    bake-seed: "cloud-init seed.img pour Ubuntu Server live"
+    boot-hd: "Bascule sur le disque via l'API (inverse rescue)"
+    bootstrap: "Installe FreeBSD 15 (mfsBSD-in-QEMU)"
+    build-status: "État des builds de paquets poudriere d'un builder (en cours, échecs, durées)"
+    dns: "Zones DNS : enregistrements d'un host, alias, enregistrement quelconque, purge des serveurs rendus (sous-commandes)"
+    env: "Gère le coffre de credentials chiffré (.env.toml.age)"
+    fmt: "Normalise les host.yml (clés triées, commentaires gardés, FQDN en tête)"
+    follow-install: "Suit l'installation FreeBSD en cours"
+    headscale-authkey: "Génère une pre-auth key sur le serveur Headscale (à injecter dans un node)"
+    help: "Aide globale ou d'une sous-commande précise"
+    host-keys: "Inscrit les clés d'hôte des serveurs installés dans <société>/known_hosts — DRY-RUN par défaut"
+    info: "Inventaire serveurs (gamme/CPU/RAM/disques ; --usage = live ; --refresh = MAJ via API OVH)"
+    init: "Initialise ~/.config/beryl/<société>/ + providers/domaines"
+    keys: "Clés ZFS des serveurs : import dans le coffre [tang], séquestre papier PDF — DRY-RUN par défaut"
+    list-hosts: "Liste les hôtes de toutes les sociétés"
+    lock: "Verrouille les pools chiffrés (unload-key + export) — inverse d'unlock"
+    monitoring: "Monitoring OVH des serveurs (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"
+    os-upgrade: "Met à jour le système FreeBSD (correctifs via --apply ; runbook pour une montée de release)"
+    pg-upgrade: "Migre PostgreSQL vers une version majeure (pg_upgrade) — DRY-RUN par défaut, --apply pour exécuter"
+    prep-rescue: "HTTP local pour préparer un rescue Debian"
+    reboot: "Reboot d'un host (--soft via SSH ou --hard via API)"
+    rescue: "Bascule un hôte en rescue via l'API hébergeur"
+    rotate-key: "Rotation des clés SSH d'un host/domaine"
+    scaleway-reinstall: "Réinstalle un serveur Scaleway via l'API"
+    scan: "Détecte les disques et propose un YAML host"
+    show: "Détails d'un hôte (config mergée complète)"
+    ssh-config: "Écrit ~/.ssh/beryl--<société>.conf : tous les hosts, rebond à replis, clés d'hôte — DRY-RUN par défaut"
+    status: "État pools / services chiffrés d'un host"
+    sync: "Synchronise packages/users/clés SSH (recettes) — ex-`apply`"
+    tang-enroll: "Enrôle les pools chiffrés via Tang"
+    terminate: "Arrête la facturation de serveurs OVH rendus (supprimés à l'échéance ; --undo) — DRY-RUN par défaut"
+    unlock: "Déverrouille les pools chiffrés (clé du coffre ou du poste → SSH ; --key-file pour le séquestre)"
+    update: "pkg update (rafraîchit le catalogue) sur une portée"
+    upgrade: "pkg upgrade sur une portée — DRY-RUN par défaut, --apply pour exécuter"
+    version: "Affiche la version"
+    vrack: "Gère le vRack OVH (statut / rattachement)"
+    wipe: "Efface un disque sur un hôte en rescue"
+    zpool-create: "Crée les pools data déclarés sur un serveur déjà installé (chiffrés : clé du poste) — DRY-RUN par défaut"
+  transport_invalid: "beryl : --transport=%{value} invalide (attendu : public, overlay ou direct)"
+  unknown_subcommand: "beryl : sous-commande inconnue : %{name}"
+  usage: |-
+    beryl %{version} — gestion de configuration FreeBSD (agentless SSH)
+
+    USAGE : beryl [options globales] <sous-commande> [arguments]
+
+    Sous-commandes (ordre alphabétique ; alias court entre crochets) :
+    %{listing}
+
+    Host : FQDN (ex: rails01.example.net), nom court, ou identifiant hébergeur
+           (service_name OVH, UUID Scaleway). Ajoutez `--domain=<nom>` si le
+           domaine ne peut pas être déduit du nom.
+
+    Options globales :
 dns:
   subcommand:
     alias: "Pose un alias A/AAAA <label>.<zone> → IP d'un host (forward seul ; ex. failover headscale)"
