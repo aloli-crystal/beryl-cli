@@ -40,6 +40,7 @@ bootstrap:
 build-status:
   bench:
     branch: "branche %{branch}"
+    branch_results: "Résultats de la branche jusqu'ici :"
     detail: "détail : %{dir}/branches/<branche>/"
     follow_wait: "passage en cours — prochaine lecture dans %{seconds} s (Ctrl-C pour quitter)"
     idle_failed:

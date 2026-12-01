@@ -18,6 +18,9 @@ private def remote_text : String
     [00:02:00] [02] [00:00:00] Building   lang/gcc14 | gcc14-14.2.0_8
     [00:06:00] [01] [00:05:00] Finished   devel/boost-libs | boost-libs-1.92.0: Success
     [00:07:00] [03] [00:00:30] Finished   www/foo | foo-1.0: Failed: build
+    @@BRANCHSUM
+    OK portlint -C editors/libreoffice : looks fine.
+    ÉCHEC 14.4 editors/libreoffice@nox11
     @@SUMMARY 5000
     banc papilip : 2026-12-01T18:00:00Z
     == vieille @ 1111111aa
@@ -93,6 +96,37 @@ describe Beryl::BenchReport do
     out.should_not contain("banc papilip : 2026")
     out.should contain("Banc autre — au repos, aucun échec")
     out.should_not contain("jail fbsd151amd64")
+    out.should contain("Résultats de la branche jusqu'ici :\n      OK portlint -C editors/libreoffice : looks fine.\n      ÉCHEC 14.4 editors/libreoffice@nox11\n")
+    # Le résumé partiel d'une branche n'est pas un échec de banc au repos.
+    p = r.benches.first
+    p.branch_summary.size.should eq(2)
+    p.failures.should eq(["ÉCHEC 15.1 misc/x"])
+  end
+
+  it "render : la cible du testport (phase build:<origine>) apparaît en construction" do
+    text = <<-OUT
+      @@NOW 10000
+      @@BENCH papilip
+      @@RUNNING 6400
+      @@BRANCH libreoffice-nox11 3c3490ad491baddebdcd9624b6842c5274c2a99d
+      testport editors/libreoffice@nox11 sur bench_papilip_fbsd151amd64 (2026-12-01T22:05:16Z)
+      [00:00:05] Logs: /usr/local/poudriere/data/logs/bulk/bench_papilip_fbsd151amd64-bench_papilip/2026-12-01_23h05m16s
+      @@STATUS
+      SET\tPORTS\tJAIL\tBUILD\tSTATUS\tQUEUE\tINSPECTED\tIGNORE\tBUILT\tFAIL\tSKIP\tFETCHED\tREMAIN\tTIME\tLOGS
+      -\tbench_papilip\tbench_papilip_fbsd151amd64\t2026-12-01_23h05m16s\tbuild:editors/libreoffice@nox11\t1\t0\t0\t0\t0\t0\t0\t1\t00:04:50\t/usr/local/poudriere/data/logs/bulk/bench_papilip_fbsd151amd64-bench_papilip/2026-12-01_23h05m16s
+      @@END
+      OUT
+    r = Beryl::BenchReport.parse(text)
+    cur = r.benches.first.current.not_nil!
+    cur.by_result("building").map(&.origin).should eq(["editors/libreoffice@nox11"])
+    out = Beryl::BenchReport.render("h", r.now, r.benches)
+    out.should contain("En construction (1)")
+    out.should contain("editors/libreoffice@nox11  (build)  depuis 4 min 45 s")
+  end
+
+  it "parse : phase parallel_build → aucune cible ajoutée" do
+    r = Beryl::BenchReport.parse(remote_text)
+    r.benches.first.current.not_nil!.by_result("building").map(&.origin).should eq(["lang/gcc14"])
   end
 
   it "render : passage sans testport en cours → dernières lignes du journal" do

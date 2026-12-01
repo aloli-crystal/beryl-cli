@@ -9,6 +9,16 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `build-status --bench` : cible du testport en construction, résultats de la branche en cours (0.6.222)
+
+* Pendant la construction de la cible même du testport (phase
+  `build:editors/libreoffice@nox11`… de `poudriere status`), « En
+  construction » l'affiche avec sa phase et sa durée : poudriere n'écrit
+  pas de ligne « Building » pour elle, la liste restait vide.
+* « Résultats de la branche jusqu'ici » : OK / ÉCHEC des testports déjà
+  finis de la branche en essai (son `summary`), sans attendre la fin du
+  passage ; champ `branch_summary` en JSON.
+
 === `override_env`, `if_eq`/`unless_eq`, révocation de l'ancienne clé OVH (0.6.220)
 
 * `override_env: VAR` : une variable posée dans le terminal pour un

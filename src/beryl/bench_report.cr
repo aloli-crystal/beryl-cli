@@ -28,6 +28,11 @@ module Beryl::BenchReport
   # Repère écrit par le script du banc avant chaque testport.
   MARK = /\Atestport (?<origin>\S+) sur (?<jail>\S+) \((?<at>[^)]*)\)\z/
 
+  # Phase de `poudriere status` pendant la construction de la cible même du
+  # testport (`build:editors/libreoffice@nox11`…) : aucune ligne « Building »
+  # dans le journal pour elle.
+  TARGET_PHASE = /\A(?<phase>[a-z][a-z_-]*):(?<origin>[^\s:]+\/[^\s:]+)\z/
+
   # Un banc lu sur le serveur.
   class Bench
     include JSON::Serializable
@@ -43,6 +48,8 @@ module Beryl::BenchReport
     property origin : String? = nil
     property jail : String? = nil
     property testport_started : String? = nil
+    # Résultats déjà écrits pour la branche en essai (son `summary`).
+    property branch_summary = [] of String
     # Rapport poudriere du testport en cours (rendu comme un build de production).
     @[JSON::Field(ignore: true)]
     property current : Beryl::BuildReport::Report? = nil
@@ -85,6 +92,7 @@ module Beryl::BenchReport
             echo "@@BRANCH $(cat "$b/branch" 2>/dev/null) $(cat "$b/commit" 2>/dev/null)"
             start=$(grep -an '^testport ' "$b/run.log" | tail -n 1 | cut -d: -f1)
             [ -n "$start" ] && tail -n +"$start" "$b/run.log" | grep -aE #{pattern}
+            [ -s "$b/summary" ] && { echo "@@BRANCHSUM"; cat "$b/summary"; }
           done
         fi
         [ -f "$d/summary" ] && { echo "@@SUMMARY $(mtime "$d/summary")"; cat "$d/summary"; }
@@ -124,10 +132,11 @@ module Beryl::BenchReport
       end
       b = benches.last?
       case section
-      when "@@LOG"     then b.log_tail << line if b && !line.strip.empty?
-      when "@@SUMMARY" then b.summary << line if b && !line.strip.empty?
-      when "@@BRANCH"  then b.events << line if b
-      when "@@STATUS"  then status << line
+      when "@@LOG"       then b.log_tail << line if b && !line.strip.empty?
+      when "@@SUMMARY"   then b.summary << line if b && !line.strip.empty?
+      when "@@BRANCH"    then b.events << line if b
+      when "@@BRANCHSUM" then b.branch_summary << line if b && !line.strip.empty?
+      when "@@STATUS"    then status << line
       end
     end
     rows = Beryl::BuildReport.parse_status(status.join('\n'))
@@ -158,6 +167,13 @@ module Beryl::BenchReport
     r.jail = m["jail"]
     r.phase = row.try(&.status) || (log.packages.empty? ? I18n.t("build-status.bench.phase_preparing") : nil)
     r.elapsed = h.seconds(row.try(&.time)) || log.last_elapsed
+    if (ph = r.phase) && (t = TARGET_PHASE.match(ph)) &&
+       r.packages.none? { |p| p.result == "building" && p.origin == t["origin"] }
+      # La cible elle-même, lancée après la dernière dépendance du journal.
+      target = Beryl::BuildReport::Package.new(t["origin"], "(#{t["phase"]})") # i18n: format
+      target.started = log.last_elapsed || 0
+      r.packages << target
+    end
     if row
       r.counters = h.counters_from_row(row)
       r.counters_source = "poudriere status" # i18n: interne
@@ -205,6 +221,10 @@ module Beryl::BenchReport
           io << "\n  " << I18n.t("build-status.bench.last_lines", path: "#{Beryl::Apply::PoudriereTestport.state_dir(b.name)}/log") << '\n'
           b.log_tail.each { |l| io << "    " << l << '\n' }
         end
+        if b.running? && !b.branch_summary.empty?
+          io << "\n  " << I18n.t("build-status.bench.branch_results") << '\n'
+          b.branch_summary.each { |l| io << "      " << l << '\n' }
+        end
         unless b.summary.empty?
           io << "\n  " << I18n.t("build-status.bench.results", date: h.date(b.summary_mtime, location)) << '\n'
           b.summary.each do |l|
@@ -233,6 +253,7 @@ module Beryl::BenchReport
                 j.field "origin", b.origin
                 j.field "jail", b.jail
                 j.field "testport_started", b.testport_started
+                j.field "branch_summary", b.branch_summary
                 j.field "summary_mtime", b.summary_mtime
                 j.field "summary", b.summary
                 j.field "failures", b.failures
