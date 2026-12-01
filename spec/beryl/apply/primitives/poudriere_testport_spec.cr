@@ -79,6 +79,9 @@ describe PT do
       s.should contain("grep -vxF -e HEAD -e \"$BASE\"")
       s.should contain("merge-base \"origin/$BASE\" \"origin/$br\"")
       s.should contain("-V FLAVORS")
+      s.should contain("cat-file -e \"$base:$p/Makefile\"")
+      s.should contain("PORTSDIR=\"$TREE\" portlint $lflags")
+      (s.index!("portlint $lflags") < s.index!("poudriere testport")).should be_true
       s.should contain("poudriere testport -j \"$j\" -p \"$PTNAME\" $JOBS -o \"$o\"")
       s.should contain("JOBS='-J 6'")
       s.should contain("MAX_PORTS=#{PT::MAX_PORTS}")

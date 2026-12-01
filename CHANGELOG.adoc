@@ -9,7 +9,7 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
-=== Banc d'essai poudriere des contributions : `poudriere-testport` (0.6.208)
+=== Banc d'essai poudriere des contributions : `poudriere-testport` (0.6.209, portlint 0.6.210)
 
 * Primitive `poudriere-testport` : banc poudriere qui suit la branche de
   base (`main`) d'un fork de freebsd-ports et essaie SEUL chaque
@@ -17,6 +17,10 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
   que la base est une contribution ; ses ports sont ceux qu'elle modifie
   depuis son ancêtre commun avec la base, essayés par `poudriere testport`
   avec toutes leurs variantes (`FLAVORS`), sur chaque jail de la liste.
+* `portlint` de chaque port modifié avant ses essais (0.6.210) : `-A` pour
+  un port nouveau, `-C` pour un port existant ; résultat dans le `summary`
+  (dernière ligne de portlint : erreurs et avertissements), sortie
+  complète dans `logs/portlint-<cat>-<port>.log`.
 * Passage planifié (`schedule`, entrée cron.d `beryl-poudriere-bench-<name>`,
   `lockf` : un à la fois), lancé aussi par `beryl sync` quand la fiche
   change ; une branche n'est réessayée que si sa tête a changé (ou la liste

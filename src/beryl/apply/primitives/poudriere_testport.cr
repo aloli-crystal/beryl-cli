@@ -27,9 +27,11 @@ module Beryl::Apply
   #    la demande : l'historique sert à trouver l'ancêtre commun) ; arbre
   #    enregistré dans poudriere (méthode `null`) ; jails créées au besoin ;
   # 3. pour chaque branche dont la tête a changé depuis son dernier essai :
-  #    ports modifiés (`cat/port`) depuis l'ancêtre commun avec la base,
-  #    puis `poudriere testport` de chacun, TOUTES ses variantes
-  #    (`FLAVORS`), sur chaque jail — tout est essayé, même après un échec.
+  #    ports modifiés (`cat/port`) depuis l'ancêtre commun avec la base ;
+  #    pour chacun, `portlint` (`-A` pour un port nouveau, `-C` pour un
+  #    port existant, comme le demande FreeBSD dans un rapport de bogue),
+  #    puis `poudriere testport` de TOUTES ses variantes (`FLAVORS`), sur
+  #    chaque jail — tout est essayé, même après un échec.
   #    Branche ignorée si elle touche plus de MAX_PORTS ports (base du fork
   #    pas synchronisée, branche trimestrielle…) ;
   # 4. résultats d'une branche disparue retirés ; clone remis sur la base.
@@ -219,6 +221,17 @@ module Beryl::Apply
             if [ ! -f "$TREE/$p/Makefile" ]; then
               echo "RETIRÉ $p" >> "$BD/summary"
               continue
+            fi
+            # portlint : -A (nouveau port, contrôles des nouveaux ports
+            # compris) ou -C (port existant) ; sa dernière ligne compte les
+            # erreurs et les avertissements.
+            lint="$BD/logs/portlint-$(printf '%s' "$p" | tr '/' '-').log"
+            if git -C "$TREE" cat-file -e "$base:$p/Makefile" 2>/dev/null; then lflags=-C; else lflags=-A; fi
+            if command -v portlint >/dev/null 2>&1; then
+              if (cd "$TREE/$p" && PORTSDIR="$TREE" portlint $lflags) > "$lint" 2>&1; then R=OK; else R=ÉCHEC; fi
+              echo "$R portlint $lflags $p : $(tail -n 1 "$lint")" >> "$BD/summary"
+            else
+              echo "ÉCHEC portlint $p : portlint absent (paquet portlint)" >> "$BD/summary"
             fi
             flavors=$(make -C "$TREE/$p" -V FLAVORS PORTSDIR="$TREE" __MAKE_CONF=/dev/null 2>/dev/null)
             origins=$p
