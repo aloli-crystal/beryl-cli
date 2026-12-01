@@ -1,4 +1,5 @@
 require "../../beryl"
+require "../i18n"
 
 # Auto-commit des écritures de beryl dans le dépôt git de config société.
 #
@@ -50,14 +51,14 @@ module Beryl::CLI::ConfigGit
   # réellement commité.
   def commit(paths : Array(String), message : String, no_commit : Bool) : Nil
     if no_commit
-      log "--no-commit : #{joined(paths)} écrit mais NON commité"
+      log I18n.t("git.not_committed", paths: joined(paths))
       return
     end
     return if paths.empty?
 
     root = repo_root_for(paths.first)
     unless root
-      log "#{joined(paths)} : pas un dépôt git, skip commit"
+      log I18n.t("git.not_a_repo", paths: joined(paths))
       return
     end
 
@@ -68,20 +69,20 @@ module Beryl::CLI::ConfigGit
     # committer. Évite l'erreur « nothing to commit » de git.
     diff, _ = run_git(root, ["diff", "--cached", "--quiet", "--"] + paths)
     if diff.success?
-      log "rien à committer (#{File.basename(root)} déjà à jour)"
+      log I18n.t("git.nothing_to_commit", repo: File.basename(root))
       return
     end
 
     status, err = run_git(root, ["commit", "-m", message, "--"] + paths)
     if status.success?
-      log "commité dans #{File.basename(root)} : #{message}"
+      log I18n.t("git.committed", repo: File.basename(root), message: message)
     else
-      log "échec du commit git (#{File.basename(root)}) — modification écrite mais NON commitée#{err.empty? ? "" : " : #{err.strip}"}"
+      log I18n.t("git.commit_failed", repo: File.basename(root), detail: err.empty? ? "" : " : #{err.strip}")
     end
   rescue ex : IO::Error
     # git absent du PATH, droits, etc. : on a déjà écrit le fichier, on
     # ne casse pas la commande pour autant.
-    log "git indisponible (#{ex.message}) — modification écrite mais NON commitée"
+    log I18n.t("git.unavailable", error: ex.message)
   end
 
   private def run_git(root : String, args : Array(String)) : {Process::Status, String}
@@ -101,6 +102,6 @@ module Beryl::CLI::ConfigGit
   end
 
   private def log(message : String) : Nil
-    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl git")} #{message}"
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl git")} #{message}" # i18n: format
   end
 end

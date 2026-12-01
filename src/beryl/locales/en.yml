@@ -7,7 +7,6 @@ build-status:
   option:
     bench: "poudriere test benches (poudriere-bench recipe): run in progress, results per branch"
 cli:
-  error: "beryl: %{message}"
   help:
     known_subcommands: "Known subcommands: %{list}"
     list-hosts: |-
@@ -97,6 +96,7 @@ cli:
 
     Global options:
 common:
+  error: "beryl: %{message}"
   option:
     account: "Force the company (if ambiguous)"
     apply: "Actually applies the changes (otherwise: dry-run, previews without changing anything)"
@@ -106,6 +106,10 @@ common:
     job: "(internal) orchestrator of a detached task"
     non-interactive: "Refuses any prompt"
     provider: "Overrides the merged `provider:` (e.g. dedibox, ovh, scaleway)"
+  option_missing_value: "%{command}: missing value for %{flag} (see %{command} --help)"
+  option_unknown: "%{command}: unknown option: %{flag} (see %{command} --help)"
+  unexpected_error: "beryl: unexpected error — %{class}: %{message}"
+  vps_refused: "beryl: `%{command}` drives the provider's “dedicated server” API — not yet available for a VPS (%{host}, kind: vps)."
 dns:
   subcommand:
     alias: "Adds an A/AAAA alias <label>.<zone> → a host's IP (forward only; e.g. headscale failover)"

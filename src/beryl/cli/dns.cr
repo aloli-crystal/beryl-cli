@@ -36,9 +36,7 @@ module Beryl::CLI
       positional = [] of String
 
       parser = OptionParser.new do |p|
-        p.banner = "Usage: beryl dns host <host> [options]\n\n" \
-                   "Pose les records DNS d'un host : forward (A/AAAA) via le dns_provider\n" \
-                   "de la zone, reverse (PTR) + rename via le compute provider."
+        p.banner = I18n.t("dns.host.usage")
         p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
         p.on("-H NAME", "--hostname=NAME", I18n.t("dns.host.option.hostname")) { |v| hostname_flag = v }
         p.on("-z ZONE", "--zone=ZONE", I18n.t("dns.host.option.zone")) { |v| zone_flag = v }
@@ -59,7 +57,7 @@ module Beryl::CLI
 
       raw = positional.first?
       unless raw
-        STDERR.puts "beryl dns host : hôte non précisé. USAGE : beryl dns host <société>/<host> [-n]"
+        STDERR.puts I18n.t("dns.host.missing_host")
         return EXIT_USAGE
       end
       parsed = Beryl::CLI::AccountUtils.split_host_path(raw)
@@ -74,8 +72,8 @@ module Beryl::CLI
       # Portée multiple : un serveur dont la zone n'est pas gérée par beryl
       # (pas de `dns_provider`, ex. domaine d'un client) est sauté, pas en échec.
       if Beryl::CLI::Scope.fanning? && host.dns_provider.to_s.empty?
-        STDERR.puts "beryl dns host : #{host.fqdn} sauté — aucun `dns_provider` pour #{host.domain_name} (zone non gérée par beryl)."
-        Beryl::CLI::Scope.warn("sauté : zone #{host.domain_name} sans dns_provider")
+        STDERR.puts I18n.t("dns.host.skipped", host: host.fqdn, domain: host.domain_name)
+        Beryl::CLI::Scope.warn(I18n.t("dns.host.skipped_warning", domain: host.domain_name))
         return EXIT_OK
       end
 
@@ -90,7 +88,7 @@ module Beryl::CLI
       in DnsApply::Outcome::Applied then EXIT_OK
       end
     rescue ex : Beryl::Config::Root::HostNotFound | Beryl::Config::Root::AmbiguousHost | Beryl::Config::Root::UnknownDomain
-      STDERR.puts "beryl dns host : #{ex.message}"
+      STDERR.puts I18n.t("dns.host.error", message: ex.message)
       EXIT_USAGE
     end
   end

@@ -9,6 +9,23 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== i18n, étape 4, lot 1 : messages de onze petits fichiers (0.6.215)
+
+* Messages, erreurs et usages (`p.banner`) dans `locales/fr.yml` :
+  `config_git` (journal des commits du dépôt de config), `machine_kind`,
+  `host_keys`, `option_errors` (option inconnue, valeur manquante),
+  `provider_shortcut`, `dns host`, `host-keys`, `monitoring`, `fmt`,
+  `follow-install`, `ssh-config`. Affichage inchangé, sauf : pluriels
+  accordés (« 1 fichier », « 3 hosts » au lieu de « fichier(s) »), usage de
+  `dns host` en « USAGE : » comme les autres.
+* Messages partagés sous `common.*` (traduits en anglais) : `error`
+  (« beryl : … », remplace `cli.error`), `unexpected_error`,
+  `option_unknown`, `option_missing_value`, `vps_refused`.
+* Garde-fous : une ligne sans texte à traduire (gabarit
+  `"[#{ts}] #{tag} #{message}"`, erreur interne de programmation) porte le
+  commentaire `# i18n: format` ou `# i18n: interne` et n'est plus comptée.
+  Plafond des textes en dur : 1 301 (était 1 339).
+
 === `build-status --bench` : suivi des bancs d'essai poudriere (0.6.214)
 
 * `beryl build-status <hôte> --bench` : état des bancs `poudriere-testport`

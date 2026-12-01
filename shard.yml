@@ -1,5 +1,5 @@
 name: beryl
-version: 0.6.214
+version: 0.6.215
 
 description: >
   Outil Crystal de gestion de configuration FreeBSD, agentless SSH.

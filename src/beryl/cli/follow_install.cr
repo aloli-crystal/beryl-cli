@@ -35,7 +35,7 @@ module Beryl::CLI::FollowInstall
     positional = [] of String
 
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl follow-install <host> [options]"
+      p.banner = I18n.t("follow-install.usage")
       p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
       p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
       p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
@@ -47,7 +47,7 @@ module Beryl::CLI::FollowInstall
     return EXIT_USAGE unless Beryl::CLI::Scope.args("follow-install", positional)
     raw = positional.first?
     unless raw
-      STDERR.puts "beryl : hôte non précisé. USAGE : beryl follow-install <host>"
+      STDERR.puts I18n.t("follow-install.missing_host")
       return EXIT_USAGE
     end
 
@@ -66,8 +66,8 @@ module Beryl::CLI::FollowInstall
     conn = host.connection
     ssh_args = conn.ssh_args(vm_cmd)
 
-    log "connexion au rescue #{Beryl.format_ssh_target(host)} puis tunnel vers VM mfsBSD (port #{Beryl::Bootstrap::QemuInRescue::VM_SSH_PORT})..."
-    log "Ctrl-C pour arrêter."
+    log I18n.t("follow-install.connecting", target: Beryl.format_ssh_target(host), port: Beryl::Bootstrap::QemuInRescue::VM_SSH_PORT)
+    log I18n.t("follow-install.stop_hint")
     log ""
 
     status = Process.run(
@@ -79,16 +79,16 @@ module Beryl::CLI::FollowInstall
     )
     status.success? ? EXIT_OK : EXIT_SSH_FAILED
   rescue ex : Beryl::Config::Root::HostNotFound
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Config::Root::AmbiguousHost
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Config::Root::UnknownDomain
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex
-    STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
+    STDERR.puts I18n.t("common.unexpected_error", class: ex.class, message: ex.message)
     EXIT_UNEXPECTED
   end
 
@@ -120,6 +120,6 @@ module Beryl::CLI::FollowInstall
   end
 
   private def self.log(message : String) : Nil
-    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl follow-install")} #{Beryl.format_step(message)}"
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl follow-install")} #{Beryl.format_step(message)}" # i18n: format
   end
 end

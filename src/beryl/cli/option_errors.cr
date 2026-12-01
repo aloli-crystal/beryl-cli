@@ -1,4 +1,5 @@
 require "option_parser"
+require "../i18n"
 
 module Beryl::CLI
   # Code de sortie d'une ligne de commande mal formée (option inconnue,
@@ -11,11 +12,11 @@ module Beryl::CLI
   # Retourne le parser, pour s'écrire `handle_option_errors(parser).parse(args)`.
   def self.handle_option_errors(parser : OptionParser) : OptionParser
     parser.invalid_option do |flag|
-      STDERR.puts "#{option_command(parser)} : option inconnue : #{flag} (voir #{option_command(parser)} --help)"
+      STDERR.puts I18n.t("common.option_unknown", command: option_command(parser), flag: flag)
       exit EXIT_BAD_OPTION
     end
     parser.missing_option do |flag|
-      STDERR.puts "#{option_command(parser)} : valeur manquante pour #{flag} (voir #{option_command(parser)} --help)"
+      STDERR.puts I18n.t("common.option_missing_value", command: option_command(parser), flag: flag)
       exit EXIT_BAD_OPTION
     end
     parser

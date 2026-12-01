@@ -35,12 +35,7 @@ module Beryl::CLI::HostKeysImport
     known_hosts = File.join(Path.home.to_s, ".ssh", "known_hosts")
     positional = [] of String
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl host-keys <portée> [--apply]\n\n" \
-                 "Inscrit la clé d'hôte ed25519 des serveurs installés dans <société>/known_hosts\n" \
-                 "(dépôt de config), que ~/.ssh/#{Beryl::SshConfig::FILE_PREFIX}<société>.conf désigne : plus de\n" \
-                 "question « continue connecting? » au premier ssh. Clé lue sur le serveur et recoupée\n" \
-                 "avec ~/.ssh/known_hosts (différente → refusée). Portée : serveur, groupe, domaine,\n" \
-                 "société ou liste `a,b`.\n"
+      p.banner = I18n.t("host-keys.usage", prefix: Beryl::SshConfig::FILE_PREFIX) + "\n"
       p.on("--apply", I18n.t("host-keys.option.apply")) { dry_run = false }
       p.on("--known-hosts=PATH", I18n.t("host-keys.option.known-hosts")) { |v| known_hosts = v }
       p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
@@ -50,11 +45,11 @@ module Beryl::CLI::HostKeysImport
 
     scope, _ = Beryl::CLI::Scope.args("host-keys", positional) || return EXIT_USAGE
     unless scope
-      STDERR.puts "beryl host-keys : portée manquante (serveur, groupe, domaine, société ou liste)."
+      STDERR.puts I18n.t("host-keys.missing_scope")
       return EXIT_USAGE
     end
     root = Beryl::Config::Root.load(config_root)
-    hosts = Beryl::CLI::Scope.hosts("host-keys", root, scope, "aucun serveur installé") { |h| h.installed? } || return EXIT_USAGE
+    hosts = Beryl::CLI::Scope.hosts("host-keys", root, scope, I18n.t("host-keys.no_installed_server")) { |h| h.installed? } || return EXIT_USAGE
 
     failed = 0
     # Fichier de société → contenu à écrire.
@@ -69,11 +64,11 @@ module Beryl::CLI::HostKeysImport
         key, message = detail.split("\t", 2)
         pending[path] = Beryl::HostKey.with_entry(current, host.fqdn, key)
         accounts << host.account_name
-        log host, "#{dry_run ? "DRY-RUN : à inscrire" : "inscrite"} — #{message}"
+        log host, dry_run ? I18n.t("host-keys.would_record", detail: message) : I18n.t("host-keys.recorded", detail: message)
       when :same
-        log host, "déjà inscrite (#{detail})"
+        log host, I18n.t("host-keys.already_recorded", fingerprint: detail)
       else
-        log host, "REFUSÉE — #{detail}"
+        log host, I18n.t("host-keys.refused", detail: detail)
         failed += 1
       end
     end
@@ -81,12 +76,12 @@ module Beryl::CLI::HostKeysImport
     unless dry_run
       pending.each do |path, content|
         File.write(path, content)
-        Beryl::CLI::ConfigGit.commit([path], "host-keys : clés d'hôte inscrites", false)
+        Beryl::CLI::ConfigGit.commit([path], I18n.t("host-keys.commit_message"), false)
       end
       Beryl::CLI::SshConfig.run(config_root, [accounts.to_a.sort.join(","), "--apply"]) unless accounts.empty?
     end
-    STDERR.puts "beryl host-keys : #{failed} serveur(s) refusé(s) ou injoignable(s)." if failed > 0
-    STDERR.puts "beryl host-keys : essai à blanc ; --apply pour écrire." if dry_run && !accounts.empty?
+    STDERR.puts I18n.t("host-keys.failed", count: failed) if failed > 0
+    STDERR.puts I18n.t("host-keys.dry_run_hint") if dry_run && !accounts.empty?
     failed > 0 ? EXIT_FAILED : EXIT_OK
   end
 
@@ -94,24 +89,24 @@ module Beryl::CLI::HostKeysImport
   private def check(host : Beryl::Config::ResolvedHost, company : String, known_hosts : String) : {Symbol, String}
     result = host.connection.exec("cat #{REMOTE_PUB}", raise_on_error: false)
     unless result.success?
-      return {:refused, "injoignable ou #{REMOTE_PUB} illisible (exit=#{result.exit_code} #{result.stderr.strip[0, 120]?.inspect})"}
+      return {:refused, I18n.t("host-keys.check.unreachable", path: REMOTE_PUB, code: result.exit_code, stderr: result.stderr.strip[0, 120]?.inspect)}
     end
     remote = result.stdout.strip
-    return {:refused, "#{REMOTE_PUB} n'est pas une clé ed25519"} unless remote.starts_with?("ssh-ed25519 ")
+    return {:refused, I18n.t("host-keys.check.not_ed25519", path: REMOTE_PUB)} unless remote.starts_with?("ssh-ed25519 ")
     rkey = remote.split[1]
     fp = Beryl::HostKey.fingerprint(remote)
 
     if listed = entry(company, host.fqdn)
       return {:same, fp} if listed == rkey
-      return {:refused, "le known_hosts de la société porte une AUTRE clé pour #{host.fqdn} (serveur réinstallé hors bootstrap ?) — retirez sa ligne puis relancez"}
+      return {:refused, I18n.t("host-keys.check.other_key", host: host.fqdn)}
     end
     local = local_keys(host.fqdn, known_hosts)
     if local.empty?
-      {:ok, "#{remote}\tpremière rencontre, empreinte #{fp} (à comparer à `ssh-keygen -lf #{REMOTE_PUB}` sur le serveur)"}
+      {:ok, "#{remote}\t#{I18n.t("host-keys.check.first_seen", fingerprint: fp, path: REMOTE_PUB)}"}
     elsif local.includes?(rkey)
-      {:ok, "#{remote}\tconfirmée par #{known_hosts} (#{fp})"}
+      {:ok, "#{remote}\t#{I18n.t("host-keys.check.confirmed", known_hosts: known_hosts, fingerprint: fp)}"}
     else
-      {:refused, "la clé lue sur le serveur (#{fp}) DIFFÈRE de celle de #{known_hosts} : clé changée ou interception — vérifiez avant tout"}
+      {:refused, I18n.t("host-keys.check.mismatch", fingerprint: fp, known_hosts: known_hosts)}
     end
   end
 
@@ -135,6 +130,6 @@ module Beryl::CLI::HostKeysImport
   end
 
   private def log(host : Beryl::Config::ResolvedHost, message : String) : Nil
-    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl host-keys")} #{host.fqdn} : #{message}"
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl host-keys")} #{host.fqdn} : #{message}" # i18n: format
   end
 end

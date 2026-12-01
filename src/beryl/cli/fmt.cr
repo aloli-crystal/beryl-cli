@@ -36,7 +36,7 @@ module Beryl::CLI
         # Liste `a,b` : chaque élément doit désigner au moins un fichier.
         elements = Beryl::CLI::Scope.parts(scope)
         if (unknown = elements.reject { |e| files.any? { |f| in_scope?(f, config_root, e) } }).present?
-          STDERR.puts "beryl fmt : portée refusée, rien n'est lancé — inconnu(s) : #{unknown.join(", ")}."
+          STDERR.puts I18n.t("fmt.scope_refused", names: unknown.join(", "))
           return 1
         end
         files = files.select { |f| elements.any? { |e| in_scope?(f, config_root, e) } }
@@ -50,20 +50,20 @@ module Beryl::CLI
         changed += 1
         label = path.lchop("#{config_root}/")
         if check
-          puts "≠ #{label}"
+          puts "≠ #{label}" # i18n: format
         else
           File.write(path, after)
-          puts "✓ #{label}"
+          puts "✓ #{label}" # i18n: format
         end
       end
 
       total = files.size
       if changed.zero?
-        puts "Tout est déjà normalisé (#{total} fichier(s))."
+        puts I18n.t("fmt.all_normalized", count: total)
       elsif check
-        puts "#{changed}/#{total} fichier(s) à normaliser — `beryl fmt #{positional.first? || ""}`.".squeeze(' ')
+        puts I18n.t("fmt.to_normalize", changed: changed, count: total, scope: positional.first? || "").squeeze(' ')
       else
-        puts "#{changed}/#{total} fichier(s) normalisé(s). Relisez `git diff` avant de committer."
+        puts I18n.t("fmt.normalized", changed: changed, count: total)
       end
       EXIT_OK
     end

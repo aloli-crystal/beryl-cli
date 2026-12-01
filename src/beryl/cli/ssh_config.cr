@@ -25,12 +25,7 @@ module Beryl::CLI::SshConfig
     ssh_dir = File.join(Path.home.to_s, ".ssh")
 
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl ssh-config [société,…] [--apply]\n\n" \
-                 "Écrit ~/.ssh/#{Beryl::SshConfig::FILE_PREFIX}<société>.conf (toutes les sociétés, ou celles nommées) :\n" \
-                 "tous les hosts gérés par beryl, par leur\n" \
-                 "FQDN et leur nom court ; un host caché derrière le vRack passe par son bastion préféré, puis\n" \
-                 "les autres. Les inclut en tête de ~/.ssh/config (« #{Beryl::SshConfig::INCLUDE_LINE} »).\n" \
-                 "Un host (ou un groupe, dans son _defaults.yml) en `ssh_config: false` est écarté.\n"
+      p.banner = I18n.t("ssh-config.usage", prefix: Beryl::SshConfig::FILE_PREFIX, include_line: Beryl::SshConfig::INCLUDE_LINE) + "\n"
       p.on("--apply", I18n.t("ssh-config.option.apply")) { dry_run = false }
       p.on("--ssh-dir=DIR", I18n.t("ssh-config.option.ssh-dir")) { |v| ssh_dir = v }
       p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
@@ -41,7 +36,7 @@ module Beryl::CLI::SshConfig
     accounts = scope ? Beryl::CLI::Scope.parts(scope) : [] of String
     root = Beryl::Config::Root.load(config_root)
     if (unknown = accounts - root.account_names).present?
-      STDERR.puts "[beryl ssh-config] société inconnue : #{unknown.join(", ")}. Connues : #{root.account_names.join(", ")}"
+      STDERR.puts I18n.t("ssh-config.unknown_account", names: unknown.join(", "), known: root.account_names.join(", "))
       return EXIT_USAGE
     end
     hosts = root.all_hosts_by_fqdn.keys.compact_map do |fqdn|
@@ -61,7 +56,7 @@ module Beryl::CLI::SshConfig
 
     if dry_run
       files.each do |account, content|
-        puts "──── #{File.join(ssh_dir, Beryl::SshConfig.file_name(account))} ────"
+        puts "──── #{File.join(ssh_dir, Beryl::SshConfig.file_name(account))} ────" # i18n: format
         puts content
         puts
       end
@@ -70,29 +65,30 @@ module Beryl::CLI::SshConfig
     end
     files.each do |account, content|
       path = File.join(ssh_dir, Beryl::SshConfig.file_name(account))
-      tally = "#{counts[account]} host(s)#{(n = skipped[account]?) ? ", #{n} écarté(s) par ssh_config: false" : ""}"
+      tally = I18n.t("ssh-config.tally.hosts", count: counts[account])
+      if n = skipped[account]?
+        tally += I18n.t("ssh-config.tally.skipped", count: n)
+      end
       if File.exists?(path) && File.read(path) == content
-        STDERR.puts "[beryl ssh-config] #{path} déjà à jour (#{tally})."
+        STDERR.puts I18n.t("ssh-config.up_to_date", path: path, tally: tally)
         next
       end
       File.write(path, content, perm: 0o600) unless dry_run
-      STDERR.puts "[beryl ssh-config] #{dry_run ? "#{path} serait écrit" : "✓ #{path} écrit"} (#{tally})."
+      STDERR.puts dry_run ? I18n.t("ssh-config.would_write", path: path, tally: tally) : I18n.t("ssh-config.written", path: path, tally: tally)
     end
     if included
       unless dry_run
         File.copy(main, "#{main}.beryl-avant") if File.exists?(main)
         File.write(main, included, perm: 0o600)
       end
-      STDERR.puts "[beryl ssh-config] #{dry_run ? "" : "✓ "}« #{Beryl::SshConfig::INCLUDE_LINE} » #{dry_run ? "serait ajouté" : "ajouté"} " \
-                  "en tête de #{main}" \
-                  "#{current.includes?(Beryl::SshConfig::LEGACY_INCLUDE) ? ", à la place de « #{Beryl::SshConfig::LEGACY_INCLUDE} »" : ""}" \
-                  "#{dry_run ? "" : " (ancien : #{main}.beryl-avant)"}."
+      replacing = current.includes?(Beryl::SshConfig::LEGACY_INCLUDE) ? I18n.t("ssh-config.include.replacing", legacy: Beryl::SshConfig::LEGACY_INCLUDE) : ""
+      STDERR.puts dry_run ? I18n.t("ssh-config.include.would_add", line: Beryl::SshConfig::INCLUDE_LINE, main: main, replacing: replacing) : I18n.t("ssh-config.include.added", line: Beryl::SshConfig::INCLUDE_LINE, main: main, replacing: replacing)
     end
     if remove_legacy
       File.delete(legacy) unless dry_run
-      STDERR.puts "[beryl ssh-config] #{dry_run ? "#{legacy} serait retiré" : "✓ #{legacy} retiré"} (remplacé par les fichiers par société)."
+      STDERR.puts dry_run ? I18n.t("ssh-config.legacy.would_remove", path: legacy) : I18n.t("ssh-config.legacy.removed", path: legacy)
     end
-    STDERR.puts "[beryl ssh-config] dry-run ; --apply pour écrire." if dry_run
+    STDERR.puts I18n.t("ssh-config.dry_run_hint") if dry_run
     EXIT_OK
   end
 end

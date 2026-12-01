@@ -1,6 +1,7 @@
 require "api-ovh/ovh_api"
 require "api-scaleway/scaleway_api"
 require "api-dedibox/dedibox_api"
+require "../i18n"
 
 # Raccourci path-like par ID provider partagé entre `beryl rescue` et
 # `beryl scan` (et toute commande future qui cible un serveur encore
@@ -52,23 +53,17 @@ module Beryl::CLI::ProviderShortcut
     case provider
     when "dedibox"
       return unless host_name =~ INT_RX
-      factory = dedibox_factory || raise ArgumentError.new("dedibox_factory requis")
+      factory = dedibox_factory || raise ArgumentError.new("dedibox_factory requis") # i18n: interne
       info = factory.call.servers.info(host_name.to_i)
-      ip = info.public_ip || raise NotFound.new(
-        "Dedibox #{host_name} : aucune IP publique trouvée via l'API"
-      )
+      ip = info.public_ip || raise NotFound.new(I18n.t("provider-shortcut.dedibox_no_ip", id: host_name))
       {ip: ip, server_id: host_name, zone: nil}
     when "scaleway"
       return unless host_name =~ UUID_RX
-      factory = scaleway_factory || raise ArgumentError.new("scaleway_factory requis")
+      factory = scaleway_factory || raise ArgumentError.new("scaleway_factory requis") # i18n: interne
       server = factory.call.baremetal.servers.find_any_zone(host_name) ||
-               raise NotFound.new(
-                 "Scaleway UUID #{host_name} : introuvable dans les zones connues " \
-                 "(#{ScalewayApi::ZONES.join(", ")})"
-               )
-      ip = server.ips.first?.try(&.address) || raise NotFound.new(
-        "Scaleway UUID #{host_name} : trouvé dans la zone #{server.zone}, mais aucune IP attachée"
-      )
+               raise NotFound.new(I18n.t("provider-shortcut.scaleway_not_found", id: host_name, zones: ScalewayApi::ZONES.join(", ")))
+      ip = server.ips.first?.try(&.address) ||
+           raise NotFound.new(I18n.t("provider-shortcut.scaleway_no_ip", id: host_name, zone: server.zone))
       {ip: ip, server_id: host_name, zone: server.zone}
     end
     # Sinon nil : pas de shortcut pour OVH (le FQDN EST déjà le service_name
