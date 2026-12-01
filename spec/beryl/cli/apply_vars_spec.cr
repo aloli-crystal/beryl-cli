@@ -124,3 +124,26 @@ describe "Beryl::CLI::Apply.build_hostname_recipe" do
     recipe.steps[1].params["unless"].as_s.should eq %(test "$(hostname)" = rescuehidden.initech.example)
   end
 end
+
+describe "Beryl::CLI::Apply.with_shell_requests" do
+  req = ->(name : String, args : Hash(String, String)) { Beryl::CLI::Apply::RecipeRequest.new(name, args) }
+
+  it "l'entrée sans `user` donne ses arguments à l'instance de chaque compte, et n'est pas jouée seule" do
+    declared = [req.call("monit", {} of String => String), req.call("oh-my-zsh", {"theme" => "gentoo"})]
+    shell = [req.call("oh-my-zsh", {"user" => "admin"}), req.call("oh-my-zsh", {"user" => "deploy"})]
+    Beryl::CLI::Apply.with_shell_requests(declared, shell).should eq [
+      req.call("monit", {} of String => String),
+      req.call("oh-my-zsh", {"theme" => "gentoo", "user" => "admin"}),
+      req.call("oh-my-zsh", {"theme" => "gentoo", "user" => "deploy"}),
+    ]
+  end
+
+  it "une entrée avec `user` complète l'instance de ce compte et l'emporte" do
+    declared = [req.call("oh-my-zsh", {"theme" => "gentoo"}), req.call("oh-my-zsh", {"theme" => "agnoster", "user" => "deploy"})]
+    shell = [req.call("oh-my-zsh", {"user" => "admin"}), req.call("oh-my-zsh", {"user" => "deploy"})]
+    Beryl::CLI::Apply.with_shell_requests(declared, shell).should eq [
+      req.call("oh-my-zsh", {"theme" => "gentoo", "user" => "admin"}),
+      req.call("oh-my-zsh", {"theme" => "agnoster", "user" => "deploy"}),
+    ]
+  end
+end

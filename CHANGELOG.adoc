@@ -9,6 +9,16 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Arguments des recettes tirées par `shell:` (0.6.204)
+
+* `beryl sync` : un compte `shell: oh-my-zsh` (`freebsd.users`) tire la
+  recette pour ce compte (`user`) ; ses autres arguments s'écrivent dans
+  `apply_recipes`, une fois pour tous les comptes
+  (`- oh-my-zsh: { theme: gentoo }`, entrée sans `user`, jamais jouée
+  seule), ou pour un compte (`- oh-my-zsh: { user: deploy, theme: … }`,
+  qui l'emporte). Avant, rien ne pouvait passer `theme` à ces instances :
+  sans défaut dans la recette, `sync` s'arrêtait sur le paramètre manquant.
+
 === `beryl sync` pose le nom d'hôte complet (0.6.203)
 
 * `beryl sync` : phase intégrée `hostname`, jouée en tête (sauf recette

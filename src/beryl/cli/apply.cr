@@ -790,6 +790,31 @@ module Beryl::CLI::Apply
   # `parameters` de la recette pour CET hôte).
   record RecipeRequest, name : String, arguments : Hash(String, String)
 
+  # Recettes tirées par le `shell:` des comptes (`shell: oh-my-zsh`), jointes
+  # aux déclarées. Une entrée de la même recette SANS `user` dans
+  # `apply_recipes` (`- oh-my-zsh: { theme: gentoo }`) donne ses arguments à
+  # l'instance de chaque compte, et n'est pas jouée seule. Une entrée AVEC
+  # `user` complète l'instance de ce compte (elle l'emporte sur l'entrée sans
+  # `user`). Pur.
+  def self.with_shell_requests(declared : Array(RecipeRequest), shell : Array(RecipeRequest)) : Array(RecipeRequest)
+    return declared if shell.empty?
+    consumed = Set(RecipeRequest).new
+    merged = shell.map do |s|
+      user = s.arguments["user"]?
+      common = {} of String => String
+      own = {} of String => String
+      declared.each do |d|
+        next unless d.name == s.name
+        target = d.arguments["user"]?
+        next unless target.nil? || target == user
+        consumed << d
+        (target.nil? ? common : own).merge!(d.arguments)
+      end
+      RecipeRequest.new(s.name, common.merge(own).merge(s.arguments))
+    end
+    declared.reject { |d| consumed.includes?(d) } + merged
+  end
+
   # Recettes d'entrée du mode ponctuel (`beryl sync <portée> <recette>`) :
   #   * recette DÉCLARÉE dans `apply_recipes:` → ses jeux d'arguments du
   #     host.yml sont repris (sinon une recette paramétrée par le host,
@@ -812,7 +837,7 @@ module Beryl::CLI::Apply
   # `skip_recipes:` (recettes héritées à NE PAS jouer sur cet hôte, retirées
   # AVANT la résolution pour que leurs dépendances ne passent pas non plus).
   def self.declared_requests(host : Beryl::Config::ResolvedHost) : Array(RecipeRequest)
-    declared = apply_recipes_list(host) + user_shell_recipe_requests(host)
+    declared = with_shell_requests(apply_recipes_list(host), user_shell_recipe_requests(host))
     skip = host.skip_recipes
     skip.empty? ? declared : declared.reject { |req| skip.includes?(req.name) }
   end
