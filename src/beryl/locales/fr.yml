@@ -16,6 +16,11 @@ add-provider:
     account: "Société cible (si ambiguë)"
     no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
     regen-credentials: "Force la régénération des credentials dérivés (ex: OVH consumer key)"
+  revoke:
+    done: "clé précédente (%{id}) révoquée chez OVH"
+    failed: "clé précédente (%{id}) NON révoquée (%{message}) : à faire à la main, DELETE /me/api/credential/%{id}"
+    kept: "clé précédente (%{id}) GARDÉE : nouvelle clé pas encore validée chez OVH. Révoquez-la ensuite dans l'espace client (API, clés) ou par DELETE /me/api/credential/%{id}."
+    same: "nouvelle clé = clé précédente (%{id}), rien à révoquer"
 bake-seed:
   option:
     hostname: "Hostname cible (défaut : %{default_hostname})"
@@ -522,6 +527,9 @@ ovh-firewall:
     edge: "pare-feu réseau"
     game: "mode pare-feu GAME"
   missing_scope: "beryl : portée non précisée. USAGE : beryl ovh-firewall <portée> [on|off] [--apply]"
+  mitigation:
+    "off": "absorption anti-DDoS au repos"
+    "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
   no_ovh_server: "aucun serveur OVH avec `ovh.ipv4` (beryl info --refresh)"
   nothing_to_do: "%{host} (%{ip}) : rien à changer — %{status}"
   option:
@@ -651,6 +659,7 @@ status:
     services: "Services :"
   usage: "USAGE : beryl status <host> [options]"
 sync:
+  bad_eq_list: "option d'étape `%{option}` : liste [valeur, admise…] attendue (reçu : %{value})"
   option:
     declared-only: "(interne) recette ponctuelle seulement si le serveur la déclare"
     detach: "Plusieurs serveurs : tâche en arrière-plan (suivi par --status)"

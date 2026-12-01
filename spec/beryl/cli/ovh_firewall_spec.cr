@@ -21,6 +21,7 @@ private def transport_with(game_mode : Bool?, edge : Bool?) : FakeOvhTransport
     t.stub("GET", /\/ip\/#{BLOCK}\/firewall$/, status: 200, body: %(["#{IP}"]))
     t.stub("GET", /\/ip\/#{BLOCK}\/firewall\/#{Regex.escape(IP)}$/, status: 200, body: %({"enabled":#{edge},"ipOnFirewall":"#{IP}"}))
   end
+  t.stub("GET", /\/ip\/#{BLOCK}\/mitigation$/, status: 404, body: %({"message":"not found"}))
   t.stub("PUT", /\/ip\/#{BLOCK}\/(game|firewall)\/#{Regex.escape(IP)}$/, status: 200, body: "null")
   t
 end
@@ -40,7 +41,7 @@ describe Beryl::CLI::OvhFirewall do
     s = Beryl::CLI::OvhFirewall.state(build_fake_ovh_client(t), IP)
     s.game.should eq Beryl::CLI::OvhFirewall::Filter.new(true, true)
     s.edge.present.should be_false
-    Beryl::CLI::OvhFirewall.status_text(s).should eq "mode pare-feu GAME actif, pare-feu réseau absent"
+    Beryl::CLI::OvhFirewall.status_text(s).should eq "mode pare-feu GAME actif, pare-feu réseau absent, absorption anti-DDoS au repos"
   end
 
   it "IP hors protection GAME (404) : filtre absent, pas une erreur" do

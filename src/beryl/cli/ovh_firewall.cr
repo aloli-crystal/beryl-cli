@@ -38,8 +38,9 @@ module Beryl::CLI::OvhFirewall
   # (`enabled` nil si la réponse ne porte pas le champ).
   record Filter, present : Bool, enabled : Bool?
 
-  # Les deux filtres d'une IP.
-  record State, game : Filter, edge : Filter
+  # Les deux filtres d'une IP, et l'absorption anti-DDoS (lecture seule :
+  # `mitigation` vrai si l'IP est en cours d'absorption, auto ou permanente).
+  record State, game : Filter, edge : Filter, mitigation : Bool
 
   # Bloc de l'IP dans le chemin de l'API (`141.94.97.138/32`, `/` encodé). Pur.
   def block(ip : String) : String
@@ -69,7 +70,7 @@ module Beryl::CLI::OvhFirewall
   end
 
   def state(client : OvhApi::Client, ip : String) : State
-    State.new(game(client, ip), edge(client, ip))
+    State.new(game(client, ip), edge(client, ip), list(client, "/ip/#{block(ip)}/mitigation").includes?(ip))
   end
 
   # Pose l'état voulu sur les filtres présents qui en diffèrent. Rend les
@@ -97,7 +98,8 @@ module Beryl::CLI::OvhFirewall
 
   # « mode pare-feu GAME actif, pare-feu réseau absent ». Pur.
   def status_text(current : State) : String
-    [filter_text(I18n.t("ovh-firewall.filter.game"), current.game), filter_text(I18n.t("ovh-firewall.filter.edge"), current.edge)].join(", ")
+    mitigation = current.mitigation ? I18n.t("ovh-firewall.mitigation.on") : I18n.t("ovh-firewall.mitigation.off")
+    [filter_text(I18n.t("ovh-firewall.filter.game"), current.game), filter_text(I18n.t("ovh-firewall.filter.edge"), current.edge), mitigation].join(", ")
   end
 
   private def filter_text(label : String, f : Filter) : String
