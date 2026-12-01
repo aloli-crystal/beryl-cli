@@ -2,6 +2,7 @@ require "./dns"
 require "./dns_alias"
 require "./dns_purge"
 require "./dns_record"
+require "../i18n"
 
 # Commande `beryl dns <sous-commande> …` : tout ce qui touche aux zones DNS.
 #
@@ -16,13 +17,15 @@ require "./dns_record"
 module Beryl::CLI::DnsCommands
   EXIT_USAGE = 1
 
-  # Sous-commandes, triées : {nom, résumé}.
-  SUBCOMMANDS = [
-    {"alias", "Pose un alias A/AAAA <label>.<zone> → IP d'un host (forward seul ; ex. failover headscale)"},
-    {"host", "Pose les enregistrements d'un host (forward + reverse + nom chez l'hébergeur)"},
-    {"purge", "Supprime les A/AAAA/CNAME des serveurs rendus (inverse de host) — DRY-RUN par défaut"},
-    {"record", "Pose un enregistrement quelconque (A, AAAA, CNAME, MX, TXT) dans une zone gérée"},
-  ]
+  # Sous-commandes, triées : {nom, résumé} (textes dans locales/*.yml).
+  def self.subcommands : Array({String, String})
+    [
+      {"alias", I18n.t("dns.subcommand.alias")},
+      {"host", I18n.t("dns.subcommand.host")},
+      {"purge", I18n.t("dns.subcommand.purge")},
+      {"record", I18n.t("dns.subcommand.record")},
+    ]
+  end
 
   def self.run(config_root : String, args : Array(String)) : Int32
     sub = args.first?
@@ -36,8 +39,8 @@ module Beryl::CLI::DnsCommands
       puts usage
       0
     else
-      STDERR.puts "beryl dns : sous-commande inconnue « #{sub} » (#{SUBCOMMANDS.map(&.first).join(", ")})."
-      STDERR.puts "            Ex-`beryl dns <host>` : `beryl dns host #{sub}`." unless sub.starts_with?('-')
+      STDERR.puts I18n.t("dns.unknown_subcommand", sub: sub, list: subcommands.map(&.first).join(", "))
+      STDERR.puts "            " + I18n.t("dns.unknown_subcommand_former_host", sub: sub) unless sub.starts_with?('-')
       EXIT_USAGE
     end
   end
@@ -45,9 +48,9 @@ module Beryl::CLI::DnsCommands
   # Aide de la commande. Pur.
   def self.usage : String
     String.build do |s|
-      s << "USAGE : beryl dns <sous-commande> [arguments] [--apply]\n\n"
-      SUBCOMMANDS.each { |name, desc| s << "  " << name.ljust(8) << desc << "\n" }
-      s << "\nAide d'une sous-commande : beryl dns <sous-commande> --help"
+      s << I18n.t("dns.usage.line") << "\n\n"
+      subcommands.each { |name, desc| s << "  " << name.ljust(8) << desc << "\n" }
+      s << "\n" << I18n.t("dns.usage.subcommand_help")
     end
   end
 end

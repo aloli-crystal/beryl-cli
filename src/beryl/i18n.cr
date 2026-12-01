@@ -1,116 +1,112 @@
+require "yaml"
+
 module Beryl
-  # Module de traduction minimaliste. Pas de moteur externe (reste noir
-  # et blanc) : une `Hash` par locale, lookup par clé symbolique,
-  # interpolation simple par `%{key}`.
+  # Textes affichés par beryl, hors du code : un fichier YAML par langue
+  # (`src/beryl/locales/<langue>.yml`), lu À LA COMPILATION et intégré au
+  # binaire (aucun fichier à installer à côté de beryl).
   #
-  # Locale détectée via `LC_ALL` / `LC_MESSAGES` / `LANG` (deux premiers
-  # caractères) ; retombe sur `:en` si inconnue. Ajouter une langue =
-  # ajouter une entrée dans `MESSAGES`.
+  #     Beryl::I18n.t("dns.unknown_subcommand", sub: "ah", list: "alias, host")
+  #     Beryl::I18n.t("keys.loaded", count: 3, path: "~/.ssh")   # pluriel
   #
-  # Usage :
+  # Règles d'écriture (vérifiées par spec/beryl/locales_spec.cr) :
   #
-  #     Beryl::I18n.t(:rescue_ovh_trigger, service: "ns1.eu", key: "laptop")
-  #     # => "OVH : prepare_rescue pour ns1.eu (clé : laptop)."
+  # * clés à points, par commande (`<commande>.<élément>`), triées
+  #   alphabétiquement à chaque niveau du YAML ;
+  # * clé TOUJOURS écrite en toutes lettres dans l'appel `I18n.t("…")`
+  #   (jamais construite : la spec ne la retrouverait pas) ;
+  # * paramètres `%{nom}`, les mêmes dans toutes les langues ;
+  # * pluriels : sous-clés `one` / `other`, choisies par `count:`.
   #
-  # Convention d'écriture des traductions : phrases complètes, majuscule
-  # initiale et ponctuation finale, ton neutre.
+  # Le français est la langue de RÉFÉRENCE : toute clé existe dans `fr.yml`,
+  # c'est là qu'un nouveau texte s'écrit. Une autre langue n'est proposée
+  # (`ACTIVE_LANGUAGES`) qu'une fois son fichier COMPLET : jamais d'affichage
+  # mélangé (décision du 1er décembre 2026).
+  #
+  # Les dates suivent la locale de l'utilisateur dès maintenant (`date`).
   module I18n
-    # Dictionnaire central. Les clés sont des symboles explicites, les
-    # valeurs des strings avec placeholders `%{name}` interpolés par
-    # `sprintf`-like via `String#gsub(/%\{(\w+)\}/)`.
-    MESSAGES = {
-      # --- Début cmd_bootstrap (cli.cr) -------------------------------
-      bootstrap_header: {
-        fr: "Bootstrap de %{host} (hostname cible : %{hostname}, disque : %{disk}).",
-        en: "Bootstrapping %{host} (target hostname: %{hostname}, disk: %{disk}).",
-      },
-      bootstrap_path: {
-        fr: "FreeBSD %{version} — voie mfsBSD-in-QEMU (ADR-012).",
-        en: "FreeBSD %{version} — mfsBSD-in-QEMU path (ADR-012).",
-      },
-      bootstrap_keys_loaded: {
-        fr: "%{count} clé(s) SSH chargée(s) depuis %{path}.",
-        en: "Loaded %{count} SSH key(s) from %{path}.",
-      },
-      bootstrap_users_loaded: {
-        fr: "%{count} utilisateur(s) à créer : %{names}.",
-        en: "%{count} user(s) to create: %{names}.",
-      },
-      bootstrap_done: {
-        fr: "Bootstrap terminé pour %{host}.",
-        en: "Bootstrap completed for %{host}.",
-      },
+    REFERENCE = "fr"
 
-      # --- Étapes bootstrap (qemu_in_rescue.cr) -----------------------
-      step_1_verify_linux: {
-        fr: "1/7 — Vérifie que le rescue tourne bien sous Linux.",
-        en: "1/7 — Checking that the rescue is running Linux.",
-      },
-      step_2_apt_install: {
-        fr: "2/7 — Installe qemu-system-x86, sshpass et curl côté rescue.",
-        en: "2/7 — Installing qemu-system-x86, sshpass and curl on the rescue.",
-      },
-      step_3_download_mfsbsd: {
-        fr: "3/7 — Télécharge l'image mfsBSD SE %{version} si nécessaire.",
-        en: "3/7 — Downloading mfsBSD SE %{version} image if needed.",
-      },
-      step_4_write_installerconfig: {
-        fr: "4/7 — Écrit l'installerconfig côté rescue.",
-        en: "4/7 — Writing installerconfig on the rescue.",
-      },
-      step_5_launch_qemu: {
-        fr: "5/7 — Lance QEMU avec mfsBSD + disque %{disk} passthrough.",
-        en: "5/7 — Launching QEMU with mfsBSD + %{disk} passthrough.",
-      },
-      step_6_upload_install: {
-        fr: "6/7 — Upload installerconfig + bsdinstall (10 à 25 min).",
-        en: "6/7 — Uploading installerconfig + running bsdinstall (10 to 25 min).",
-      },
-      step_7_reboot_bare_metal: {
-        fr: "7/7 — Reboot bare metal sur la FreeBSD posée, attente SSH.",
-        en: "7/7 — Rebooting bare metal into the installed FreeBSD, waiting for SSH.",
-      },
+    # Langues proposées à l'utilisateur. `en` y entre quand `en.yml` est
+    # complet (la spec des garde-fous exige alors les mêmes clés qu'en fr).
+    ACTIVE_LANGUAGES = {"fr"}
 
-      # --- Étapes rescue (cli/rescue.cr) ------------------------------
-      rescue_ovh_trigger: {
-        fr: "OVH : prepare_rescue pour %{service} (clé : %{key}).",
-        en: "OVH: prepare_rescue for %{service} (key: %{key}).",
-      },
-      rescue_ovh_task_initial: {
-        fr: "OVH : tâche #%{id} (%{function}) en %{status}.",
-        en: "OVH: task #%{id} (%{function}) in %{status}.",
-      },
-      rescue_ovh_task_status: {
-        fr: "OVH : tâche #%{id} en %{status}.",
-        en: "OVH: task #%{id} in %{status}.",
-      },
-      rescue_scaleway_trigger: {
-        fr: "Scaleway : reboot(Rescue) sur %{id}%{zone_suffix}.",
-        en: "Scaleway: reboot(Rescue) on %{id}%{zone_suffix}.",
-      },
-      rescue_scaleway_result: {
-        fr: "Scaleway : serveur %{id} passé en status = %{status}.",
-        en: "Scaleway: server %{id} now in status = %{status}.",
-      },
-      rescue_wait_ssh: {
-        fr: "Attente SSH sur %{host} (port %{port}, user root, timeout %{timeout} min).",
-        en: "Waiting for SSH on %{host} (port %{port}, user root, timeout %{timeout} min).",
-      },
-      rescue_no_wait: {
-        fr: "Commande rescue envoyée à l'API ; attente SSH désactivée (--no-wait).",
-        en: "Rescue command sent to API; SSH wait disabled (--no-wait).",
-      },
+    # Contenu des fichiers, lu à la compilation.
+    SOURCES = {
+      "en" => {{ read_file("#{__DIR__}/locales/en.yml") }},
+      "fr" => {{ read_file("#{__DIR__}/locales/fr.yml") }},
     }
 
-    # Retourne la locale active (`:fr` ou `:en`).
-    def self.locale : Symbol
+    @@catalogs = {} of String => Hash(String, String)
+
+    # Catalogue d'une langue, à plat : `"dns.usage.line" => "…"`,
+    # pluriels en `"….one"` / `"….other"`.
+    def self.catalog(lang : String) : Hash(String, String)
+      @@catalogs[lang] ||= flatten(YAML.parse(SOURCES[lang]))
+    end
+
+    # Aplatit un YAML de textes en clés à points. Pur.
+    def self.flatten(node : YAML::Any, prefix : String = "", into = {} of String => String) : Hash(String, String)
+      if h = node.as_h?
+        h.each do |k, v|
+          flatten(v, prefix.empty? ? k.as_s : "#{prefix}.#{k.as_s}", into)
+        end
+      elsif !node.raw.nil?
+        into[prefix] = node.as_s
+      end
+      into
+    end
+
+    # Langue des messages : celle de l'utilisateur (`LC_ALL`, puis
+    # `LC_MESSAGES`, puis `LANG`, la première définie) si elle est
+    # proposée ; sinon l'anglais s'il est proposé ; sinon la référence.
+    def self.message_language(tag : String = messages_locale) : String
+      lang = tag[0, 2].downcase
+      return lang if ACTIVE_LANGUAGES.includes?(lang)
+      ACTIVE_LANGUAGES.includes?("en") ? "en" : REFERENCE
+    end
+
+    # Locale des messages de l'utilisateur, comme setlocale(3). Vide si aucune.
+    def self.messages_locale : String
       {"LC_ALL", "LC_MESSAGES", "LANG"}.each do |var|
         v = ENV[var]?
-        next if v.nil? || v.empty?
-        return :fr if v.starts_with?("fr")
-        break # autre variable définie : on considère qu'on est en non-fr
+        return v unless v.nil? || v.empty?
       end
-      :en
+      ""
+    end
+
+    # Texte de `key` dans la langue des messages, paramètres interpolés.
+    # Clé absente de la langue : texte français. Absente partout (erreur de
+    # programmation, que la spec des garde-fous attrape) : `[key]`, jamais
+    # d'exception au milieu d'une commande.
+    def self.t(key : String, **params) : String
+      strings = {} of String => String
+      params.each { |k, v| strings[k.to_s] = v.to_s }
+      lang = message_language
+      render(catalog(lang), key, lang, strings) ||
+        render(catalog(REFERENCE), key, REFERENCE, strings) ||
+        "[#{key}]"
+    end
+
+    # Texte de `key` dans un catalogue, ou nil s'il n'y est pas. Pur.
+    def self.render(entries : Hash(String, String), key : String, lang : String,
+                    params : Hash(String, String)) : String?
+      template = entries[key]?
+      if template.nil? && (count = params["count"]?.try(&.to_i64?))
+        template = entries["#{key}.#{plural_form(lang, count)}"]? || entries["#{key}.other"]?
+      end
+      template.try { |tpl| interpolate(tpl, params) }
+    end
+
+    # Forme du pluriel : `one` ou `other`. Français : 0 et 1 au singulier ;
+    # anglais (et défaut) : 1 seulement.
+    def self.plural_form(lang : String, count : Int64) : String
+      singular = lang == "fr" ? count.abs < 2 : count.abs == 1
+      singular ? "one" : "other"
+    end
+
+    # Remplace les `%{nom}` connus ; un nom inconnu reste tel quel. Pur.
+    def self.interpolate(template : String, params : Hash(String, String)) : String
+      template.gsub(/%\{(\w+)\}/) { |whole| params[$1]? || whole }
     end
 
     # Formats de date par langue (préfixe de la locale, le plus long
@@ -144,27 +140,6 @@ module Beryl
       time = Time.parse(iso, "%F", Time::Location::UTC) rescue return iso
       prefix = DATE_FORMATS.keys.sort_by { |k| -k.size }.find { |k| tag.starts_with?(k) }
       time.to_s(prefix ? DATE_FORMATS[prefix] : "%F")
-    end
-
-    # Traduit une clé dans la locale active, avec interpolation.
-    # Lève `KeyError` si la clé ou la locale n'existe pas (erreur de
-    # programmation, mieux vaut crasher vite que renvoyer du texte
-    # incohérent).
-    def self.t(key : Symbol, **params) : String
-      entry = MESSAGES[key]
-      template = entry[locale]? || entry[:en]
-      interpolate(template, params)
-    end
-
-    private def self.interpolate(template : String, params) : String
-      # Crystal n'a pas String#to_sym : on matérialise les params en Hash
-      # (clés string) avant le gsub.
-      params_hash = {} of String => String
-      params.each { |k, v| params_hash[k.to_s] = v.to_s }
-      template.gsub(/%\{(\w+)\}/) do |_|
-        name = $1
-        params_hash[name]? || "%{#{name}}"
-      end
     end
   end
 end

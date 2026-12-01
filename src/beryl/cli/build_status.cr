@@ -3,6 +3,7 @@ require "./scope"
 require "./option_errors"
 require "../apply"
 require "../build_report"
+require "../i18n"
 require "../bench_report"
 require "./account_utils"
 require "./ssh_probe"
@@ -57,7 +58,7 @@ module Beryl::CLI::BuildStatus
       p.on("--major=N", "Majeur FreeBSD (défaut : tous ceux trouvés, .beryl-build-*)") { |v| major = v }
       p.on("--all", "Liste complète des paquets (défaut : les #{Beryl::BuildReport::TOP} plus longs)") { all = true }
       p.on("--sort=ORDRE", "Tri des paquets construits : duration (défaut, plus longs d'abord) ou name") { |v| sort = v }
-      p.on("--bench", "Bancs d'essai poudriere (recette poudriere-bench) : passage en cours, résultats par branche") { bench = true }
+      p.on("--bench", Beryl::I18n.t("build_status.bench.option")) { bench = true }
       p.on("--follow", "Rafraîchit toutes les #{FOLLOW_INTERVAL.total_seconds.to_i} s jusqu'à la fin du build, puis sort (0 succès, 1 échec)") { follow = true }
       p.on("--json", "Sortie machine (JSON)") { json = true }
       p.on("--pkgdir=DIR", "Répertoire des paquets (défaut : #{Beryl::Apply::PoudriereBuild::DEFAULT_PKGDIR})") { |v| pkgdir = v }
@@ -177,7 +178,8 @@ module Beryl::CLI::BuildStatus
                       io : IO) : {Int32, Array(Beryl::BenchReport::Bench)}
     res = shell.exec(Beryl::BenchReport.remote_script, raise_on_error: false)
     if !res.success? && res.stdout.strip.empty?
-      STDERR.puts "beryl : lecture impossible sur #{label} (exit #{res.exit_code}) : #{res.stderr.strip.lines.first? || "pas de message"}"
+      STDERR.puts Beryl::I18n.t("build_status.bench.read_failed", host: label, code: res.exit_code,
+        message: res.stderr.strip.lines.first? || "-")
       return {EXIT_USAGE, [] of Beryl::BenchReport::Bench}
     end
     remote = Beryl::BenchReport.parse(res.stdout)
