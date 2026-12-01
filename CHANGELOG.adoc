@@ -9,6 +9,25 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `override_env`, `if_eq`/`unless_eq`, révocation de l'ancienne clé OVH (0.6.220)
+
+* `override_env: VAR` : une variable posée dans le terminal pour un
+  passage (`BERYL_FORCE_BUILD=1 beryl sync pkg …`) l'emporte sur la
+  valeur de la fiche, qui reste celle des passages ordinaires. Absente ou
+  vide, la fiche s'applique. `from_env` garde son sens (coffre = valeur
+  de base, que la fiche surcharge).
+* Options d'étape `if_eq` / `unless_eq` (toute primitive) : `[valeur,
+  admise…]`, l'étape n'est jouée que si la valeur est (`if_eq`) ou n'est
+  pas (`unless_eq`) l'une des admises. Sert aux recettes à `state:
+  present|absent` et à leur garde contre une valeur inconnue. Liste mal
+  formée : recette invalide.
+* Régénération de la clé OVH (`add-provider --regen-credentials`) : la
+  clé précédente est révoquée chez OVH (`DELETE /me/api/credential/{id}`)
+  une fois la nouvelle validée, plus de clés inutilisées qui
+  s'accumulent. Nouvelle non validée ou refus d'OVH : l'ancienne est
+  gardée et son identifiant affiché, à révoquer à la main. Nouveau droit
+  `DELETE /me/api/credential/*`.
+
 === `beryl ovh-firewall` : filtres réseau d'OVH (0.6.219)
 
 * Nouvelle commande `beryl ovh-firewall <portée> [on|off] [--apply]` :

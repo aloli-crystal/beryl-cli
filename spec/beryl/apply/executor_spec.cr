@@ -114,6 +114,32 @@ describe Beryl::Apply::Executor do
     ENV.delete("TEST_RELAY_TO")
   end
 
+  it "override_env : la variable du terminal l'emporte sur la fiche, absente la fiche s'applique" do
+    shell = FakeShell.new
+    recipe = Beryl::Apply::Recipe.new(
+      name: "ov-test",
+      description: "",
+      requires: [] of String,
+      parameters: {"force_build" => YAML.parse("override_env: TEST_FORCE_BUILD")},
+      arguments: {} of String => YAML::Any,
+      steps: [Beryl::Apply::Step.new("test-record", {"value" => YAML::Any.new("{{ force_build }}")})],
+      source_path: "/tmp/ov-test.recipe.yml",
+      positional: nil,
+    )
+    args = {"ov-test" => [{"force_build" => "false"}]}
+    ENV.delete("TEST_FORCE_BUILD")
+    Beryl::Apply::Executor.new(shell, dry_run: false).run([recipe], args)
+    TestRecorder.last_params["value"].as_s.should eq("false")
+    ENV["TEST_FORCE_BUILD"] = ""
+    Beryl::Apply::Executor.new(shell, dry_run: false).run([recipe], args)
+    TestRecorder.last_params["value"].as_s.should eq("false")
+    ENV["TEST_FORCE_BUILD"] = "1"
+    Beryl::Apply::Executor.new(shell, dry_run: false).run([recipe], args)
+    TestRecorder.last_params["value"].as_s.should eq("1")
+  ensure
+    ENV.delete("TEST_FORCE_BUILD")
+  end
+
   it "résout une variable built-in dans un argument apply_recipes" do
     shell = FakeShell.new
     recipe = Beryl::Apply::Recipe.new(
@@ -390,5 +416,27 @@ describe "Beryl::Apply::Executor — variable absente" do
     end
     ex.parameter?.should be_true
     ex.suggested.should eq("0 3 * * 0")
+  end
+end
+
+describe "Beryl::Apply::Executor.skip_by_value (if_eq / unless_eq)" do
+  it "if_eq : jouée si la valeur est l'une des admises" do
+    params = {"if_eq" => YAML.parse(%(["present", "present"]))}
+    Beryl::Apply::Executor.skip_by_value(params).should be_nil
+    params = {"if_eq" => YAML.parse(%(["absent", "present"]))}
+    Beryl::Apply::Executor.skip_by_value(params).not_nil!.should contain "« absent » n'est pas present"
+  end
+
+  it "unless_eq : sautée si la valeur est l'une des admises (garde des valeurs inconnues)" do
+    params = {"unless_eq" => YAML.parse(%(["absent", "present", "absent"]))}
+    Beryl::Apply::Executor.skip_by_value(params).should_not be_nil
+    params = {"unless_eq" => YAML.parse(%(["absnet", "present", "absent"]))}
+    Beryl::Apply::Executor.skip_by_value(params).should be_nil
+  end
+
+  it "liste mal formée : recette invalide, jamais ignorée en silence" do
+    expect_raises(Beryl::Apply::Recipe::InvalidRecipe, /if_eq/) do
+      Beryl::Apply::Executor.skip_by_value({"if_eq" => YAML.parse(%("present"))})
+    end
   end
 end

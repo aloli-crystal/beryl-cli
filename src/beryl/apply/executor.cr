@@ -175,12 +175,16 @@ module Beryl::Apply
               record(report, recipe.name, step.name, StepResult.skipped(why))
               next
             end
+            if why = self.class.skip_by_value(params)
+              record(report, recipe.name, step.name, StepResult.skipped(why))
+              next
+            end
             if self.class.skip_unchanged?(params, changed)
               record(report, recipe.name, step.name,
                 StepResult.skipped("rien n'a changé dans la recette — #{step.name} inutile (if_changed)"))
               next
             end
-            clean = params.reject(IF_CHANGED, DEFERRED, SYSTEMS, IF_SECRET, UNLESS_SECRET)
+            clean = params.reject(IF_CHANGED, DEFERRED, SYSTEMS, IF_SECRET, UNLESS_SECRET, IF_EQ, UNLESS_EQ)
             if params[DEFERRED]?.try(&.as_bool?) == true
               # Reporté en fin d'apply, une seule fois par (primitive, params).
               unless deferred.any? { |d| d.step == step.name && d.params == clean }
@@ -323,6 +327,39 @@ module Beryl::Apply
       !wanted.empty? && !wanted.includes?(os)
     end
 
+    # Options d'étape `if_eq` / `unless_eq` (valables pour TOUTE primitive) :
+    # une valeur (interpolée) puis les valeurs admises. `if_eq` : l'étape
+    # n'est jouée que si la valeur est l'une d'elles ; `unless_eq` : que si
+    # elle n'en est aucune. Sert aux recettes à `state: present|absent` (une
+    # branche d'étapes par état) et à leur garde contre une valeur inconnue :
+    #
+    #     - file-write: { path: …, content: …, if_eq: ["{{ state }}", present] }
+    #     - file-absent: { path: …, if_eq: ["{{ state }}", absent] }
+    #     - command: { run: "echo state inconnu >&2; exit 1", unless: "false",
+    #                  unless_eq: ["{{ state }}", present, absent] }
+    IF_EQ     = "if_eq"
+    UNLESS_EQ = "unless_eq"
+
+    # Raison du saut d'une étape par `if_eq` / `unless_eq`, nil si elle est
+    # jouée. Pur.
+    def self.skip_by_value(params : Hash(String, YAML::Any)) : String?
+      if (list = eq_list(params, IF_EQ)) && !list[1..].includes?(list[0])
+        return "#{IF_EQ} : « #{list[0]} » n'est pas #{list[1..].join(" ni ")}"
+      end
+      if (list = eq_list(params, UNLESS_EQ)) && list[1..].includes?(list[0])
+        return "#{UNLESS_EQ} : « #{list[0]} » est l'une des valeurs #{list[1..].join(", ")}"
+      end
+      nil
+    end
+
+    # Liste `[valeur, admise…]` d'une option ; au moins deux éléments.
+    private def self.eq_list(params : Hash(String, YAML::Any), key : String) : Array(String)?
+      return nil unless raw = params[key]?
+      list = raw.as_a?.try(&.map { |v| v.as_s? || v.raw.to_s })
+      raise Recipe::InvalidRecipe.new("option d'étape `#{key}` : liste [valeur, admise…] attendue (reçu : #{raw.to_json})") unless list && list.size >= 2
+      list
+    end
+
     # Options d'étape `if_secret: VAR` / `unless_secret: VAR` (valables pour
     # TOUTE primitive) : l'étape n'est jouée que si la variable du coffre
     # existe / n'existe pas pour ce serveur (variante `VAR__HÔTE` d'abord,
@@ -412,7 +449,8 @@ module Beryl::Apply
     end
 
     # Construit la table des variables scalaires interpolables : valeurs du
-    # coffre (`from_env`), écrasées par les `arguments` concrets. AUCUN défaut
+    # coffre (`from_env`), écrasées par les `arguments` concrets, eux-mêmes
+    # écrasés par une variable du terminal (`override_env`). AUCUN défaut
     # (refusé au chargement de la recette, cf. `Recipe.refuse_defaults`) : un
     # paramètre sans valeur arrête la recette sur la variable manquante.
     # Seuls les scalaires string sont retenus (Phase 1).
@@ -454,7 +492,22 @@ module Beryl::Apply
       if (pos = recipe.positional) && (pv = extra[Recipe::POSITIONAL_ARG]?)
         vars[pos] = pv
       end
+      apply_overrides(recipe, vars)
       vars
+    end
+
+    # `override_env: VAR` → variable posée dans le terminal pour UN passage
+    # (`BERYL_FORCE_BUILD=1 beryl sync pkg …`), prioritaire sur la fiche,
+    # dont la valeur reste celle des passages ordinaires. Absente ou vide :
+    # la fiche s'applique. Contraire de `from_env` (coffre = base, que la
+    # fiche surcharge).
+    private def apply_overrides(recipe : Recipe, vars : Hash(String, String)) : Nil
+      recipe.parameters.each do |key, decl|
+        next unless env_name = decl.as_h?.try(&.[YAML::Any.new("override_env")]?).try(&.as_s?)
+        if (v = ENV[env_name]?) && !v.empty?
+          vars[key] = v
+        end
+      end
     end
 
     # Résout les variables BUILT-IN de beryl (`company`, `fqdn`, `hostname`,
