@@ -17,6 +17,7 @@ require "./scan"
 require "./unlock"
 require "./ssh_config"
 require "../host_key"
+require "../i18n"
 
 # Sous-commande `beryl bootstrap <host>` : installe FreeBSD 15 sur un
 # hôte actuellement en rescue Linux (voie mfsBSD-in-QEMU, ADR-012/013).
@@ -59,16 +60,16 @@ module Beryl::CLI::Bootstrap
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl bootstrap <host> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-P NAME", "--provider=NAME", "Surcharge `provider:` du merge (ex: dedibox, ovh, scaleway)") { |v| provider_override = v }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("--skip-recipes", "Ne pas enchaîner `beryl sync` (les recettes) après l'installation") { chain_apply = false }
-      p.on("--no-monitoring", "Laisser coupé le monitoring OVH (sinon remis en service à la fin)") { monitoring = false }
-      p.on("-f", "--force", "Bypass le précheck (disques déclarés != physiques)") { force = true }
-      p.on("-i URL", "--iso-url=URL", "URL mfsBSD (override)") { |v| iso_url_override = v }
-      p.on("-v VER", "--freebsd-version=VER", "Version FreeBSD à installer (défaut : dernière mfsBSD SE détectée sur GitHub)") { |v| freebsd_version_flag = v }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-P NAME", "--provider=NAME", I18n.t("common.option.provider")) { |v| provider_override = v }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("--skip-recipes", I18n.t("bootstrap.option.skip-recipes")) { chain_apply = false }
+      p.on("--no-monitoring", I18n.t("bootstrap.option.no-monitoring")) { monitoring = false }
+      p.on("-f", "--force", I18n.t("bootstrap.option.force")) { force = true }
+      p.on("-i URL", "--iso-url=URL", I18n.t("bootstrap.option.iso-url")) { |v| iso_url_override = v }
+      p.on("-v VER", "--freebsd-version=VER", I18n.t("bootstrap.option.freebsd-version")) { |v| freebsd_version_flag = v }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

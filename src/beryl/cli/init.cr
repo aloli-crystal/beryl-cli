@@ -9,6 +9,7 @@ require "./account_utils"
 require "./add_provider"
 require "./add_domain"
 require "./config_git"
+require "../i18n"
 
 # Sous-commande `beryl init [<société>]` (refondue ADR-014) :
 # initialise l'arborescence `~/.config/beryl/` avec une société.
@@ -48,11 +49,11 @@ module Beryl::CLI::Init
                  "Enchaînements possibles :\n" \
                  "  beryl add-provider <société>/<provider>\n" \
                  "  beryl add-domain   <société>/<domaine>"
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-f", "--force", "Écrase _account.yml si existant") { force = true }
-      p.on("-N", "--non-interactive", "Refuse tout prompt") { non_interactive = true }
-      p.on("--no-commit", "N'auto-commite pas _account.yml dans le dépôt git de config") { no_commit = true }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-f", "--force", I18n.t("init.option.force")) { force = true }
+      p.on("-N", "--non-interactive", I18n.t("common.option.non-interactive")) { non_interactive = true }
+      p.on("--no-commit", I18n.t("init.option.no-commit")) { no_commit = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`,

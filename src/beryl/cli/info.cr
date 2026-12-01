@@ -10,6 +10,7 @@ require "./machine_kind"
 require "../vrack_plan"
 require "../ssh_config"
 require "../ipv6_plan"
+require "../i18n"
 
 module Beryl::CLI
   # `beryl info [host] [--usage]` : inventaire des serveurs.
@@ -59,20 +60,20 @@ module Beryl::CLI
                    "        beryl info --freebsd                                   (dernières RELEASE FreeBSD en amont, ex. 15.1)\n" \
                    "        beryl info --refresh [société|domaine]                 (MAJ specs via API OVH)\n" \
                    "        beryl info --ovh-network <portée>                       (réponses brutes réseau de l'API OVH, lecture seule)"
-        p.on("--usage", "Utilisation LIVE (zpool/df via SSH)") { usage = true }
-        p.on("--system-ssh", "Pour --usage : utilise VOTRE ssh (~/.ssh/config + agent) au lieu de la clé beryl") { system_ssh = true }
-        p.on("--adoc", "Document AsciiDoc sur stdout ; `--adoc=NOM` → écrit NOM.adoc, le convertit en PDF (crystal-asciidoctor-pdf) et l'ouvre") { adoc = true }
-        p.on("--html", "Génère un site HTML triable dans <config>/<scope>/info/ (index + 1 page par serveur)") { html = true }
-        p.on("--ovh-network", "Réponses BRUTES de l'API OVH (IP/blocs + specifications/network, dont routing.ipv6) — lecture seule, pour un ticket") { ovh_network = true }
-        p.on("--refresh", "Rafraîchit gamme + specs + prix via l'API OVH (écrit les host.yml et les commite, SANS SSH)") { refresh = true }
-        p.on("--no-commit", "Avec --refresh : n'auto-commite pas les host.yml dans le dépôt git de config") { no_commit = true }
-        p.on("--versions", "Tableau LIVE des versions de paquets (serveurs en colonnes, paquets en lignes)") { versions = true }
-        p.on("--updates", "Pour les paquets des recettes : version DISPONIBLE au dépôt vs installée (retards)") { updates = true }
-        p.on("--all-pkgs", "Avec --versions : TOUS les paquets installés (défaut : seulement ceux des recettes)") { all_pkgs = true }
-        p.on("--freebsd", "Dernières RELEASE FreeBSD disponibles en amont (signale ex. 15.1 ; réseau, sans SSH)") { freebsd_releases = true }
-        p.on("-a NAME", "--account=NAME", "Forcer la société") { |v| account_hint = v }
-        p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-        p.on("-h", "--help", "Aide") { puts p; exit 0 }
+        p.on("--usage", I18n.t("info.option.usage")) { usage = true }
+        p.on("--system-ssh", I18n.t("info.option.system-ssh")) { system_ssh = true }
+        p.on("--adoc", I18n.t("info.option.adoc")) { adoc = true }
+        p.on("--html", I18n.t("info.option.html")) { html = true }
+        p.on("--ovh-network", I18n.t("info.option.ovh-network")) { ovh_network = true }
+        p.on("--refresh", I18n.t("info.option.refresh")) { refresh = true }
+        p.on("--no-commit", I18n.t("info.option.no-commit")) { no_commit = true }
+        p.on("--versions", I18n.t("info.option.versions")) { versions = true }
+        p.on("--updates", I18n.t("info.option.updates")) { updates = true }
+        p.on("--all-pkgs", I18n.t("info.option.all-pkgs")) { all_pkgs = true }
+        p.on("--freebsd", I18n.t("info.option.freebsd")) { freebsd_releases = true }
+        p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+        p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+        p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
         p.unknown_args { |rest, _| positional = rest }
       end
       Beryl::CLI.handle_option_errors(parser).parse(args)

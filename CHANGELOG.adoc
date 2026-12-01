@@ -9,6 +9,20 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== i18n, étape 3 : aides des options hors du code (0.6.213)
+
+* Les 275 aides d'options (`p.on`, `parser.on`) des 37 commandes lues dans
+  `locales/fr.yml` : clés `<commande>.option.<option>` (ex.
+  `wipe.option.disk`, `keys.paper.option.out`, `env.edit.option.create`),
+  valeurs par défaut en paramètres (`défaut : %{default_output}`).
+* Aides identiques d'une commande à l'autre partagées sous
+  `common.option.*` (traduites en anglais) : `--account`, `--apply`,
+  `--canary`, `--domain`, `--help`, `--job`, `--non-interactive`,
+  `--provider`. `-h` affiche partout « Affiche cette aide » (au lieu de
+  « Aide » dans 33 commandes), `--account` partout « Forcer la société (si
+  ambiguë) ».
+* Plafond des textes en dur : 1 339 (était 1 606).
+
 === i18n, étape 2 : aide générale hors du code (0.6.212)
 
 * `beryl --help`, `beryl help <sujet>` et les messages de `cli.cr` (options

@@ -8,6 +8,7 @@ require "./key_store"
 require "../config"
 require "../zfs_keys"
 require "../zfs_keys/paper"
+require "../i18n"
 
 # `beryl keys` — clés de chiffrement ZFS des serveurs, hors des commandes
 # qui les créent (bootstrap, zpool-create) ou les utilisent (unlock,
@@ -74,9 +75,9 @@ module Beryl::CLI::Keys
       p.banner = "USAGE : beryl keys import <portée> [--apply] [--no-commit]\n\n" \
                  "Copie la clé ZFS du poste (<host>.key) de chaque serveur dans le coffre [tang] de sa société.\n" \
                  "Déjà rangée → rien ; AUTRE clé dans le coffre → refus (rien n'est écrasé).\n"
-      p.on("--apply", "Écrit réellement dans le coffre (sinon : essai à blanc)") { dry_run = false }
-      p.on("--no-commit", "Ne commite pas le coffre chiffré dans le dépôt de config") { no_commit = true }
-      p.on("-h", "--help", "Affiche cette aide") { puts p; exit 0 }
+      p.on("--apply", I18n.t("keys.import.option.apply")) { dry_run = false }
+      p.on("--no-commit", I18n.t("keys.import.option.no-commit")) { no_commit = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(argv)
@@ -144,10 +145,10 @@ module Beryl::CLI::Keys
                  "Le PDF est un SECRET : écrit en 0600, jamais dans un dépôt git ni sous la config beryl.\n" \
                  "Imprimez-le, rangez le papier sous séquestre, puis SUPPRIMEZ le fichier.\n\n" \
                  "Réglages (_defaults.yml) : keys_paper.docs_url (lien beryl imprimé), keys_paper.converter.\n"
-      p.on("-o DIR", "--out=DIR", "Dossier de sortie (obligatoire ; hors dépôt git)") { |v| out_dir = v }
-      p.on("--converter=PATH", "Convertisseur AsciiDoc → PDF (défaut : #{Beryl::ZfsKeys::Paper::DEFAULT_CONVERTER} du PATH)") { |v| converter_flag = v }
-      p.on("--apply", "Écrit réellement les PDF (sinon : essai à blanc)") { dry_run = false }
-      p.on("-h", "--help", "Affiche cette aide") { puts p; exit 0 }
+      p.on("-o DIR", "--out=DIR", I18n.t("keys.paper.option.out")) { |v| out_dir = v }
+      p.on("--converter=PATH", I18n.t("keys.paper.option.converter", default_converter: Beryl::ZfsKeys::Paper::DEFAULT_CONVERTER)) { |v| converter_flag = v }
+      p.on("--apply", I18n.t("keys.paper.option.apply")) { dry_run = false }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(argv)

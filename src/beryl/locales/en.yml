@@ -26,7 +26,6 @@ cli:
     empty: "(no host in %{root})"
   option:
     config: "Configuration root (default: ~/.config/beryl)"
-    help: "Shows this help"
     no-log: "No session log (default: ~/.local/state/beryl/logs/, except help, vault and key entry)"
     transport: "SSH transport: public (default), overlay (via Headscale mesh) or direct (hidden host reached by its public IP, no bastion)"
     v: "Alias of -V (version)"
@@ -92,6 +91,16 @@ cli:
           domain cannot be deduced from the name.
 
     Global options:
+common:
+  option:
+    account: "Force the company (if ambiguous)"
+    apply: "Actually applies the changes (otherwise: dry-run, previews without changing anything)"
+    canary: "Several servers: chosen canary (default: the first of the scope)"
+    domain: "Force the domain"
+    help: "Shows this help"
+    job: "(internal) orchestrator of a detached task"
+    non-interactive: "Refuses any prompt"
+    provider: "Overrides the merged `provider:` (e.g. dedibox, ovh, scaleway)"
 dns:
   subcommand:
     alias: "Adds an A/AAAA alias <label>.<zone> → a host's IP (forward only; e.g. headscale failover)"

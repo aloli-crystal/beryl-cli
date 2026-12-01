@@ -4,6 +4,7 @@ require "socket"
 require "../config"
 require "../providers"
 require "./account_utils"
+require "../i18n"
 
 module Beryl::CLI
   # `beryl dns record <zone> <sous-domaine> <TYPE> <cible>` — pose (ou corrige)
@@ -35,9 +36,9 @@ module Beryl::CLI
         p.banner = "USAGE : beryl dns record <zone> <sous-domaine|@> <#{TYPES.join("|")}> <cible> [options]\n\n" \
                    "Pose un enregistrement DNS dans une zone gérée par beryl (dns_provider du\n" \
                    "domaine, identifiants de la société). `@` = sommet de la zone."
-        p.on("-a ACCOUNT", "--account=ACCOUNT", "Société propriétaire de la zone (si plusieurs la déclarent)") { |v| account_hint = v }
-        p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-        p.on("-h", "--help", "Aide") { puts p; exit 0 }
+        p.on("-a ACCOUNT", "--account=ACCOUNT", I18n.t("dns.record.option.account")) { |v| account_hint = v }
+        p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+        p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
         p.unknown_args { |rest, _| positional = rest }
       end
       Beryl::CLI.handle_option_errors(parser).parse(args)

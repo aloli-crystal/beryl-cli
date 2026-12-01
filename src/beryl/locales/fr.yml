@@ -2,6 +2,49 @@
 # Clés triées alphabétiquement à chaque niveau ; paramètres %{nom} ;
 # pluriels en sous-clés one/other (choisies par count:).
 # Appel : Beryl::I18n.t("dns.usage.line") — règles dans src/beryl/i18n.cr.
+add-domain:
+  option:
+    account: "Société cible"
+    admin-key: "Fichier .pub local (auto via ~/.ssh/ sinon)"
+    dns-provider: "Gestionnaire DNS (cloudflare, gandi, ovh…)"
+    force: "Écrase le fichier domaine existant"
+    no-commit: "N'auto-commite pas le fichier domaine dans le dépôt git de config"
+    provider: "Hébergeur par défaut (dedibox, ovh, scaleway…)"
+    ssh-key-name: "Label clé SSH chez le provider (auto sinon)"
+add-provider:
+  option:
+    account: "Société cible (si ambiguë)"
+    no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
+    regen-credentials: "Force la régénération des credentials dérivés (ex: OVH consumer key)"
+bake-seed:
+  option:
+    hostname: "Hostname cible (défaut : %{default_hostname})"
+    output: "Fichier de sortie (défaut : %{default_output})"
+    pubkey: "Clé publique SSH (défaut : %{default_pubkey})"
+    size: "Taille de l'image en Ko (défaut : %{default_size_kb})"
+    user: "Utilisateur autorisé (défaut : root)"
+boot-hd:
+  option:
+    no-monitoring: "Laisser coupé le monitoring OVH (sinon remis en service une fois le serveur joignable)"
+    no-wait: "Ne pas attendre le retour SSH"
+    provider: "Surcharge `provider:` du merge (boot-hd n'est câblé que pour ovh)"
+    timeout: "Timeout SSH en minutes (défaut : %{default_ssh_wait_timeout})"
+    user: "User pour le test SSH (défaut : admin)"
+bootstrap:
+  option:
+    force: "Bypass le précheck (disques déclarés != physiques)"
+    freebsd-version: "Version FreeBSD à installer (défaut : dernière mfsBSD SE détectée sur GitHub)"
+    iso-url: "URL mfsBSD (override)"
+    no-monitoring: "Laisser coupé le monitoring OVH (sinon remis en service à la fin)"
+    skip-recipes: "Ne pas enchaîner `beryl sync` (les recettes) après l'installation"
+build-status:
+  option:
+    all: "Liste complète des paquets (défaut : les %{top} plus longs)"
+    follow: "Rafraîchit toutes les %{follow_interval} s jusqu'à la fin du build, puis sort (0 succès, 1 échec)"
+    json: "Sortie machine (JSON)"
+    major: "Majeur FreeBSD (défaut : tous ceux trouvés, .beryl-build-*)"
+    pkgdir: "Répertoire des paquets (défaut : %{default_pkgdir})"
+    sort: "Tri des paquets construits : duration (défaut, plus longs d'abord) ou name"
 cli:
   error: "beryl : %{message}"
   help:
@@ -27,7 +70,6 @@ cli:
     empty: "(aucun host dans %{root})"
   option:
     config: "Racine de configuration (défaut : ~/.config/beryl)"
-    help: "Affiche cette aide"
     no-log: "Pas de journal de session (défaut : ~/.local/state/beryl/logs/, sauf aide, coffre et saisie de clés)"
     transport: "Transport SSH : public (défaut), overlay (via mesh Headscale) ou direct (host caché joint par son IP publique, sans bastion)"
     v: "Alias de -V (version)"
@@ -93,7 +135,38 @@ cli:
            domaine ne peut pas être déduit du nom.
 
     Options globales :
+common:
+  option:
+    account: "Forcer la société (si ambiguë)"
+    apply: "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)"
+    canary: "Plusieurs serveurs : canari choisi (défaut : le premier de la portée)"
+    domain: "Forcer le domaine"
+    help: "Affiche cette aide"
+    job: "(interne) orchestrateur d'une tâche détachée"
+    non-interactive: "Refuse tout prompt"
+    provider: "Surcharge `provider:` du merge (ex: dedibox, ovh, scaleway)"
 dns:
+  alias:
+    option:
+      account: "Société (sinon déduite)"
+      domain: "Domaine (sinon déduit)"
+      name: "Label de l'alias (REQUIS ; ex. headscale)"
+      zone: "Zone DNS (défaut : domaine du host)"
+  host:
+    option:
+      account: "Société (sinon déduite du chemin host)"
+      domain: "Domaine (sinon déduit)"
+      hostname: "Nom court (défaut : nom du host)"
+      non-interactive: "Refuse toute invite (suppose oui)"
+      zone: "Zone DNS (défaut : le domaine du host)"
+  purge:
+    option:
+      apply: "Applique réellement (sinon : dry-run, affiche ce qui serait supprimé)"
+      name: "Noms à supprimer aussi, quelle que soit leur cible (sous-domaine ou nom complet, virgules)"
+      zone: "Zones à nettoyer, séparées par des virgules (défaut : domaine des serveurs)"
+  record:
+    option:
+      account: "Société propriétaire de la zone (si plusieurs la déclarent)"
   subcommand:
     alias: "Pose un alias A/AAAA <label>.<zone> → IP d'un host (forward seul ; ex. failover headscale)"
     host: "Pose les enregistrements d'un host (forward + reverse + nom chez l'hébergeur)"
@@ -104,3 +177,182 @@ dns:
   usage:
     line: "USAGE : beryl dns <sous-commande> [arguments] [--apply]"
     subcommand_help: "Aide d'une sous-commande : beryl dns <sous-commande> --help"
+env:
+  edit:
+    option:
+      create: "Crée un coffre vide si absent"
+      no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
+  migrate:
+    option:
+      force: "Écrase un coffre destination déjà présent (DANGEREUX)"
+      no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
+      purge-yaml: "Supprime la section migrée de .env.yml après écriture du coffre"
+fmt:
+  option:
+    check: "Liste les fichiers à normaliser SANS écrire"
+headscale-authkey:
+  option:
+    create-user: "Crée le user Headscale d'abord (idempotent)"
+    ephemeral: "Clé éphémère (node retiré à la déconnexion — CI runners)"
+    expiration: "Durée de validité (défaut : 1h ; ex. 720h)"
+    headscale-config: "Chemin config Headscale côté serveur (défaut : %{default_config})"
+    quiet: "N'affiche QUE la clé (pour pipe/script)"
+    reusable: "Clé réutilisable (plusieurs nodes — sinon usage unique)"
+    user: "User Headscale (défaut : société du host)"
+host-keys:
+  option:
+    apply: "Écrit, commite et regénère la config ssh (sinon : essai à blanc)"
+    known-hosts: "known_hosts de recoupement (défaut : ~/.ssh/known_hosts)"
+info:
+  option:
+    adoc: "Document AsciiDoc sur stdout ; `--adoc=NOM` → écrit NOM.adoc, le convertit en PDF (crystal-asciidoctor-pdf) et l'ouvre"
+    all-pkgs: "Avec --versions : TOUS les paquets installés (défaut : seulement ceux des recettes)"
+    freebsd: "Dernières RELEASE FreeBSD disponibles en amont (signale ex. 15.1 ; réseau, sans SSH)"
+    html: "Génère un site HTML triable dans <config>/<scope>/info/ (index + 1 page par serveur)"
+    no-commit: "Avec --refresh : n'auto-commite pas les host.yml dans le dépôt git de config"
+    ovh-network: "Réponses BRUTES de l'API OVH (IP/blocs + specifications/network, dont routing.ipv6) — lecture seule, pour un ticket"
+    refresh: "Rafraîchit gamme + specs + prix via l'API OVH (écrit les host.yml et les commite, SANS SSH)"
+    system-ssh: "Pour --usage : utilise VOTRE ssh (~/.ssh/config + agent) au lieu de la clé beryl"
+    updates: "Pour les paquets des recettes : version DISPONIBLE au dépôt vs installée (retards)"
+    usage: "Utilisation LIVE (zpool/df via SSH)"
+    versions: "Tableau LIVE des versions de paquets (serveurs en colonnes, paquets en lignes)"
+init:
+  option:
+    force: "Écrase _account.yml si existant"
+    no-commit: "N'auto-commite pas _account.yml dans le dépôt git de config"
+keys:
+  import:
+    option:
+      apply: "Écrit réellement dans le coffre (sinon : essai à blanc)"
+      no-commit: "Ne commite pas le coffre chiffré dans le dépôt de config"
+  paper:
+    option:
+      apply: "Écrit réellement les PDF (sinon : essai à blanc)"
+      converter: "Convertisseur AsciiDoc → PDF (défaut : %{default_converter} du PATH)"
+      out: "Dossier de sortie (obligatoire ; hors dépôt git)"
+lock:
+  option:
+    force: "Force l'export même si des datasets sont occupés (zpool export -f)"
+monitoring:
+  option:
+    apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
+os-upgrade:
+  option:
+    apply: "Exécute (repoint + pkg upgrade). S'arrête AVANT le reboot sauf --reboot"
+    detach: "Plusieurs serveurs : tâche en arrière-plan (rend la main ; suivi par --status)"
+    no-parallel: "Plusieurs serveurs : un à la fois (après le canari)"
+    parallel: "Plusieurs serveurs : N à la fois après le canari (défaut : réglage `parallel:` de la configuration, sinon 4 ; `no` = un à la fois)"
+    reboot: "Avec --apply : reboot + attente du retour SSH (pour enchaîner une flotte)"
+    status: "État de la dernière tâche (ou de TÂCHE)"
+    to: "Release cible X.Y (défaut : dernière de la branche courante)"
+pg-upgrade:
+  option:
+    apply: "Exécute (sinon : détection + plan, rien n'est modifié)"
+    cleanup: "Supprime l'ancien data dir, les paquets de secours et %{work_dir} (nouvelle version en service)"
+    dump-dir: "Répertoire de la sauvegarde pg_dumpall et des paquets de secours (défaut : parent de postgresql_data s'il est posé, sinon %{default_dump_dir})"
+    link: "pg_upgrade --link (rapide, peu d'espace) : PAS de retour arrière une fois le nouveau serveur démarré"
+    new-data: "Data dir du nouveau cluster (seulement si postgresql_data est personnalisé)"
+    no-dump: "Pas de sauvegarde pg_dumpall préalable (déconseillé)"
+    stop-services: "Services clients à arrêter avant / relancer après (séparés par des virgules)"
+    to: "Majeure cible (ex. 19 ; défaut : la plus récente du dépôt)"
+prep-rescue:
+  option:
+    bind: "Adresse d'écoute (défaut : %{default_bind})"
+    port: "Port d'écoute local (défaut : %{default_port})"
+    pubkey: "Fichier de clé publique SSH (défaut : %{default_pubkey})"
+    public: "Raccourci pour --bind 0.0.0.0 (exposer à internet)"
+reboot:
+  option:
+    hard: "Reboot via API hébergeur (power cycle). Marche même si sshd ne répond plus."
+    no-unlock: "Ne pas tenter de déverrouiller les pools chiffrés après reboot"
+    no-wait: "Ne pas attendre le retour SSH"
+    provider: "Surcharge `provider:` du merge (utilisé pour --hard)"
+    soft: "Reboot via SSH (shutdown -r now / systemctl reboot, sudo hors root). Défaut."
+    timeout: "Timeout SSH en minutes (défaut : %{default_ssh_wait_timeout})"
+rescue:
+  option:
+    account: "Forcer la société (si ambiguë entre sociétés)"
+    domain: "Forcer le domaine (sinon déduit du FQDN)"
+    no-wait: "Ne pas attendre le retour SSH après l'appel API"
+    server-id: "ID serveur côté hébergeur (Dedibox entier, Scaleway UUID). Inutile pour OVH"
+    timeout: "Timeout SSH en minutes (défaut : %{default_ssh_wait_timeout})"
+scaleway-reinstall:
+  option:
+    non-interactive: "Pas de prompt de confirmation (à combiner avec --yes)"
+    os-prefix: "Slug OS Scaleway à installer (défaut : %{default_os_prefix})"
+scan:
+  option:
+    apply: "Applique : écrit le host.yml (chemin auto), puis propose le DNS (sinon : dry-run, prévisualise sans rien modifier)"
+    discover: "Découvre les serveurs OVH du compte et écrit un host.yml minimal par NOUVEAU serveur (société : positionnel ou --account). Sans SSH ni rescue."
+    disks: "Disques du pool zroot (ex: sda,sdb | 'all')"
+    dns: "Propose, après l'écriture, records DNS + reverse + rename (défaut)"
+    host: "Alias de --hostname"
+    hostname: "Nom court à poser (défaut : nom court du FQDN)"
+    no-commit: "N'auto-commite pas le YAML dans le dépôt git de config"
+    no-dns: "Ne propose pas le DNS"
+    non-interactive: "Refuse toute invite"
+    pool: "Pool additionnel NAME:DISKS:RAID (répétable, ex: zdata:sda,sdb:10)"
+    raid: "Niveau RAID du pool zroot (0|1|5|6|7|10)"
+    server-id: "ID serveur côté hébergeur (ex: Dedibox entier, Scaleway UUID). Inutile pour OVH (le FQDN est le service_name)"
+    write-to: "Écrit dans un chemin explicite (implique --apply)"
+    zone: "Zone DNS (défaut : le domaine)"
+ssh-config:
+  option:
+    apply: "Écrit les fichiers (sinon : dry-run, affiche le contenu)"
+    ssh-dir: "Dossier ssh (défaut : ~/.ssh)"
+status:
+  option:
+    service: "Service supplémentaire à interroger (peut être répété)"
+sync:
+  option:
+    declared-only: "(interne) recette ponctuelle seulement si le serveur la déclare"
+    detach: "Plusieurs serveurs : tâche en arrière-plan (suivi par --status)"
+    no-parallel: "Plusieurs serveurs : un après l'autre, sortie à l'écran (sans tâche de flotte)"
+    parallel: "Plusieurs serveurs en --apply : canari puis N à la fois (défaut : réglage `parallel:` de la configuration, sinon 4 ; `no` = un après l'autre)"
+    status: "État de la dernière tâche de flotte (ou de TÂCHE)"
+tang-enroll:
+  option:
+    no-commit: "Ne commite pas le coffre de la société après y avoir copié la clé"
+    skip-rc-conf: "Ne touche pas à /etc/rc.conf (utile pour debug)"
+terminate:
+  option:
+    apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
+    undo: "Rétablit le renouvellement (annule une résiliation pas encore échue)"
+unlock:
+  option:
+    key-file: "Clé fournie à part (séquestre papier recopié, autre poste) au lieu du coffre/fichier ; `-` = lue sur un tube. Un seul serveur ; jamais journalisé"
+    skip-after-unlock: "Ne joue pas les actions `after_unlock` (serveur tout juste installé : services pas encore posés)"
+update:
+  option:
+    apply: "Sans effet : le catalogue est toujours rafraîchi (aucun paquet modifié)"
+upgrade:
+  option:
+    apply: "Exécute réellement (sinon : dry-run, affiche le plan sans rien changer)"
+    detach: "Plusieurs serveurs : tâche en arrière-plan (suivi par --status)"
+    no-parallel: "Plusieurs serveurs : un à la fois (après le canari)"
+    no-restart: "Ne relance pas les services touchés (seulement signalés)"
+    parallel: "Plusieurs serveurs : N à la fois après le canari (défaut : réglage `parallel:` de la configuration, sinon 4 ; `no` = un à la fois)"
+    recipes: "Ne met à jour QUE les paquets gérés par les recettes (défaut : tous)"
+    status: "État de la dernière tâche (ou de TÂCHE)"
+vrack:
+  option:
+    apply: "Applique : --attach rattache, --via/--public/--bastion écrit le rôle ; seul, consolide la fiche, monte l'IP, propose le rôle (sinon : état seul)"
+    attach: "Rattache le serveur au vRack s'il ne l'est pas (task async ; avec --apply, sinon essai à blanc)"
+    bastion: "Rôle : ce serveur EST un bastion (vrack.bastion: true) — remplace le rôle de la fiche"
+    public: "Rôle : SSH direct, pas de bastion (vrack.bastion: false) — remplace le rôle de la fiche"
+    via: "Rôle : joindre par ce bastion (vrack.proxy_jump, chemin vérifié) — remplace le rôle de la fiche"
+    vrack: "Forcer le vRack cible si le compte en a plusieurs"
+wipe:
+  option:
+    all-declared: "Efface tous les disques déclarés dans freebsd.zfs.*"
+    disk: "Disque à effacer (répétable, ex. --disk=/dev/sda --disk=/dev/sdb)"
+    force: "Pas de confirmation (DANGER, scripts uniquement)"
+    passes: "Effacement SÉCURISÉ : réécrit tout le disque N fois (défaut 0 = métadonnées seules, rapide)"
+    sanitize: "Durcit le chemin SSD : blkdiscard --secure (BLKSECDISCARD, effacement physique). Implique -S"
+    secure-erase: "Effacement MATÉRIEL adapté au support : nvme format (NVMe), blkdiscard/TRIM (SSD), shred (HDD)"
+    sequential: "Effacer les disques l'un après l'autre (défaut : en parallèle, un sous-shell par disque)"
+    verify: "Après effacement, relit 7 sondages/disque et vérifie qu'ils sont à ZÉRO (valide TRIM/format ; ignoré sur shred)"
+zpool-create:
+  option:
+    apply: "Crée réellement les pools (sinon : dry-run, sondes en lecture seule)"
+    no-commit: "Ne commite pas le coffre de la société après y avoir rangé la clé"

@@ -2,6 +2,7 @@ require "option_parser"
 require "./option_errors"
 require "./scope"
 require "yaml-tidy"
+require "../i18n"
 
 module Beryl::CLI
   # `beryl fmt [host|société|domaine] [--check]` : normalise les fichiers de
@@ -23,8 +24,8 @@ module Beryl::CLI
       positional = [] of String
       parser = OptionParser.new do |p|
         p.banner = "USAGE : beryl fmt [host|société|domaine|a,b,…] [--check]"
-        p.on("--check", "Liste les fichiers à normaliser SANS écrire") { check = true }
-        p.on("-h", "--help", "Aide") { puts p; exit 0 }
+        p.on("--check", I18n.t("fmt.option.check")) { check = true }
+        p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
         p.unknown_args { |rest, _| positional = rest }
       end
       Beryl::CLI.handle_option_errors(parser).parse(args)

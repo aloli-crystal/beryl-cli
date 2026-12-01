@@ -14,6 +14,7 @@ require "./machine_kind"
 require "./host_keys"
 require "./ovh_task_wait"
 require "./ovh_monitoring"
+require "../i18n"
 
 # Sous-commande `beryl rescue <host> [options]` : bascule un hôte en
 # rescue via l'API de l'hébergeur (OVH ou Scaleway) puis attend le
@@ -67,14 +68,14 @@ module Beryl::CLI::Rescue
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl rescue <host> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë entre sociétés)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine (sinon déduit du FQDN)") { |v| domain_hint = v }
-      p.on("-P NAME", "--provider=NAME", "Surcharge `provider:` du merge (ex: dedibox, ovh, scaleway)") { |v| provider_override = v }
-      p.on("-I ID", "--server-id=ID", "ID serveur côté hébergeur (Dedibox entier, Scaleway UUID). Inutile pour OVH") { |v| server_id_flag = v }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-W", "--no-wait", "Ne pas attendre le retour SSH après l'appel API") { wait = false }
-      p.on("-t MIN", "--timeout=MIN", "Timeout SSH en minutes (défaut : #{DEFAULT_SSH_WAIT_TIMEOUT.total_minutes.to_i})") { |v| timeout = v.to_i.minutes }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("rescue.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("rescue.option.domain")) { |v| domain_hint = v }
+      p.on("-P NAME", "--provider=NAME", I18n.t("common.option.provider")) { |v| provider_override = v }
+      p.on("-I ID", "--server-id=ID", I18n.t("rescue.option.server-id")) { |v| server_id_flag = v }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-W", "--no-wait", I18n.t("rescue.option.no-wait")) { wait = false }
+      p.on("-t MIN", "--timeout=MIN", I18n.t("rescue.option.timeout", default_ssh_wait_timeout: DEFAULT_SSH_WAIT_TIMEOUT.total_minutes.to_i)) { |v| timeout = v.to_i.minutes }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

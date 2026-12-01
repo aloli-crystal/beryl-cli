@@ -3,6 +3,7 @@ require "option_parser"
 require "./option_errors"
 require "../config"
 require "../ssh_config"
+require "../i18n"
 
 # Sous-commande `beryl ssh-config` : écrit un fichier par société,
 # `~/.ssh/beryl--<société>.conf`, avec TOUS ses hosts (FQDN et nom court ;
@@ -30,9 +31,9 @@ module Beryl::CLI::SshConfig
                  "FQDN et leur nom court ; un host caché derrière le vRack passe par son bastion préféré, puis\n" \
                  "les autres. Les inclut en tête de ~/.ssh/config (« #{Beryl::SshConfig::INCLUDE_LINE} »).\n" \
                  "Un host (ou un groupe, dans son _defaults.yml) en `ssh_config: false` est écarté.\n"
-      p.on("--apply", "Écrit les fichiers (sinon : dry-run, affiche le contenu)") { dry_run = false }
-      p.on("--ssh-dir=DIR", "Dossier ssh (défaut : ~/.ssh)") { |v| ssh_dir = v }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--apply", I18n.t("ssh-config.option.apply")) { dry_run = false }
+      p.on("--ssh-dir=DIR", I18n.t("ssh-config.option.ssh-dir")) { |v| ssh_dir = v }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
     end
     Beryl::CLI.handle_option_errors(parser).parse(args)
 

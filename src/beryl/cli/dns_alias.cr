@@ -7,6 +7,7 @@ require "./credentials"
 require "./account_utils"
 require "../config"
 require "./machine_kind"
+require "../i18n"
 
 module Beryl::CLI
   # `beryl dns alias <host> --name <label>` — pose un ALIAS DNS A/AAAA pointant
@@ -40,12 +41,12 @@ module Beryl::CLI
         p.banner = "USAGE : beryl dns alias <host> --name <label> [options]\n\n" \
                    "Pose un alias DNS A/AAAA `<label>.<zone>` → IP du host (forward seul,\n" \
                    "sans reverse ni rename). Ex. failover Headscale : --name headscale."
-        p.on("--name=LABEL", "Label de l'alias (REQUIS ; ex. headscale)") { |v| name_flag = v }
-        p.on("-z ZONE", "--zone=ZONE", "Zone DNS (défaut : domaine du host)") { |v| zone_flag = v }
-        p.on("-a ACCOUNT", "--account=ACCOUNT", "Société (sinon déduite)") { |v| account_hint = v }
-        p.on("-d DOMAIN", "--domain=DOMAIN", "Domaine (sinon déduit)") { |v| domain_hint = v }
-        p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-        p.on("-h", "--help", "Aide") { puts p; exit 0 }
+        p.on("--name=LABEL", I18n.t("dns.alias.option.name")) { |v| name_flag = v }
+        p.on("-z ZONE", "--zone=ZONE", I18n.t("dns.alias.option.zone")) { |v| zone_flag = v }
+        p.on("-a ACCOUNT", "--account=ACCOUNT", I18n.t("dns.alias.option.account")) { |v| account_hint = v }
+        p.on("-d DOMAIN", "--domain=DOMAIN", I18n.t("dns.alias.option.domain")) { |v| domain_hint = v }
+        p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+        p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
         p.unknown_args { |rest, _| positional = rest }
       end
       Beryl::CLI.handle_option_errors(parser).parse(args)

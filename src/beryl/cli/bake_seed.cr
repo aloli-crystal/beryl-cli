@@ -1,6 +1,7 @@
 require "option_parser"
 require "./option_errors"
 require "silex"
+require "../i18n"
 
 module Beryl::CLI::BakeSeed
   # Par défaut, le seed est écrit dans `tmp/` à la racine du projet beryl
@@ -23,16 +24,16 @@ module Beryl::CLI::BakeSeed
                  "publique, prêt à attacher à une VM Ubuntu Server live en 2ᵉ\n" \
                  "cdrom. Cloud-init configure SSH pour l'utilisateur choisi\n" \
                  "automatiquement au premier boot."
-      p.on("-o PATH", "--output=PATH", "Fichier de sortie (défaut : #{DEFAULT_OUTPUT})") do |v|
+      p.on("-o PATH", "--output=PATH", I18n.t("bake-seed.option.output", default_output: DEFAULT_OUTPUT)) do |v|
         output_path = File.expand_path(v, home: true)
       end
-      p.on("-k FILE", "--pubkey=FILE", "Clé publique SSH (défaut : #{DEFAULT_PUBKEY})") do |v|
+      p.on("-k FILE", "--pubkey=FILE", I18n.t("bake-seed.option.pubkey", default_pubkey: DEFAULT_PUBKEY)) do |v|
         pubkey_path = File.expand_path(v, home: true)
       end
-      p.on("-H NAME", "--hostname=NAME", "Hostname cible (défaut : #{DEFAULT_HOSTNAME})") { |v| hostname = v }
-      p.on("-u USER", "--user=USER", "Utilisateur autorisé (défaut : root)") { |v| ssh_user = v }
-      p.on("-s KB", "--size=KB", "Taille de l'image en Ko (défaut : #{DEFAULT_SIZE_KB})") { |v| size_kb = v.to_i }
-      p.on("-h", "--help", "Aide") do
+      p.on("-H NAME", "--hostname=NAME", I18n.t("bake-seed.option.hostname", default_hostname: DEFAULT_HOSTNAME)) { |v| hostname = v }
+      p.on("-u USER", "--user=USER", I18n.t("bake-seed.option.user")) { |v| ssh_user = v }
+      p.on("-s KB", "--size=KB", I18n.t("bake-seed.option.size", default_size_kb: DEFAULT_SIZE_KB)) { |v| size_kb = v.to_i }
+      p.on("-h", "--help", I18n.t("common.option.help")) do
         puts p
         exit 0
       end

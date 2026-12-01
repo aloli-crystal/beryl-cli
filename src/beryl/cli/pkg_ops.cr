@@ -7,6 +7,7 @@ require "./account_utils"
 require "./ssh_probe"
 require "../vuln_accept"
 require "./fleet_job" # canari + parallèle + --status (portée multi-serveurs)
+require "../i18n"
 
 # Mises à jour de paquets façon Homebrew, sur une PORTÉE (société/domaine/host/
 # tous) :
@@ -106,10 +107,10 @@ module Beryl::CLI
         p.banner = "USAGE : beryl update [portée] [--apply]   (pkg update — rafraîchit le catalogue des dépôts)"
         # Accepté par habitude (`--apply` partout) : `pkg update` ne touche à
         # aucun paquet installé, il n'y a pas d'essai à blanc à lever.
-        p.on("--apply", "Sans effet : le catalogue est toujours rafraîchi (aucun paquet modifié)") { }
-        p.on("-a NAME", "--account=NAME", "Forcer la société") { |v| account_hint = v }
-        p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-        p.on("-h", "--help", "Aide") { puts p; exit 0 }
+        p.on("--apply", I18n.t("update.option.apply")) { }
+        p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+        p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+        p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
         p.unknown_args { |rest, _| positional = rest }
       end
       Beryl::CLI.handle_option_errors(parser).parse(args)
@@ -505,21 +506,21 @@ module Beryl::CLI
                    "        ex. `beryl upgrade a,b git-lite,curl` ; tous les paquets sinon.\n" \
                    "        Les services ACTIVÉS touchés (paquet ou bibliothèque modifiés) sont relancés.\n" \
                    "        Plusieurs serveurs en --apply : CANARI puis PARALLÈLE limité ; état suivi par `--status`."
-        p.on("--apply", "Exécute réellement (sinon : dry-run, affiche le plan sans rien changer)") { apply = true }
-        p.on("--recipes", "Ne met à jour QUE les paquets gérés par les recettes (défaut : tous)") { recipes_only = true }
-        p.on("--no-restart", "Ne relance pas les services touchés (seulement signalés)") { restart = false }
-        p.on("--parallel=N", "Plusieurs serveurs : N à la fois après le canari (défaut : réglage `parallel:` de la configuration, sinon 4 ; `no` = un à la fois)") do |v|
+        p.on("--apply", I18n.t("upgrade.option.apply")) { apply = true }
+        p.on("--recipes", I18n.t("upgrade.option.recipes")) { recipes_only = true }
+        p.on("--no-restart", I18n.t("upgrade.option.no-restart")) { restart = false }
+        p.on("--parallel=N", I18n.t("upgrade.option.parallel")) do |v|
           n = Beryl::CLI::FleetJob.parse_parallel(v)
           n == 0 ? (sequential = true) : (parallel = n)
         end
-        p.on("--no-parallel", "Plusieurs serveurs : un à la fois (après le canari)") { sequential = true }
-        p.on("--canary=HOST", "Plusieurs serveurs : canari choisi (défaut : le premier de la portée)") { |v| canary = v }
-        p.on("--detach", "Plusieurs serveurs : tâche en arrière-plan (suivi par --status)") { detach = true }
-        p.on("--status", "État de la dernière tâche (ou de TÂCHE)") { status = true }
-        p.on("--job=DIR", "(interne) orchestrateur d'une tâche détachée") { |v| job_dir = v }
-        p.on("-a NAME", "--account=NAME", "Forcer la société") { |v| account_hint = v }
-        p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-        p.on("-h", "--help", "Aide") { puts p; exit 0 }
+        p.on("--no-parallel", I18n.t("upgrade.option.no-parallel")) { sequential = true }
+        p.on("--canary=HOST", I18n.t("common.option.canary")) { |v| canary = v }
+        p.on("--detach", I18n.t("upgrade.option.detach")) { detach = true }
+        p.on("--status", I18n.t("upgrade.option.status")) { status = true }
+        p.on("--job=DIR", I18n.t("common.option.job")) { |v| job_dir = v }
+        p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+        p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+        p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
         p.unknown_args { |rest, _| positional = rest }
       end
       Beryl::CLI.handle_option_errors(parser).parse(args)

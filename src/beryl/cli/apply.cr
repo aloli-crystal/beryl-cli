@@ -11,6 +11,7 @@ require "./account_utils"
 require "./dns_record"
 require "./fleet_job"
 require "./tang_enroll"
+require "../i18n"
 
 # Sous-commande `beryl sync <host>` : applique sur le serveur FreeBSD
 # (déjà bootstrappé) les *recettes* déclarées dans le dossier
@@ -72,20 +73,20 @@ module Beryl::CLI::Apply
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl sync <host|groupe|domaine|société|a,b,…> [recette,…] [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("--parallel=N", "Plusieurs serveurs en --apply : canari puis N à la fois (défaut : réglage `parallel:` de la configuration, sinon 4 ; `no` = un après l'autre)") do |v|
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("--parallel=N", I18n.t("sync.option.parallel")) do |v|
         n = Beryl::CLI::FleetJob.parse_parallel(v)
         n == 0 ? (sequential = true) : (parallel = n)
       end
-      p.on("--no-parallel", "Plusieurs serveurs : un après l'autre, sortie à l'écran (sans tâche de flotte)") { sequential = true }
-      p.on("--canary=HOST", "Plusieurs serveurs : canari choisi (défaut : le premier de la portée)") { |v| canary = v }
-      p.on("--detach", "Plusieurs serveurs : tâche en arrière-plan (suivi par --status)") { detach = true }
-      p.on("--status", "État de la dernière tâche de flotte (ou de TÂCHE)") { status = true }
-      p.on("--job=DIR", "(interne) orchestrateur d'une tâche détachée") { |v| job_dir = v }
-      p.on("--declared-only", "(interne) recette ponctuelle seulement si le serveur la déclare") { declared_only = true }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--no-parallel", I18n.t("sync.option.no-parallel")) { sequential = true }
+      p.on("--canary=HOST", I18n.t("common.option.canary")) { |v| canary = v }
+      p.on("--detach", I18n.t("sync.option.detach")) { detach = true }
+      p.on("--status", I18n.t("sync.option.status")) { status = true }
+      p.on("--job=DIR", I18n.t("common.option.job")) { |v| job_dir = v }
+      p.on("--declared-only", I18n.t("sync.option.declared-only")) { declared_only = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(args)

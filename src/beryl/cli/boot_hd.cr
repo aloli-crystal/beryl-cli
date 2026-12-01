@@ -11,6 +11,7 @@ require "./host_keys"
 require "./machine_kind"
 require "./ovh_task_wait"
 require "./ovh_monitoring"
+require "../i18n"
 
 # Sous-commande `beryl boot-hd <host>` : bascule OVH sur le boot
 # disque (inverse de rescue) et attend le retour SSH de l'OS installé.
@@ -54,15 +55,15 @@ module Beryl::CLI::BootHd
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl boot-hd <host> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-P NAME", "--provider=NAME", "Surcharge `provider:` du merge (boot-hd n'est câblé que pour ovh)") { |v| provider_override = v }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-W", "--no-wait", "Ne pas attendre le retour SSH") { wait = false }
-      p.on("--no-monitoring", "Laisser coupé le monitoring OVH (sinon remis en service une fois le serveur joignable)") { monitoring = false }
-      p.on("-u USER", "--user=USER", "User pour le test SSH (défaut : admin)") { |v| user = v }
-      p.on("-t MIN", "--timeout=MIN", "Timeout SSH en minutes (défaut : #{DEFAULT_SSH_WAIT_TIMEOUT.total_minutes.to_i})") { |v| timeout = v.to_i.minutes }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-P NAME", "--provider=NAME", I18n.t("boot-hd.option.provider")) { |v| provider_override = v }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-W", "--no-wait", I18n.t("boot-hd.option.no-wait")) { wait = false }
+      p.on("--no-monitoring", I18n.t("boot-hd.option.no-monitoring")) { monitoring = false }
+      p.on("-u USER", "--user=USER", I18n.t("boot-hd.option.user")) { |v| user = v }
+      p.on("-t MIN", "--timeout=MIN", I18n.t("boot-hd.option.timeout", default_ssh_wait_timeout: DEFAULT_SSH_WAIT_TIMEOUT.total_minutes.to_i)) { |v| timeout = v.to_i.minutes }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

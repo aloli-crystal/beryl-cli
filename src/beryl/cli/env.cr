@@ -7,6 +7,7 @@ require "../xdg"
 require "./config_git"
 require "./scope"
 require "./vault_sort"
+require "../i18n"
 
 # `beryl env` — gestion des credentials chiffrés par société.
 #
@@ -89,10 +90,10 @@ module Beryl::CLI::Env
     OptionParser.parse(argv.dup) do |parser|
       Beryl::CLI.handle_option_errors(parser)
       parser.banner = "USAGE : beryl env migrate [--force] [--purge-yaml] [<société>,…]"
-      parser.on("-f", "--force", "Écrase un coffre destination déjà présent (DANGEREUX)") { force = true }
-      parser.on("-p", "--purge-yaml", "Supprime la section migrée de .env.yml après écriture du coffre") { purge = true }
-      parser.on("--no-commit", "N'auto-commite pas le coffre chiffré dans le dépôt git de config") { no_commit = true }
-      parser.on("-h", "--help", "Affiche cette aide") { puts parser; exit 0 }
+      parser.on("-f", "--force", I18n.t("env.migrate.option.force")) { force = true }
+      parser.on("-p", "--purge-yaml", I18n.t("env.migrate.option.purge-yaml")) { purge = true }
+      parser.on("--no-commit", I18n.t("env.migrate.option.no-commit")) { no_commit = true }
+      parser.on("-h", "--help", I18n.t("common.option.help")) { puts parser; exit 0 }
     end
     list, _ = Beryl::CLI::Scope.args("env migrate", argv.reject(&.starts_with?("-"))) || return 64
     only = list ? Beryl::CLI::Scope.parts(list) : [] of String
@@ -191,9 +192,9 @@ module Beryl::CLI::Env
     OptionParser.parse(argv.dup) do |parser|
       Beryl::CLI.handle_option_errors(parser)
       parser.banner = "USAGE : beryl env edit [--create] <société>"
-      parser.on("-c", "--create", "Crée un coffre vide si absent") { create = true }
-      parser.on("--no-commit", "N'auto-commite pas le coffre chiffré dans le dépôt git de config") { no_commit = true }
-      parser.on("-h", "--help", "Affiche cette aide") { puts parser; exit 0 }
+      parser.on("-c", "--create", I18n.t("env.edit.option.create")) { create = true }
+      parser.on("--no-commit", I18n.t("env.edit.option.no-commit")) { no_commit = true }
+      parser.on("-h", "--help", I18n.t("common.option.help")) { puts parser; exit 0 }
     end
     positional = argv.reject(&.starts_with?("-"))
     if positional.size > 1
@@ -622,7 +623,7 @@ module Beryl::CLI::Env
     OptionParser.parse(argv.dup) do |parser|
       Beryl::CLI.handle_option_errors(parser)
       parser.banner = "USAGE : beryl env show <société> [SECTION [VAR]]"
-      parser.on("-h", "--help", "Affiche cette aide") { puts parser; exit 0 }
+      parser.on("-h", "--help", I18n.t("common.option.help")) { puts parser; exit 0 }
     end
     t = target(argv.reject(&.starts_with?("-")))
     unless t

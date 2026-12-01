@@ -6,6 +6,7 @@ require "./info"
 require "./ssh_config"
 require "../config"
 require "../host_key"
+require "../i18n"
 
 # `beryl host-keys <portée> [--apply]` — inscrit la clé d'hôte ed25519 des
 # serveurs DÉJÀ installés dans le `known_hosts` de leur société
@@ -40,9 +41,9 @@ module Beryl::CLI::HostKeysImport
                  "question « continue connecting? » au premier ssh. Clé lue sur le serveur et recoupée\n" \
                  "avec ~/.ssh/known_hosts (différente → refusée). Portée : serveur, groupe, domaine,\n" \
                  "société ou liste `a,b`.\n"
-      p.on("--apply", "Écrit, commite et regénère la config ssh (sinon : essai à blanc)") { dry_run = false }
-      p.on("--known-hosts=PATH", "known_hosts de recoupement (défaut : ~/.ssh/known_hosts)") { |v| known_hosts = v }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--apply", I18n.t("host-keys.option.apply")) { dry_run = false }
+      p.on("--known-hosts=PATH", I18n.t("host-keys.option.known-hosts")) { |v| known_hosts = v }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(argv)

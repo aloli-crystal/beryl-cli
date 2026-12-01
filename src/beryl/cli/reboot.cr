@@ -10,6 +10,7 @@ require "./credentials"
 require "./rescue"
 require "./unlock"
 require "./machine_kind"
+require "../i18n"
 
 # Sous-commande `beryl reboot <host> [--soft|--hard]` (étape H3) :
 # redémarre un host puis (optionnellement) déverrouille les pools
@@ -60,16 +61,16 @@ module Beryl::CLI::Reboot
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl reboot <host> [--soft|--hard] [options]"
-      p.on("--soft", "Reboot via SSH (shutdown -r now / systemctl reboot, sudo hors root). Défaut.") { mode = :soft }
-      p.on("--hard", "Reboot via API hébergeur (power cycle). Marche même si sshd ne répond plus.") { mode = :hard }
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-P NAME", "--provider=NAME", "Surcharge `provider:` du merge (utilisé pour --hard)") { |v| provider_override = v }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-W", "--no-wait", "Ne pas attendre le retour SSH") { wait = false }
-      p.on("-U", "--no-unlock", "Ne pas tenter de déverrouiller les pools chiffrés après reboot") { skip_unlock = true }
-      p.on("-t MIN", "--timeout=MIN", "Timeout SSH en minutes (défaut : #{DEFAULT_SSH_WAIT_TIMEOUT.total_minutes.to_i})") { |v| timeout = v.to_i.minutes }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--soft", I18n.t("reboot.option.soft")) { mode = :soft }
+      p.on("--hard", I18n.t("reboot.option.hard")) { mode = :hard }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-P NAME", "--provider=NAME", I18n.t("reboot.option.provider")) { |v| provider_override = v }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-W", "--no-wait", I18n.t("reboot.option.no-wait")) { wait = false }
+      p.on("-U", "--no-unlock", I18n.t("reboot.option.no-unlock")) { skip_unlock = true }
+      p.on("-t MIN", "--timeout=MIN", I18n.t("reboot.option.timeout", default_ssh_wait_timeout: DEFAULT_SSH_WAIT_TIMEOUT.total_minutes.to_i)) { |v| timeout = v.to_i.minutes }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

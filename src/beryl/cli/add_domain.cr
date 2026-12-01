@@ -6,6 +6,7 @@ require "../config"
 require "../providers"
 require "./account_utils"
 require "./config_git"
+require "../i18n"
 
 # Sous-commande `beryl add-domain` : ajoute un domaine (zone DNS) à
 # une société et crée `~/.config/beryl/<société>/<domaine>.yml`.
@@ -44,16 +45,16 @@ module Beryl::CLI::AddDomain
                  "  beryl add-domain <société>/<domaine>\n" \
                  "  beryl add-domain <domaine> [--account=NAME]\n\n" \
                  "Crée ~/.config/beryl/<société>/<domaine>.yml."
-      p.on("-a NAME", "--account=NAME", "Société cible") { |v| account_flag = v }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-D NAME", "--dns-provider=NAME", "Gestionnaire DNS (cloudflare, gandi, ovh…)") { |v| dns_provider_flag = v }
-      p.on("-P NAME", "--provider=NAME", "Hébergeur par défaut (dedibox, ovh, scaleway…)") { |v| provider_flag = v }
-      p.on("-s NAME", "--ssh-key-name=NAME", "Label clé SSH chez le provider (auto sinon)") { |v| ssh_key_name_flag = v }
-      p.on("-k FILE", "--admin-key=FILE", "Fichier .pub local (auto via ~/.ssh/ sinon)") { |v| admin_key_file = File.expand_path(v, home: true) }
-      p.on("-f", "--force", "Écrase le fichier domaine existant") { force = true }
-      p.on("-N", "--non-interactive", "Refuse tout prompt") { non_interactive = true }
-      p.on("--no-commit", "N'auto-commite pas le fichier domaine dans le dépôt git de config") { no_commit = true }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("add-domain.option.account")) { |v| account_flag = v }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-D NAME", "--dns-provider=NAME", I18n.t("add-domain.option.dns-provider")) { |v| dns_provider_flag = v }
+      p.on("-P NAME", "--provider=NAME", I18n.t("add-domain.option.provider")) { |v| provider_flag = v }
+      p.on("-s NAME", "--ssh-key-name=NAME", I18n.t("add-domain.option.ssh-key-name")) { |v| ssh_key_name_flag = v }
+      p.on("-k FILE", "--admin-key=FILE", I18n.t("add-domain.option.admin-key")) { |v| admin_key_file = File.expand_path(v, home: true) }
+      p.on("-f", "--force", I18n.t("add-domain.option.force")) { force = true }
+      p.on("-N", "--non-interactive", I18n.t("common.option.non-interactive")) { non_interactive = true }
+      p.on("--no-commit", I18n.t("add-domain.option.no-commit")) { no_commit = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`,

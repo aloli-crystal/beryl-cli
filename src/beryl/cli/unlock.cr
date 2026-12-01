@@ -9,6 +9,7 @@ require "./account_utils"
 require "./key_store"
 require "../unlock_gate"
 require "../apply"
+require "../i18n"
 
 # Sous-commande `beryl unlock <host>` (étape H4 du chiffrement) :
 # importe et déchiffre les pools data chiffrés d'un host après un
@@ -74,12 +75,12 @@ module Beryl::CLI::Unlock
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl unlock <host> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-k PATH", "--key-file=PATH", "Clé fournie à part (séquestre papier recopié, autre poste) au lieu du coffre/fichier ; `-` = lue sur un tube. Un seul serveur ; jamais journalisé") { |v| key_file = v }
-      p.on("--skip-after-unlock", "Ne joue pas les actions `after_unlock` (serveur tout juste installé : services pas encore posés)") { skip_after = true }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-k PATH", "--key-file=PATH", I18n.t("unlock.option.key-file")) { |v| key_file = v }
+      p.on("--skip-after-unlock", I18n.t("unlock.option.skip-after-unlock")) { skip_after = true }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

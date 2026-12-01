@@ -6,6 +6,7 @@ require "../config"
 require "../providers"
 require "./account_utils"
 require "./config_git"
+require "../i18n"
 
 # Sous-commande `beryl add-provider` : ajoute un fournisseur à une
 # société (ADR-014). Credentials stockés dans `.env.yml[account][provider]`.
@@ -41,12 +42,12 @@ module Beryl::CLI::AddProvider
                  "  beryl add-provider <provider> [--account=NAME]\n\n" \
                  "Ajoute un fournisseur à une société et stocke ses credentials\n" \
                  "dans ~/.config/beryl/.env.yml[<société>][<provider>]."
-      p.on("-a NAME", "--account=NAME", "Société cible (si ambiguë)") { |v| account_flag = v }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-r", "--regen-credentials", "Force la régénération des credentials dérivés (ex: OVH consumer key)") { regen_credentials = true }
-      p.on("-N", "--non-interactive", "Refuse tout prompt") { non_interactive = true }
-      p.on("--no-commit", "N'auto-commite pas le coffre chiffré dans le dépôt git de config") { no_commit = true }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("add-provider.option.account")) { |v| account_flag = v }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-r", "--regen-credentials", I18n.t("add-provider.option.regen-credentials")) { regen_credentials = true }
+      p.on("-N", "--non-interactive", I18n.t("common.option.non-interactive")) { non_interactive = true }
+      p.on("--no-commit", I18n.t("add-provider.option.no-commit")) { no_commit = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`,
