@@ -126,6 +126,36 @@ describe Beryl::Config::Merger do
       recipes[1].as_h.values.first.as_h[YAML::Any.new("scrub_schedule")].as_s.should eq("0 3 * * 3")
     end
 
+    it "apply_recipes : même recette avec arguments à deux niveaux → fusionnée, le plus précis gagne" do
+      base = YAML.parse(%([{ "monit": { "alert_email": "a@x", "poll_interval": "60" } }, "git-lite"])).as_a
+      over = YAML.parse(%([{ "monit": { "poll_interval": "30" } }])).as_a
+      out = Beryl::Config::Merger.merge_arrays(base, over, "apply_recipes")
+      out.size.should eq(2)
+      args = out[0].as_h[YAML::Any.new("monit")].as_h
+      args[YAML::Any.new("alert_email")].as_s.should eq("a@x")
+      args[YAML::Any.new("poll_interval")].as_s.should eq("30")
+    end
+
+    it "apply_recipes : instances distinguées par `name`, forme positionnelle jamais fusionnée" do
+      base = YAML.parse(%([{ "pkg-cache": { "name": "freebsd", "ttl": "1m" } }, { "pkg-cache": { "name": "quimeo", "ttl": "1m" } }, { "pkg-del": "a" }])).as_a
+      over = YAML.parse(%([{ "pkg-cache": { "name": "quimeo", "ttl": "5m" } }, { "pkg-cache": { "name": "gems", "ttl": "1m" } }, { "pkg-del": "b" }])).as_a
+      out = Beryl::Config::Merger.merge_arrays(base, over, "apply_recipes")
+      out.size.should eq(5)
+      out[1].as_h[YAML::Any.new("pkg-cache")].as_h[YAML::Any.new("ttl")].as_s.should eq("5m")
+      out[0].as_h[YAML::Any.new("pkg-cache")].as_h[YAML::Any.new("ttl")].as_s.should eq("1m")
+    end
+
+    it "apply_recipes : deux entrées d'un même niveau jamais fusionnées entre elles" do
+      over = YAML.parse(%([{ "r": { "user": "a" } }, { "r": { "user": "b" } }])).as_a
+      Beryl::Config::Merger.merge_arrays([] of YAML::Any, over, "apply_recipes").size.should eq(2)
+    end
+
+    it "apply_recipes : plusieurs candidates au-dessus (ambigu) → entrée ajoutée telle quelle" do
+      base = YAML.parse(%([{ "r": { "a": "1" } }, { "r": { "a": "2" } }])).as_a
+      over = YAML.parse(%([{ "r": { "a": "3" } }])).as_a
+      Beryl::Config::Merger.merge_arrays(base, over, "apply_recipes").size.should eq(3)
+    end
+
     it "apply_recipes : deux fois la même recette nue → une seule" do
       Beryl::Config::Merger.drop_bare_recipes([YAML::Any.new("monit")]).size.should eq(1)
       Beryl::Config::Merger.merge_arrays([YAML::Any.new("monit")], [YAML::Any.new("monit")], "apply_recipes").size.should eq(1)

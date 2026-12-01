@@ -9,6 +9,46 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== vRack imité par WireGuard (0.6.201)
+
+* `vrack.transport: wireguard` : réseau privé imité par un
+  tunnel WireGuard entre les hosts du même `vrack.name`, pour des serveurs
+  sans vRack d'OVH. Recette `vrack-wireguard` (beryl-recipes 0.0.97) ;
+  toutes les recettes du vRack y fonctionnent sans changement.
+* ⚠️ `vrack.transport` OBLIGATOIRE pour un host qui a un vRack
+  (`vrack.name` ou `vrack.ip`) : `ovh` ou `wireguard`, en général écrit une
+  fois au niveau société ou domaine ; `vrack.wireguard_port` obligatoire
+  pour un host WireGuard (valeur proposée : 51820). Aucun défaut.
+* `beryl sync` : variables `vrack_wireguard_peers` (blocs `[Peer]` des
+  autres hosts, depuis `vrack.wireguard_public_key`, `ovh.ipv4` et
+  `vrack.wireguard_port`), `vrack_wireguard_peer_ips`,
+  `vrack_wireguard_port` et `vrack_prefix_len` (préfixe de
+  `vrack.subnet`) ; `vrack-interface` écartée d'un host WireGuard.
+* `beryl vrack` : rien à faire chez OVH pour un host WireGuard ; ses
+  bastions ne servent jamais de rebond aux hosts du vrai vRack.
+* ⚠️ Recettes : `default:` REFUSÉ au chargement (« jamais de défaut ») :
+  tout ce que fait une recette s'écrit dans les fiches, rien n'est caché
+  dans la recette ; un paramètre sans valeur arrête la recette sur la
+  variable manquante. `from_env` (coffre) reste. Recettes de beryl-recipes
+  0.0.97 et suivantes seulement.
+* Paramètres de recette : `suggested:`, valeur proposée, de la
+  documentation seulement (jamais utilisée comme valeur). Une fiche qui
+  oublie le paramètre est arrêtée sur un message qui dit où l'écrire et
+  donne cette valeur : « recette `zfs-scrub` : paramètre `scrub_schedule`
+  sans valeur — écrivez-le dans la fiche (…), valeur proposée :
+  `0 3 * * 0` ».
+* `apply_recipes` : une recette déclarée AVEC arguments à plusieurs niveaux
+  (société, domaine, groupe, fiche) n'est plus jouée deux fois : ses
+  arguments se fusionnent clé par clé, le niveau le plus précis gagnant.
+  La société écrit le socle complet, une fiche n'écrit que ce qui change
+  (préalable au retrait des défauts des recettes). Instances multiples :
+  distinguées par l'argument `name` (`pkg-cache`) ou la forme
+  positionnelle (`- pkg-del: x`), jamais fusionnées ; deux entrées d'un
+  même niveau restent deux instances.
+* `Beryl::I18n.date` : date ISO écrite au format de la langue de
+  l'utilisateur (`LC_ALL`, `LC_TIME`, `LANG` : `fr_FR` → 18/12/2026,
+  `en_US` → 12/18/2026 ; locale inconnue → 2026-12-18).
+
 === Nom d'hôte complet, déduit du fichier de la fiche (0.6.200)
 
 * `beryl bootstrap` écrit le FQDN dans `hostname=` de /etc/rc.conf, comme

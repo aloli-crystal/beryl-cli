@@ -70,6 +70,12 @@ module Beryl::CLI
       root = Beryl::Config::Root.load(config_root)
       host = root.resolve(parsed[:host], account_hint: account_hint, domain_hint: domain_hint)
       return EXIT_USAGE if Beryl::CLI::MachineKind.refuse_vps(host, "vrack")
+      # vRack imité par WireGuard : rien chez OVH (ni rattachement ni IP sur
+      # une interface physique) ; le tunnel est posé par la recette.
+      if host.vrack_wireguard?
+        log "#{host.fqdn} : vRack WireGuard (`vrack.transport: wireguard`) — rien à faire chez OVH ; tunnel posé par `beryl sync #{host.short_name} vrack-wireguard`."
+        return EXIT_OK
+      end
 
       if roles.size > 1
         STDERR.puts "beryl : un seul rôle à la fois (--via, --public ou --bastion)."
@@ -309,7 +315,7 @@ module Beryl::CLI
         rescue
           next
         end
-        h.bastion? ? h : nil
+        h.bastion? && !h.vrack_wireguard? ? h : nil
       end.sort_by(&.fqdn)
     end
 

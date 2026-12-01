@@ -25,6 +25,18 @@ describe "Beryl::CLI::Apply.missing_variable_message" do
       "recette `site` : variable `port` non définie — ni paramètre de la recette, ni variable de l'hôte (connues : fqdn, hostname)"
     )
   end
+
+  it "paramètre non écrit dans la fiche : où l'écrire, et sa valeur proposée" do
+    ex = Beryl::Apply::MissingVariable.new("zfs-scrub", "scrub_schedule", ["fqdn"], parameter: true, suggested: "0 3 * * 0")
+    Beryl::CLI::Apply.missing_variable_message(ex, host).should eq(
+      "recette `zfs-scrub` : paramètre `scrub_schedule` sans valeur — écrivez-le dans la fiche " \
+      "(`- zfs-scrub: { scrub_schedule: … }`, en général au niveau société ou domaine), valeur proposée : `0 3 * * 0`"
+    )
+    ex = Beryl::Apply::MissingVariable.new("periodic-quiet", "extra", ["fqdn"], parameter: true, suggested: "")
+    Beryl::CLI::Apply.missing_variable_message(ex, host).should end_with(%(valeur proposée : `""`))
+    ex = Beryl::Apply::MissingVariable.new("site", "port", ["fqdn"], parameter: true)
+    Beryl::CLI::Apply.missing_variable_message(ex, host).should_not contain("proposée")
+  end
 end
 
 describe "Beryl::CLI::Apply.root_ssh_login" do

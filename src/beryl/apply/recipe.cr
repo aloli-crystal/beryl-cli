@@ -111,6 +111,7 @@ module Beryl::Apply
       systems = parse_systems(root, path)
       order = parse_order(root, requires, path)
       parameters = sub_hash(root, "parameters")
+      refuse_defaults(parameters, path)
       arguments = sub_hash(root, "arguments")
       steps = parse_steps(root, path)
       positional = root[YAML::Any.new("positional")]?.try(&.as_s?)
@@ -148,6 +149,19 @@ module Beryl::Apply
         raise InvalidRecipe.new("recette `#{path}` : `systems:` attend #{known.join(" et/ou ")} (reçu #{raw.inspect}).")
       end
       values.uniq
+    end
+
+    # Règle de beryl : JAMAIS de `default:` dans un paramètre. Tout ce que fait
+    # une recette s'écrit dans la fiche (société, domaine, groupe ou host ; beryl
+    # fusionne les arguments d'un niveau à l'autre), rien n'est caché dans la
+    # recette. Les exemples de valeurs vont dans la `description`.
+    private def self.refuse_defaults(parameters : Hash(String, YAML::Any), path : String) : Nil
+      bad = parameters.select { |_, decl| decl.as_h?.try(&.has_key?(YAML::Any.new("default"))) }.keys
+      return if bad.empty?
+      raise InvalidRecipe.new(
+        "recette `#{path}` : `default:` interdit (#{bad.sort.join(", ")}) — " \
+        "écrivez la valeur dans la fiche ; une valeur à proposer va dans `suggested:` (affichée, jamais utilisée)."
+      )
     end
 
     # `order:` : liste de noms, tous présents dans `requires:`, sans doublon.

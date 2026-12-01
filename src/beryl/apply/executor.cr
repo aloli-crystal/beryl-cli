@@ -16,12 +16,19 @@ module Beryl::Apply
 
   # Levée quand une recette référence une variable `{{ … }}` que l'hôte ne
   # fournit pas : nomme la recette, pour que la CLI dise quoi renseigner.
+  #
+  # `parameter` : la variable est un paramètre DÉCLARÉ de la recette, que la
+  # fiche n'a pas écrit ; `suggested` : sa valeur proposée (`suggested:` de
+  # la déclaration), affichée seulement, jamais utilisée.
   class MissingVariable < Exception
     getter recipe : String
     getter variable : String
     getter known : Array(String)
+    getter? parameter : Bool
+    getter suggested : String?
 
-    def initialize(@recipe : String, @variable : String, @known : Array(String))
+    def initialize(@recipe : String, @variable : String, @known : Array(String),
+                   @parameter : Bool = false, @suggested : String? = nil)
       super("recette `#{@recipe}` : variable `#{@variable}` non définie " \
             "(variables connues : #{@known.empty? ? "aucune" : @known.join(", ")})")
     end
@@ -141,7 +148,7 @@ module Beryl::Apply
           vars = begin
             build_vars(recipe, combo)
           rescue ex : Template::UnknownVariable
-            raise MissingVariable.new(recipe.name, ex.name, ex.known)
+            raise self.class.missing_variable(recipe, ex)
           end
           # Une étape a-t-elle déjà modifié quelque chose dans CETTE recette ?
           # Sert l'option `if_changed: true` (cf. `skip_unchanged?`).
@@ -154,7 +161,7 @@ module Beryl::Apply
             params = begin
               interpolate(step.params, vars)
             rescue ex : Template::UnknownVariable
-              raise MissingVariable.new(recipe.name, ex.name, ex.known)
+              raise self.class.missing_variable(recipe, ex)
             end
             if self.class.skip_other_system?(params, @context.os)
               record(report, recipe.name, step.name,
@@ -367,9 +374,21 @@ module Beryl::Apply
       end
     end
 
-    # Construit la table des variables scalaires interpolables :
-    # défauts déclarés dans `parameters`, écrasés par les `arguments`
-    # concrets. Seuls les scalaires string sont retenus (Phase 1).
+    # Construit la table des variables scalaires interpolables : valeurs du
+    # coffre (`from_env`), écrasées par les `arguments` concrets. AUCUN défaut
+    # (refusé au chargement de la recette, cf. `Recipe.refuse_defaults`) : un
+    # paramètre sans valeur arrête la recette sur la variable manquante.
+    # Seuls les scalaires string sont retenus (Phase 1).
+    # Variable manquante d'une recette : paramètre déclaré non écrit (avec sa
+    # valeur proposée, `suggested:`), ou variable inconnue.
+    def self.missing_variable(recipe : Recipe, ex : Template::UnknownVariable) : MissingVariable
+      decl = recipe.parameters[ex.name]?
+      suggested = decl.try(&.as_h?).try(&.[YAML::Any.new("suggested")]?).try do |v|
+        v.raw.nil? ? nil : (v.as_s? || v.raw.to_s)
+      end
+      MissingVariable.new(recipe.name, ex.name, ex.known, parameter: !decl.nil?, suggested: suggested)
+    end
+
     private def build_vars(recipe : Recipe, extra : Hash(String, String) = {} of String => String) : Hash(String, String)
       vars = {} of String => String
       # Variables built-in de beryl (société, fqdn…) d'abord : disponibles
@@ -377,15 +396,13 @@ module Beryl::Apply
       @context.vars.each { |k, v| vars[k] = v }
       recipe.parameters.each do |key, decl|
         next unless dh = decl.as_h?
-        # `from_env: VAR` → valeur par défaut depuis le COFFRE (ENV injecté
-        # par `apply_all_credentials_to_env!`) si présente et non vide :
-        # prioritaire sur `default:`, mais surchargée par un argument explicite
-        # (forme map ou positionnelle). Permet `- smtp-relay` nu avec l'adresse
-        # dans le coffre, et `- smtp-relay: autre@x.fr` pour la surcharger.
+        # `from_env: VAR` → valeur depuis le COFFRE (ENV injecté par
+        # `apply_all_credentials_to_env!`) si présente et non vide, surchargée
+        # par un argument explicite (forme map ou positionnelle). Permet
+        # `- smtp-relay` nu avec l'adresse dans le coffre, et
+        # `- smtp-relay: autre@x.fr` pour la surcharger.
         if (env_name = dh[YAML::Any.new("from_env")]?.try(&.as_s?)) && (v = Apply.secret(env_name, @context))
           vars[key] = v
-        elsif default = dh[YAML::Any.new("default")]?.try(&.as_s?)
-          vars[key] = resolve_builtins(default)
         end
       end
       recipe.arguments.each do |key, value|
@@ -405,11 +422,10 @@ module Beryl::Apply
 
     # Résout les variables BUILT-IN de beryl (`company`, `fqdn`, `hostname`,
     # `domain`, `vrack_ip`, `vrack_subnet`, `public_ip` — cf. `Apply::Context.vars`) dans une
-    # valeur de `default:` ou d'argument `apply_recipes`. Permet à une recette
-    # de défaut-er un paramètre sur un fait du host sans le dupliquer côté YAML :
+    # valeur d'argument `apply_recipes`. Permet à une fiche de pointer un fait
+    # du host sans le dupliquer :
     #
-    #     parameters:
-    #       ip: { default: "{{ vrack_ip }}" }   # → lit `vrack.ip` du host
+    #     - vrack-interface: { ip: "{{ vrack_ip }}" }   # → lit `vrack.ip` du host
     #
     # Seuls les built-in (fournis par le CLI) sont visibles ici — pas les
     # autres paramètres de la recette, pour éviter toute dépendance d'ordre.

@@ -1,2 +1,4 @@
 ssh_keys:
   - ssh-ed25519 AAAA philippe
+vrack:
+  transport: ovh

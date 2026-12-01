@@ -113,6 +113,39 @@ module Beryl
       :en
     end
 
+    # Formats de date par langue (préfixe de la locale, le plus long
+    # d'abord). Locale inconnue, `C` ou `POSIX` : AAAA-MM-JJ (ISO 8601).
+    DATE_FORMATS = {
+      "en_US" => "%m/%d/%Y",
+      "de"    => "%d.%m.%Y",
+      "en"    => "%d/%m/%Y",
+      "es"    => "%d/%m/%Y",
+      "fr"    => "%d/%m/%Y",
+      "it"    => "%d/%m/%Y",
+      "pt"    => "%d/%m/%Y",
+    }
+
+    # Locale des dates de l'utilisateur : `LC_ALL`, puis `LC_TIME`, puis
+    # `LANG` (la première définie), comme setlocale(3). Vide si aucune.
+    def self.time_locale : String
+      {"LC_ALL", "LC_TIME", "LANG"}.each do |var|
+        v = ENV[var]?
+        return v unless v.nil? || v.empty?
+      end
+      ""
+    end
+
+    # Date `AAAA-MM-JJ` (format des API, ex. OVH) écrite au format de la
+    # langue de l'utilisateur (`fr_FR` → 18/12/2026, `en_US` →
+    # 12/18/2026). `nil` → "?" ; texte qui n'est pas une date : rendu tel
+    # quel. Les comparaisons de dates se font AVANT, sur le format ISO.
+    def self.date(iso : String?, tag : String = time_locale) : String
+      return "?" unless iso
+      time = Time.parse(iso, "%F", Time::Location::UTC) rescue return iso
+      prefix = DATE_FORMATS.keys.sort_by { |k| -k.size }.find { |k| tag.starts_with?(k) }
+      time.to_s(prefix ? DATE_FORMATS[prefix] : "%F")
+    end
+
     # Traduit une clé dans la locale active, avec interpolation.
     # Lève `KeyError` si la clé ou la locale n'existe pas (erreur de
     # programmation, mieux vaut crasher vite que renvoyer du texte

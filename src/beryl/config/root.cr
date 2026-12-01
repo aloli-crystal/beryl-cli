@@ -328,7 +328,7 @@ module Beryl::Config
                 domain.groups.values.flat_map { |g| g.hosts.values.map { |n| {g.as(Group?), n} } }
         nodes.compact_map do |group, node|
           h = plain_resolved(account, domain, group, node)
-          h.fqdn if h.bastion?
+          h.fqdn if h.bastion? && !h.vrack_wireguard?
         end.sort
       end
     end

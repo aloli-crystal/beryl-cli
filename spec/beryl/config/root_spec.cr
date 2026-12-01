@@ -525,3 +525,30 @@ describe "Beryl::Config::ResolvedHost#fqdn (nom posé par le bootstrap)" do
     FileUtils.rm_rf(dir) if dir
   end
 end
+
+describe "Beryl::Config::ResolvedHost#vrack_transport (aucun défaut)" do
+  it "sans vRack : nil ; vRack sans transport : refus ; port WireGuard obligatoire" do
+    dir = File.join(Dir.tempdir, "beryl-transport-#{Random::Secure.hex(6)}")
+    path = File.join(dir, "acme", "example.net", "ah.host.yml")
+    Dir.mkdir_p(File.dirname(path))
+    File.write(path, "provider: local\n")
+    Beryl::Config::Root.load(dir).resolve("ah").vrack_transport.should be_nil
+
+    File.write(path, "provider: local\nvrack:\n  ip: 192.168.42.2\n")
+    expect_raises(Beryl::Config::ResolvedHost::InvalidVrackTransport, /vrack.transport` manquant/) do
+      Beryl::Config::Root.load(dir).resolve("ah").vrack_transport
+    end
+
+    File.write(path, "provider: local\nvrack:\n  ip: 192.168.42.2\n  transport: wireguard\n")
+    host = Beryl::Config::Root.load(dir).resolve("ah")
+    host.vrack_wireguard?.should be_true
+    expect_raises(Beryl::Config::ResolvedHost::InvalidVrackTransport, /valeur proposée : 51820/) do
+      host.vrack_wireguard_port
+    end
+
+    File.write(path, "provider: local\nvrack:\n  ip: 192.168.42.2\n  transport: wireguard\n  wireguard_port: 51821\n")
+    Beryl::Config::Root.load(dir).resolve("ah").vrack_wireguard_port.should eq("51821")
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+end

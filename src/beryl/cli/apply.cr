@@ -4,6 +4,7 @@ require "./option_errors"
 require "../config"
 require "../apply"
 require "../vrack_zone"
+require "../vrack_wireguard"
 require "../unlock_gate"
 require "ssh"
 require "./account_utils"
@@ -37,6 +38,24 @@ module Beryl::CLI::Apply
   EXIT_RECIPE     = 11
   # Serveur nommé explicitement mais `installed: false` : à bootstrapper d'abord.
   EXIT_NOT_INSTALLED = 12
+
+  # Interface physique du vRack d'OVH, remplacée par le tunnel sur un vRack
+  # WireGuard (`vrack.transport: wireguard`).
+  VRACK_INTERFACE_RECIPE = "vrack-interface"
+  VRACK_WIREGUARD_RECIPE = "vrack-wireguard"
+
+  # Host en vRack WireGuard : `vrack-interface` remplacée par
+  # `vrack-wireguard` à son rang (déclarée ailleurs dans la liste : déplacée
+  # à ce rang). Sans `vrack-interface` dans la liste, rien ne change.
+  def self.wireguard_in_place_of_interface(recipes : Array(Beryl::Apply::Recipe), resolver : Beryl::Apply::Resolver,
+                                           host : Beryl::Config::ResolvedHost) : Array(Beryl::Apply::Recipe)
+    return recipes unless host.vrack_wireguard? && recipes.any? { |r| r.name == VRACK_INTERFACE_RECIPE }
+    wg = recipes.find { |r| r.name == VRACK_WIREGUARD_RECIPE } ||
+         resolver.resolve([VRACK_WIREGUARD_RECIPE]).find { |r| r.name == VRACK_WIREGUARD_RECIPE } ||
+         raise "recette #{VRACK_WIREGUARD_RECIPE} introuvable"
+    log "vRack WireGuard sur #{host.fqdn} : #{VRACK_INTERFACE_RECIPE} remplacée par #{VRACK_WIREGUARD_RECIPE}, à son rang"
+    recipes.reject { |r| r.name == VRACK_WIREGUARD_RECIPE }.map { |r| r.name == VRACK_INTERFACE_RECIPE ? wg : r }
+  end
 
   def self.run(config_root : String, args : Array(String)) : Int32
     dry_run = true
@@ -365,6 +384,10 @@ module Beryl::CLI::Apply
       log "écartées (pas de vRack sur #{host.fqdn}) : #{skipped.map(&.name).join(", ")}"
       recipes = recipes.reject(&.requires_vrack)
     end
+    # vRack imité par WireGuard : pas d'interface physique à configurer, le
+    # tunnel en tient lieu, À SA PLACE dans l'ordre (les recettes qui
+    # requièrent vrack-interface trouvent le réseau privé déjà monté).
+    recipes = wireguard_in_place_of_interface(recipes, resolver, host)
 
     # Réconciliation des comptes : phase intégrée (sauf mode ad-hoc),
     # pilotée par `freebsd.users` — TOUJOURS, même sans apply_recipes. La
@@ -469,15 +492,32 @@ module Beryl::CLI::Apply
     # réseau dans chaque recette. Absent : UnknownVariable explicite.
     if subnet = host.vrack_subnet
       vars["vrack_subnet"] = subnet
+      # Longueur de préfixe (`24`) → `{{ vrack_prefix_len }}` : adresse
+      # d'interface `{{ vrack_ip }}/{{ vrack_prefix_len }}`.
+      if bits = Beryl::VrackWireguard.prefix_length(subnet)
+        vars["vrack_prefix_len"] = bits
+      end
     end
     if host.vrack_ip && (vname = host.vrack_name)
-      peers = Beryl::VrackZone.peers(fleet_hosts(config_root), vname)
+      fleet = fleet_hosts(config_root)
+      peers = Beryl::VrackZone.peers(fleet, vname)
       vars["vrack_zone"] = host.vrack_zone
       vars["vrack_local_data"] = Beryl::VrackZone.local_data(peers, host.vrack_zone)
       stubs = Beryl::VrackZone.stub_addrs(peers)
       vars["vrack_stub_addrs"] = stubs unless stubs.empty?
       if rz = Beryl::VrackZone.reverse_zone(host.vrack_subnet)
         vars["vrack_reverse_zone"] = rz
+      end
+      # vRack imité par WireGuard : pairs du maillage (recette vrack-wireguard).
+      # Toujours définies (éventuellement vides) : un pair sans clé publique
+      # déclarée est simplement absent, signalé dans le journal.
+      if host.vrack_wireguard?
+        members = Beryl::VrackWireguard.members(fleet, vname)
+        vars["vrack_wireguard_peers"] = Beryl::VrackWireguard.peers_conf(members, host.short_name)
+        vars["vrack_wireguard_peer_ips"] = Beryl::VrackWireguard.peer_ips(members, host.short_name)
+        vars["vrack_wireguard_port"] = host.vrack_wireguard_port
+        missing = Beryl::VrackWireguard.missing_keys(members, host.short_name)
+        log "vRack WireGuard : pas encore de clé publique pour #{missing.join(", ")} (`vrack.wireguard_public_key`), tunnel vers eux absent" unless missing.empty?
       end
     end
     vars["root_ssh_login"] = root_ssh_login(host)
@@ -597,6 +637,15 @@ module Beryl::CLI::Apply
   # `ovh.ipv6` dans <host.yml> » ; variable de recette inconnue : le message
   # nomme la recette et les variables connues.
   def self.missing_variable_message(ex : Beryl::Apply::MissingVariable, host : Beryl::Config::ResolvedHost) : String
+    if ex.parameter?
+      msg = "recette `#{ex.recipe}` : paramètre `#{ex.variable}` sans valeur — " \
+            "écrivez-le dans la fiche (`- #{ex.recipe}: { #{ex.variable}: … }`, " \
+            "en général au niveau société ou domaine)"
+      if s = ex.suggested
+        msg += ", valeur proposée : `#{s.empty? ? %("") : s}`"
+      end
+      return msg
+    end
     head = "recette `#{ex.recipe}` : variable `#{ex.variable}` non définie"
     if source = VARIABLE_SOURCES[ex.variable]?
       "#{head} — renseignez #{source} dans #{host.node.source_path}"

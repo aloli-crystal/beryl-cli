@@ -109,11 +109,53 @@ module Beryl::Config
         # `ssh_keys` du niveau supérieur remplace celui du niveau base.
         merge_users(base, override)
       else
-        # packages / sudoers / apply_recipes : append + dédup par contenu.
+        return drop_bare_recipes(merge_recipe_args(base, override)) if path == "apply_recipes"
+        # packages / sudoers : append + dédup par contenu.
         seen = [] of YAML::Any
         (base + override).each { |item| seen << item unless seen.includes?(item) }
-        path == "apply_recipes" ? drop_bare_recipes(seen) : seen
+        seen
       end
+    end
+
+    # `apply_recipes` d'un niveau (`override`) ajoutés à ceux des niveaux
+    # au-dessus (`base`). Une recette déclarée AVEC arguments (forme map) à
+    # un niveau et déjà déclarée avec arguments au-dessus n'est pas jouée
+    # deux fois : ses arguments se FUSIONNENT, clé par clé, le niveau le plus
+    # précis gagnant (la société écrit le socle complet, une fiche n'écrit que
+    # ce qui change). Instances multiples d'une même recette : distinguées
+    # par leur argument `name` (`pkg-cache: { name: freebsd }`) — fusion avec
+    # l'entrée du même `name` seulement — ou par la forme positionnelle
+    # (`- pkg-del: x`), jamais fusionnée. Plusieurs entrées candidates au-dessus
+    # (ambigu) : entrée ajoutée telle quelle. Dédup par contenu sinon. Pur.
+    def self.merge_recipe_args(base : Array(YAML::Any), override : Array(YAML::Any)) : Array(YAML::Any)
+      result = base.dup
+      override.each do |item|
+        if (args = recipe_args(item)) && (name = item.as_h.keys.first)
+          id = args[YAML::Any.new("name")]?
+          # Entrées des niveaux au-dessus seulement : deux entrées d'un même
+          # niveau sont deux instances voulues, jamais fusionnées entre elles.
+          matches = (0...base.size).select do |i|
+            (other = recipe_args(result[i])) && result[i].as_h.keys.first == name &&
+              other[YAML::Any.new("name")]? == id
+          end.to_a
+          if matches.size == 1
+            i = matches.first
+            merged = recipe_args(result[i]).not_nil!.merge(args)
+            result[i] = YAML::Any.new({name => YAML::Any.new(merged)} of YAML::Any => YAML::Any)
+            next
+          end
+        end
+        result << item unless result.includes?(item)
+      end
+      result
+    end
+
+    # Arguments d'une entrée `apply_recipes` en forme map (`- r: { a: b }`) ;
+    # nil pour une recette nue ou positionnelle (`- r: valeur`).
+    private def self.recipe_args(item : YAML::Any) : Hash(YAML::Any, YAML::Any)?
+      h = item.as_h? || return
+      return unless h.size == 1
+      h.values.first.as_h?
     end
 
     # `apply_recipes` : une recette NUE (`- zfs-scrub`, « avec ses défauts »)

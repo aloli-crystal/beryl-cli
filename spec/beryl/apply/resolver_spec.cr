@@ -132,7 +132,7 @@ describe "Beryl::Apply::Resolver — order:" do
 
   it "order: accepte les dépendances en forme map de requires:" do
     with_recipes({
-      "nginx"  => "parameters:\n  package:\n    type: string\n    default: x\nsteps: []\n",
+      "nginx"  => "parameters:\n  package:\n    type: string\nsteps: []\n",
       "repo"   => "steps: []\n",
       "maison" => "requires:\n  - nginx: { package: y }\n  - repo\norder: [repo, nginx]\nsteps: []\n",
     }) do |dir|

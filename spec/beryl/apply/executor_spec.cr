@@ -97,7 +97,7 @@ describe Beryl::Apply::Executor do
       name: "fe-test",
       description: "",
       requires: [] of String,
-      parameters: {"dest" => YAML.parse("from_env: TEST_RELAY_TO\ndefault: \"\"")},
+      parameters: {"dest" => YAML.parse("from_env: TEST_RELAY_TO")},
       arguments: {} of String => YAML::Any,
       steps: [Beryl::Apply::Step.new("test-record", {"value" => YAML::Any.new("{{ dest }}")})],
       source_path: "/tmp/fe-test.recipe.yml",
@@ -112,23 +112,6 @@ describe Beryl::Apply::Executor do
     TestRecorder.last_params["value"].as_s.should eq("autre@x.fr")
   ensure
     ENV.delete("TEST_RELAY_TO")
-  end
-
-  it "résout une variable built-in dans un `default:` (ex. ip défaut = {{ vrack_ip }})" do
-    shell = FakeShell.new
-    recipe = Beryl::Apply::Recipe.new(
-      name: "bi-default",
-      description: "",
-      requires: [] of String,
-      parameters: {"ip" => YAML.parse("default: \"{{ vrack_ip }}\"")},
-      arguments: {} of String => YAML::Any,
-      steps: [Beryl::Apply::Step.new("test-record", {"value" => YAML::Any.new("{{ ip }}")})],
-      source_path: "/tmp/bi-default.recipe.yml",
-      positional: nil,
-    )
-    ctx = Beryl::Apply::Context.new(vars: {"vrack_ip" => "192.168.42.4"})
-    Beryl::Apply::Executor.new(shell, dry_run: false, context: ctx).run([recipe])
-    TestRecorder.last_params["value"].as_s.should eq("192.168.42.4")
   end
 
   it "résout une variable built-in dans un argument apply_recipes" do
@@ -258,7 +241,7 @@ describe "Beryl::Apply::Executor — requires en forme map" do
     dep = recipe_from(<<-YAML)
       recipe: dep-web
       parameters:
-        package: { type: string, default: lite }
+        package: { type: string }
       steps:
         - test-record: { pkg: "{{ package }}" }
       YAML
@@ -275,7 +258,7 @@ describe "Beryl::Apply::Executor — requires en forme map" do
     dep = recipe_from(<<-YAML)
       recipe: dep-web
       parameters:
-        package: { type: string, default: lite }
+        package: { type: string }
       steps:
         - test-record: { pkg: "{{ package }}" }
       YAML
@@ -293,8 +276,8 @@ describe "Beryl::Apply::Executor — requires en forme map" do
     socle = recipe_from(<<-YAML)
       recipe: nginx-lite
       parameters:
-        package: { type: string, default: nginx-lite }
-        http_extra: { type: string, default: "" }
+        package: { type: string }
+        http_extra: { type: string }
       steps:
         - test-record: { pkg: "{{ package }}", extra: "{{ http_extra }}" }
       YAML
@@ -333,7 +316,7 @@ describe "Beryl::Apply::Executor — garde « une recette par fichier »" do
     r = recipe_from(<<-YAML)
       recipe: site-x
       parameters:
-        name: { type: string, default: "" }
+        name: { type: string }
       steps:
         - file-write: { path: /usr/local/etc/monit.d/site.conf, content: "{{ name }}" }
       YAML
@@ -347,7 +330,7 @@ describe "Beryl::Apply::Executor — garde « une recette par fichier »" do
     r = recipe_from(<<-YAML)
       recipe: site-y
       parameters:
-        name: { type: string, default: "" }
+        name: { type: string }
       steps:
         - test-record: { path: "/usr/local/etc/nginx/conf.d/{{ name }}.conf" }
       YAML
@@ -394,5 +377,18 @@ describe "Beryl::Apply::Executor — variable absente" do
     end
     ex.recipe.should eq("netif-ipv6")
     ex.variable.should eq("public_ip6")
+    ex.parameter?.should be_false
+  end
+
+  it "paramètre déclaré non écrit : signalé comme tel, avec sa valeur proposée (jamais utilisée)" do
+    recipe = recipe_from(
+      "recipe: zfs-scrub\nparameters:\n  scrub_schedule:\n    type: string\n    suggested: \"0 3 * * 0\"\n" \
+      "steps:\n  - test-record: { value: \"{{ scrub_schedule }}\" }\n"
+    )
+    ex = expect_raises(Beryl::Apply::MissingVariable) do
+      Beryl::Apply::Executor.new(FakeShell.new, dry_run: true).run([recipe])
+    end
+    ex.parameter?.should be_true
+    ex.suggested.should eq("0 3 * * 0")
   end
 end

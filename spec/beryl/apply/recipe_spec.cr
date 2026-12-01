@@ -50,6 +50,20 @@ describe Beryl::Apply::Recipe do
   end
 end
 
+describe "Beryl::Apply::Recipe — jamais de défaut" do
+  it "refuse un paramètre avec `default:`, en nommant chaque paramètre fautif" do
+    dir = File.tempname("beryl-recipes")
+    Dir.mkdir_p(dir)
+    path = File.join(dir, "app.recipe.yml")
+    File.write(path, "parameters:\n  port: { type: string, default: \"80\" }\n  host: { type: string, default: x }\n  name: { type: string }\nsteps: []\n")
+    expect_raises(Beryl::Apply::Recipe::InvalidRecipe, /`default:` interdit \(host, port\)/) do
+      Beryl::Apply::Recipe.load(path)
+    end
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+end
+
 describe "Beryl::Apply::Recipe — requires en forme map" do
   it "lit noms et arguments" do
     dir = File.tempname("beryl-recipes")
