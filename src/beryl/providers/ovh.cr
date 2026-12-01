@@ -1,5 +1,6 @@
 require "../cli/credentials"
 require "../cli/dns_setup"
+require "../i18n"
 
 module Beryl::Providers
   # Provider OVHcloud pour beryl. Encapsule la détection des credentials
@@ -505,6 +506,8 @@ module Beryl::Providers
         {verb: "GET", path: "/dedicated/server/*"}, # détails + sous-routes
         {verb: "PUT", path: "/dedicated/server/*"},
         {verb: "POST", path: "/dedicated/server/*"},
+        # Clé précédente révoquée après une régénération (pas de clés orphelines).
+        {verb: "DELETE", path: "/me/api/credential/*"},
         {verb: "GET", path: "/me/sshKey"},     # liste des clés SSH
         {verb: "GET", path: "/me/sshKey/*"},   # contenu d'une clé
         {verb: "GET", path: "/domain/zone"},   # liste des zones
@@ -542,6 +545,8 @@ module Beryl::Providers
     #   3. L'utilisateur clique « autoriser » dans OVH
     #   4. Beryl attend une confirmation (Entrée)
     #   5. La consumer_key est stockée dans env
+    #   6. La clé précédente (régénération) est révoquée chez OVH, une fois
+    #      la nouvelle validée : pas de clés inutilisées qui s'accumulent
     def bootstrap_credentials_if_needed(
       env : Hash(String, String),
       force_regen : Bool = false,
@@ -556,6 +561,10 @@ module Beryl::Providers
       if app_key.nil? || app_key.empty? || app_secret.nil? || app_secret.empty?
         raise "OVH_APPLICATION_KEY et OVH_APPLICATION_SECRET requis avant de générer la consumer key"
       end
+
+      # Identifiant de la clé remplacée, lu AVANT la nouvelle demande (nil :
+      # pas de clé, ou clé déjà invalide).
+      previous = existing && !existing.empty? ? current_credential(app_key, app_secret, endpoint, existing) : nil
 
       rules = required_access_rules.map do |r|
         OvhApi::Endpoints::AccessRule.new(method: r[:verb], path: r[:path])
@@ -588,31 +597,44 @@ module Beryl::Providers
       # date d'expiration. Si l'appel échoue (clé pas encore validée,
       # API qui hoquette…), on continue — la clé est déjà stockée,
       # l'info d'expiration n'est qu'un confort.
-      report_credential_expiration(app_key, app_secret, endpoint, result.consumer_key)
+      info = current_credential(app_key, app_secret, endpoint, result.consumer_key)
+      report_credential_expiration(info) if info
+      if previous
+        signed = signed_client(app_key, app_secret, endpoint, result.consumer_key)
+        STDERR.puts "[beryl init] OVH : #{revoke_previous(signed, previous.credential_id, info)}" # i18n: format
+      end
 
       updated = env.dup
       updated["OVH_CONSUMER_KEY"] = result.consumer_key
       updated
     end
 
-    # Fait un `GET /auth/currentCredential` avec la nouvelle consumer
-    # key et affiche la durée de validité restante. Silencieux sur
-    # erreur (la clé peut être en `pendingValidation` si l'utilisateur
-    # a tapé Entrée trop vite, l'API OVH peut hoqueter, etc.) — on ne
-    # bloque pas le flux pour une info annexe.
-    private def report_credential_expiration(
+    # `GET /auth/currentCredential` avec une consumer key : identifiant,
+    # état, expiration. nil sur erreur (clé en `pendingValidation` si
+    # l'utilisateur a tapé Entrée trop vite, clé révoquée, API qui hoquette…)
+    # — info annexe, on ne bloque pas le flux.
+    private def current_credential(
       app_key : String,
       app_secret : String,
       endpoint : String,
       consumer_key : String,
-    ) : Nil
-      signed_client = OvhApi::Client.new(
+    ) : OvhApi::Endpoints::CredentialInfo?
+      signed_client(app_key, app_secret, endpoint, consumer_key).auth.current_credential
+    rescue
+      nil
+    end
+
+    private def signed_client(app_key : String, app_secret : String, endpoint : String, consumer_key : String) : OvhApi::Client
+      OvhApi::Client.new(
         application_key: app_key,
         application_secret: app_secret,
         consumer_key: consumer_key,
         endpoint: endpoint_symbol(endpoint),
       )
-      info = signed_client.auth.current_credential
+    end
+
+    # Durée de validité restante de la nouvelle clé.
+    private def report_credential_expiration(info : OvhApi::Endpoints::CredentialInfo) : Nil
       if days = info.days_until_expiration
         date = info.expiration.not_nil!.to_s("%d/%m/%Y")
         STDERR.puts "[beryl init] OVH : consumer key valide pendant #{days} jour(s) (jusqu'au #{date})."
@@ -620,8 +642,21 @@ module Beryl::Providers
       else
         STDERR.puts "[beryl init] OVH : consumer key en validité illimitée."
       end
-    rescue
-      # Silencieux : info annexe, pas de friction pour l'utilisateur.
+    end
+
+    # Révoque la clé remplacée (`DELETE /me/api/credential/{id}`), avec la
+    # NOUVELLE clé (`client`) et seulement une fois celle-ci validée : tant
+    # qu'elle ne l'est pas, l'ancienne reste la seule utilisable. Rend le
+    # message pour l'utilisateur (échec : identifiant à révoquer à la main).
+    def revoke_previous(client : OvhApi::Client, previous_id : Int64, info : OvhApi::Endpoints::CredentialInfo?) : String
+      return I18n.t("add-provider.revoke.same", id: previous_id.to_s) if info && info.credential_id == previous_id
+      unless info && info.status == "validated"
+        return I18n.t("add-provider.revoke.kept", id: previous_id.to_s)
+      end
+      client.call("DELETE", "/me/api/credential/#{previous_id}")
+      I18n.t("add-provider.revoke.done", id: previous_id.to_s)
+    rescue ex : OvhApi::Error
+      I18n.t("add-provider.revoke.failed", id: previous_id.to_s, message: ex.message.to_s)
     end
 
     # Convertit la String `OVH_ENDPOINT` en Symbol attendu par

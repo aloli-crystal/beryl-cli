@@ -1,6 +1,7 @@
 require "./primitive"
 require "./recipe"
 require "./template"
+require "../i18n"
 
 module Beryl::Apply
   # Levée AVANT toute exécution quand deux recettes (ou deux jeux d'arguments
@@ -356,7 +357,7 @@ module Beryl::Apply
     private def self.eq_list(params : Hash(String, YAML::Any), key : String) : Array(String)?
       return nil unless raw = params[key]?
       list = raw.as_a?.try(&.map { |v| v.as_s? || v.raw.to_s })
-      raise Recipe::InvalidRecipe.new("option d'étape `#{key}` : liste [valeur, admise…] attendue (reçu : #{raw.to_json})") unless list && list.size >= 2
+      raise Recipe::InvalidRecipe.new(I18n.t("sync.bad_eq_list", option: key, value: raw.to_json)) unless list && list.size >= 2
       list
     end
 

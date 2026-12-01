@@ -145,13 +145,14 @@ describe Beryl::Providers::Ovh do
     it "liste les routes OVH à injecter dans la consumer key générée" do
       rules = Beryl::Providers::Ovh.new.required_access_rules
       paths = rules.map { |r| r[:path] }
-      paths.should contain("/services/*")         # rename displayName
-      paths.should contain("/dedicated/server/*") # détails + sous-routes
-      paths.should contain("/domain/zone/*")      # records d'une zone
-      paths.should contain("/ip/*/reverse")       # DNS reverse
-      paths.should contain("/ip/*")               # filtres réseau (beryl ovh-firewall)
-      paths.should contain("/ip/*/game/*")        # mode pare-feu GAME
-      paths.should contain("/ip/*/firewall/*")    # pare-feu réseau
+      paths.should contain("/services/*")          # rename displayName
+      paths.should contain("/dedicated/server/*")  # détails + sous-routes
+      paths.should contain("/domain/zone/*")       # records d'une zone
+      paths.should contain("/ip/*/reverse")        # DNS reverse
+      paths.should contain("/ip/*")                # filtres réseau (beryl ovh-firewall)
+      paths.should contain("/ip/*/game/*")         # mode pare-feu GAME
+      paths.should contain("/ip/*/firewall/*")     # pare-feu réseau
+      paths.should contain("/me/api/credential/*") # révocation de la clé remplacée
     end
 
     it "inclut les endpoints de LISTE en plus des wildcards (nécessaires pour GET /me/sshKey, etc.)" do
@@ -388,5 +389,45 @@ describe "Beryl::Providers::Ovh.host_ipv6" do
 
   it "adresse précise : gardée" do
     Beryl::Providers::Ovh.host_ipv6("2001:41d0:364:3e00::5/128").should eq("2001:41d0:364:3e00::5")
+  end
+end
+
+private def credential(id : Int64, status : String) : OvhApi::Endpoints::CredentialInfo
+  OvhApi::Endpoints::CredentialInfo.new(
+    credential_id: id, application_id: 1_i64, creation: Time.utc, expiration: nil,
+    last_use: nil, status: status, ovh_support: false)
+end
+
+private def revoke_transport(status : Int32 = 200) : FakeOvhTransport
+  t = FakeOvhTransport.new
+  t.stub("DELETE", /\/me\/api\/credential\/\d+$/, status: status, body: status == 200 ? "null" : %({"message":"This call has not been granted"}))
+  t
+end
+
+describe "Beryl::Providers::Ovh#revoke_previous (régénération de la clé)" do
+  it "révoque la clé précédente une fois la nouvelle validée" do
+    t = revoke_transport
+    msg = Beryl::Providers::Ovh.new.revoke_previous(build_fake_ovh_client(t), 111_i64, credential(222_i64, "validated"))
+    msg.should contain "révoquée"
+    t.requests.select(&.method.==("DELETE")).map(&.url).should eq ["https://eu.api.ovh.com/1.0/me/api/credential/111"]
+  end
+
+  it "garde la clé précédente tant que la nouvelle n'est pas validée (ou illisible)" do
+    t = revoke_transport
+    ovh = Beryl::Providers::Ovh.new
+    ovh.revoke_previous(build_fake_ovh_client(t), 111_i64, credential(222_i64, "pendingValidation")).should contain "GARDÉE"
+    ovh.revoke_previous(build_fake_ovh_client(t), 111_i64, nil).should contain "GARDÉE"
+    t.requests.select(&.method.==("DELETE")).should be_empty
+  end
+
+  it "ne révoque jamais la clé en service (même identifiant)" do
+    t = revoke_transport
+    Beryl::Providers::Ovh.new.revoke_previous(build_fake_ovh_client(t), 111_i64, credential(111_i64, "validated")).should contain "rien à révoquer"
+    t.requests.select(&.method.==("DELETE")).should be_empty
+  end
+
+  it "refus d'OVH : message avec l'identifiant à révoquer à la main, pas d'exception" do
+    t = revoke_transport(403)
+    Beryl::Providers::Ovh.new.revoke_previous(build_fake_ovh_client(t), 111_i64, credential(222_i64, "validated")).should contain "DELETE /me/api/credential/111"
   end
 end
