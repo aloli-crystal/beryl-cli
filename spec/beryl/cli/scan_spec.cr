@@ -120,31 +120,30 @@ describe Beryl::CLI::Scan do
       yaml.should_not contain("zdata:")
     end
 
-    it "cite un nom court mot réservé YAML 1.1 (`no` relu \"no\", pas false)" do
+    it "n'écrit pas `hostname:` : le nom se déduit du fichier de la fiche" do
       root = Beryl::Config::Root.load(File.join(FIXTURES, "multi-provider-domain"))
       host = root.resolve("loulou", domain_hint: "initech.example")
       yaml = Beryl::CLI::Scan.render_yaml(host, "no", single_zroot([sample_disk]))
-      yaml.should contain(%(hostname: "no"))
-      YAML.parse(yaml)["freebsd"]["hostname"].raw.should eq("no")
+      yaml.should_not contain("hostname:")
+      YAML.parse(yaml)["freebsd"]["zfs"]["zroot"]["boot"].raw.should be_true
     end
 
-    it "la fusion dans une fiche existante (`hostname: false`) rend la chaîne \"no\"" do
+    it "la fusion retire l'ancien `freebsd.hostname` et garde les autres clés freebsd" do
       root = Beryl::Config::Root.load(File.join(FIXTURES, "multi-provider-domain"))
       host = root.resolve("loulou", domain_hint: "initech.example")
       scan_yaml = Beryl::CLI::Scan.render_yaml(host, "no", single_zroot([sample_disk]))
-      merged = Beryl::CLI::Scan.merge_scan_into("freebsd:\n  hostname: false\n", scan_yaml)
-      YAML.parse(merged)["freebsd"]["hostname"].raw.should eq("no")
+      merged = Beryl::CLI::Scan.merge_scan_into("freebsd:\n  hostname: false\n  users: [admin]\n", scan_yaml)
+      fb = YAML.parse(merged)["freebsd"]
+      fb["hostname"]?.should be_nil
+      fb["users"].as_a.size.should eq(1)
     end
   end
 
   describe ".quote_bare_yes_no" do
-    it "fusion d'un host `y` : `hostname: \"y\"`, pas `hostname: y`" do
-      root = Beryl::Config::Root.load(File.join(FIXTURES, "multi-provider-domain"))
-      host = root.resolve("loulou", domain_hint: "initech.example")
-      scan_yaml = Beryl::CLI::Scan.render_yaml(host, "y", single_zroot([sample_disk]))
-      merged = Beryl::CLI::Scan.merge_scan_into("freebsd:\n  hostname: true\n", scan_yaml)
-      merged.should contain(%(hostname: "y"))
-      YAML.parse(merged)["freebsd"]["hostname"].raw.should eq("y")
+    it "fusion d'une valeur `y` : `\"y\"`, pas `y` nu" do
+      merged = Beryl::CLI::Scan.merge_scan_into("note: x\n", %(freebsd:\n  pool: "y"\n))
+      merged.should contain(%(pool: "y"))
+      YAML.parse(merged)["freebsd"]["pool"].raw.should eq("y")
     end
 
     it "cite clés et éléments de liste ; laisse les blocs littéraux et les autres valeurs" do

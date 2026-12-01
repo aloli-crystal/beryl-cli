@@ -1,5 +1,4 @@
 freebsd:
-  hostname: bad
   zfs:
     zdata:
       raid: 0

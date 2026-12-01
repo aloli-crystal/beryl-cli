@@ -12,4 +12,3 @@ hardware:
   disks:
     - 2 x 960 GB SSD
 freebsd:
-  hostname: infohw2

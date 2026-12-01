@@ -410,7 +410,7 @@ module Beryl::CLI::Scan
     if target
       if File.exists?(target)
         # Fusion plutôt qu'écrasement : scan ne possède QUE
-        # provider/service_name/hostname/disques/raid ; on préserve le
+        # provider/service_name/disques/raid ; on préserve le
         # reste (apply_recipes, proxy_jump, ssh_host, freebsd.users…).
         merged = begin
           merge_scan_into(File.read(target), yaml)
@@ -1124,7 +1124,7 @@ module Beryl::CLI::Scan
     PoolSpec.data(short, disks, raid)
   end
 
-  # Mots que YAML 1.1 lit comme booléen ou null (`hostname: no` → false).
+  # Mots que YAML 1.1 lit comme booléen ou null (`no` → false).
   # L'émetteur Crystal ne cite pas `y`/`n` (non réservés en YAML 1.2), mais
   # d'autres lecteurs (Ruby/Psych, yq…) les prennent pour des booléens.
   YAML11_RESERVED = /\A(?:y|n|yes|no|on|off|true|false|null|~)\z/i
@@ -1140,8 +1140,8 @@ module Beryl::CLI::Scan
   end
 
   # Rend le YAML d'un host. Le fichier ne contient QUE ce qui est
-  # spécifique (provider/service_name/hostname/disques/raid). Le
-  # reste vient du merge (_default.yml, <domaine>.yml).
+  # spécifique (provider/service_name/disques/raid). Le reste vient du
+  # merge (_default.yml, <domaine>.yml) ; le nom d'hôte, du fichier.
   #
   # Niveau RAID en notation numérique (0=stripe, 1=mirror, 5=raidz,
   # 6=raidz2, 7=raidz3, 10=mirror_stripe) — traduit en mode ZFS par
@@ -1198,8 +1198,8 @@ module Beryl::CLI::Scan
           end
         end
       end
+      # Pas de `hostname:` : le nom se déduit du fichier de la fiche.
       io << "\nfreebsd:\n"
-      io << "  hostname: " << yaml_scalar(short) << '\n'
       io << "  zfs:\n"
       pools.each do |pool|
         io << "    " << yaml_scalar(pool.name) << ":              # nom du pool côté ZFS (`zpool list`)\n"
@@ -1238,7 +1238,8 @@ module Beryl::CLI::Scan
   # Fusionne le YAML généré par scan dans un host.yml EXISTANT, en
   # PRÉSERVANT toutes les clés que scan ne gère pas (apply_recipes,
   # proxy_jump, ssh_host, user, port, freebsd.users…). scan possède :
-  # `provider`, le bloc du provider, et `freebsd.{hostname,zfs}`.
+  # `provider`, le bloc du provider, et `freebsd.zfs`. Un ancien
+  # `freebsd.hostname` est retiré (le nom vient du fichier).
   #
   # Les COMMENTAIRES de l'ancien fichier sont perdus (round-trip YAML) —
   # seules les DONNÉES sont préservées. Lève si l'existant n'est pas un
@@ -1271,7 +1272,7 @@ module Beryl::CLI::Scan
 
     String.build do |io|
       io << "# Mis à jour par `beryl scan` le " << Beryl.format_timestamp(Time.local) << '\n'
-      io << "# Champs scan (provider/service_name/hostname/disques/raid) rafraîchis ;\n"
+      io << "# Champs scan (provider/service_name/disques/raid) rafraîchis ;\n"
       io << "# vos autres clés (apply_recipes, proxy_jump…) sont préservées.\n"
       io << quote_bare_yes_no(result.to_yaml.sub(/\A---\n/, ""))
     end
@@ -1283,8 +1284,8 @@ module Beryl::CLI::Scan
   BLOCK_SCALAR_LINE = /(?:\A|: |- )[|>][+-]?\d*\z/
 
   # Cite les valeurs `y`/`n` que l'émetteur Crystal laisse nues (non
-  # réservées en YAML 1.2, mais booléens pour un lecteur YAML 1.1 : un host
-  # `y` fusionné deviendrait `hostname: y`). Le contenu des blocs littéraux
+  # réservées en YAML 1.2, mais booléens pour un lecteur YAML 1.1 : une valeur
+  # `y` fusionnée deviendrait un booléen). Le contenu des blocs littéraux
   # est laissé tel quel ; si le résultat ne se relit pas à l'identique, la
   # sortie d'origine est rendue.
   def self.quote_bare_yes_no(yaml : String) : String
@@ -1315,11 +1316,12 @@ module Beryl::CLI::Scan
   end
 
   # Fusionne le bloc `freebsd:` : garde les sous-clés de l'opérateur
-  # (users, packages…) et remplace celles que scan gère (hostname, zfs).
+  # (users, packages…), remplace celle que scan gère (zfs) et retire
+  # l'ancien `hostname` (le nom vient du fichier).
   private def self.merge_freebsd(old_fb : YAML::Any, scan_fb : YAML::Any?) : YAML::Any
     return old_fb unless scan_fb
     merged = {} of YAML::Any => YAML::Any
-    (old_fb.as_h? || {} of YAML::Any => YAML::Any).each { |k, v| merged[k] = v }
+    (old_fb.as_h? || {} of YAML::Any => YAML::Any).each { |k, v| merged[k] = v unless k.as_s? == "hostname" }
     (scan_fb.as_h? || {} of YAML::Any => YAML::Any).each { |k, v| merged[k] = v }
     YAML::Any.new(merged)
   end

@@ -1,3 +1,2 @@
 freebsd:
-  hostname: loulou
   disks: [/dev/sda]

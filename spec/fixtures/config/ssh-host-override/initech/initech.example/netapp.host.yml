@@ -5,4 +5,3 @@ vrack:
   ip: [192.168.42.31, 192.168.42.131]
   proxy_jump: admin@zsbg.initech.example
 freebsd:
-  hostname: netapp

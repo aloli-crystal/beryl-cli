@@ -9,6 +9,19 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Nom d'hôte complet, déduit du fichier de la fiche (0.6.200)
+
+* `beryl bootstrap` écrit le FQDN dans `hostname=` de /etc/rc.conf, comme
+  le veut rc.conf(5) : `hostname` rend `ah.quimeo.net`, plus seulement
+  `ah`. Le nom se déduit du fichier et du domaine
+  (`<domaine>/[groupe/]<nom>.host.yml`).
+* `freebsd.hostname` n'est plus lu : un nom écrit dans la fiche pouvait
+  différer du nom réel. `beryl scan` ne l'écrit plus et le retire d'une
+  fiche existante à la fusion ; `beryl bootstrap` refuse une fiche qui le
+  porte encore.
+* Serveurs déjà installés : recette passagère `hostname-fqdn`
+  (beryl-recipes 0.0.96), à lancer une fois par serveur.
+
 === `user-update-keys` : retour à la 0.6.197 (0.6.199)
 
 * Annulation de la 0.6.198 (lignes à options laissées aux recettes) : la

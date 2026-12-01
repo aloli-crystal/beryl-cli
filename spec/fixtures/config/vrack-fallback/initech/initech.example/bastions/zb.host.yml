@@ -1,4 +1,3 @@
 provider: local
 user: admin
 freebsd:
-  hostname: zb

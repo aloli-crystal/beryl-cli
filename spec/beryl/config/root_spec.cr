@@ -507,21 +507,20 @@ describe "Beryl::Config::ResolvedHost#connect_users (sans dépendre de l'ordre d
   end
 end
 
-describe "Beryl::Config::ResolvedHost#freebsd_hostname" do
-  it "rend la chaîne citée ; refuse clairement un `hostname: no` relu en booléen" do
-    dir = File.join(Dir.tempdir, "beryl-hostname-#{Random::Secure.hex(6)}")
-    path = File.join(dir, "acme", "example.net", "no.host.yml")
+describe "Beryl::Config::ResolvedHost#fqdn (nom posé par le bootstrap)" do
+  it "se déduit du fichier et du domaine ; `freebsd.hostname` est signalé obsolète" do
+    dir = File.join(Dir.tempdir, "beryl-fqdn-#{Random::Secure.hex(6)}")
+    path = File.join(dir, "acme", "example.net", "prod", "ah.host.yml")
     Dir.mkdir_p(File.dirname(path))
-    File.write(path, %(provider: local\nfreebsd:\n  hostname: "no"\n))
-    Beryl::Config::Root.load(dir).resolve("no").freebsd_hostname.should eq("no")
-
-    File.write(path, "provider: local\nfreebsd:\n  hostname: no\n")
-    host = Beryl::Config::Root.load(dir).resolve("no")
-    ex = expect_raises(Beryl::Config::ResolvedHost::InvalidHostname) { host.freebsd_hostname }
-    ex.message.to_s.should contain(%(hostname: "no"))
-
     File.write(path, "provider: local\n")
-    Beryl::Config::Root.load(dir).resolve("no").freebsd_hostname.should be_nil
+    host = Beryl::Config::Root.load(dir).resolve("ah")
+    host.fqdn.should eq("ah.example.net")
+    host.freebsd_hostname_obsolete?.should be_false
+
+    File.write(path, "provider: local\nfreebsd:\n  hostname: autre\n")
+    host = Beryl::Config::Root.load(dir).resolve("ah")
+    host.fqdn.should eq("ah.example.net")
+    host.freebsd_hostname_obsolete?.should be_true
   ensure
     FileUtils.rm_rf(dir) if dir
   end

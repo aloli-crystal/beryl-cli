@@ -1,5 +1,4 @@
 freebsd:
-  hostname: backup01
   zfs:
     zroot:
       boot: true

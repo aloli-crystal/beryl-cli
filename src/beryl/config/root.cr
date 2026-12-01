@@ -1103,21 +1103,12 @@ module Beryl::Config
       freebsd_hash[YAML::Any.new(field)]?.try(&.as_s?)
     end
 
-    # `freebsd.hostname`. Lève si la valeur n'est pas une chaîne : un nom
-    # court mot réservé YAML 1.1 non cité (`hostname: no`) se relit en
-    # booléen/null, et retomber en silence sur le nom court masquerait la
-    # fiche erronée.
-    def freebsd_hostname : String?
-      val = freebsd_hash[YAML::Any.new("hostname")]?
-      return unless val
-      val.as_s? || raise InvalidHostname.new(
-        "#{fqdn} : `freebsd.hostname` vaut #{val.raw.inspect} (#{val.raw.class}), pas une chaîne — " \
-        "un nom court comme no/yes/on/off/true/null doit être cité dans le .host.yml " \
-        "(ex. `hostname: \"#{@short_name}\"`)."
-      )
-    end
-
-    class InvalidHostname < Exception
+    # `freebsd.hostname` n'est plus lu : le nom d'hôte se déduit du fichier
+    # (`<domaine>/[groupe/]<nom>.host.yml` → `<nom>.<domaine>`, cf. `fqdn`).
+    # Une fiche qui le porte encore trompe le lecteur (un nom écrit à la
+    # main peut différer du nom réel) : le bootstrap la refuse.
+    def freebsd_hostname_obsolete? : Bool
+      freebsd_hash.has_key?(YAML::Any.new("hostname"))
     end
 
     def freebsd_int(field : String) : Int32?

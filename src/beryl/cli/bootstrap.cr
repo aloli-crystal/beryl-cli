@@ -93,14 +93,15 @@ module Beryl::CLI::Bootstrap
     root = Beryl::Config::Root.load(config_root)
     host = root.resolve(host_name, account_hint: account_hint, domain_hint: domain_hint)
     return EXIT_USAGE if Beryl::CLI::MachineKind.refuse_vps(host, "bootstrap")
-    # Lu dès maintenant : une fiche invalide (`hostname: no` relu `false`)
-    # est refusée AVANT toute connexion au rescue.
-    begin
-      hostname = host.freebsd_hostname || host.short_name
-    rescue ex : Beryl::Config::ResolvedHost::InvalidHostname
-      STDERR.puts "beryl : #{ex.message}"
+    # Nom posé dans `hostname=` de rc.conf : le nom complet (rc.conf(5)),
+    # déduit du fichier de la fiche et de son domaine. Une fiche qui porte
+    # encore `freebsd.hostname` est refusée AVANT toute connexion au rescue.
+    if host.freebsd_hostname_obsolete?
+      STDERR.puts "beryl : #{host.fqdn} : `freebsd.hostname` n'est plus lu — le nom vient du " \
+                  "fichier de la fiche (#{host.fqdn}). Retirez cette ligne du .host.yml."
       return EXIT_USAGE
     end
+    hostname = host.fqdn
     Beryl.log_host = host.short_name
     host.apply_all_credentials_to_env!
 
