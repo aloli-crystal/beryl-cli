@@ -111,3 +111,16 @@ describe "Beryl::CLI::Apply.root_unlock_keys" do
     keys.first.should start_with("ssh-")
   end
 end
+
+describe "Beryl::CLI::Apply.build_hostname_recipe" do
+  it "pose le nom complet déduit du fichier dans rc.conf et dans le noyau" do
+    host = Beryl::Config::Root.load(FIXTURE).resolve("rescuehidden")
+    recipe = Beryl::CLI::Apply.build_hostname_recipe(host)
+    recipe.name.should eq "hostname"
+    recipe.steps.map(&.name).should eq ["sysrc-set", "command"]
+    recipe.steps[0].params["key"].as_s.should eq "hostname"
+    recipe.steps[0].params["value"].as_s.should eq "rescuehidden.initech.example"
+    recipe.steps[1].params["run"].as_s.should eq "hostname rescuehidden.initech.example"
+    recipe.steps[1].params["unless"].as_s.should eq %(test "$(hostname)" = rescuehidden.initech.example)
+  end
+end

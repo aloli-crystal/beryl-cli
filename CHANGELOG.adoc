@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl sync` pose le nom d'hôte complet (0.6.203)
+
+* `beryl sync` : phase intégrée `hostname`, jouée en tête (sauf recette
+  nommée seule) sur tout serveur FreeBSD : nom complet déduit du fichier de
+  la fiche dans `hostname=` de /etc/rc.conf et dans le noyau, à chaud. Le
+  même nom que pose `beryl bootstrap` (0.6.200) ; les serveurs installés
+  avant passent au nom complet à leur prochain `beryl sync --apply`. Les
+  services déjà lancés gardent l'ancien nom jusqu'à leur redémarrage.
+* Remplace la recette passagère `hostname-fqdn` (retirée de beryl-recipes
+  0.0.97) : le nom vient de la fiche, rien à déclarer.
+
 === `beryl dns` en sous-commandes, `beryl terminate` (0.6.202)
 
 * ⚠️ `beryl dns <sous-commande>` : `host` (ex-`beryl dns <host>`),

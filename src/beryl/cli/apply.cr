@@ -395,6 +395,11 @@ module Beryl::CLI::Apply
     if adhoc_recipes.empty? && (users_recipe = build_users_recipe(host))
       recipes = [users_recipe] + recipes
     end
+    # Nom d'hôte : phase intégrée (sauf mode ad-hoc), en tête — les clés
+    # d'identité des comptes portent ensuite le nom complet.
+    if adhoc_recipes.empty? && host.os == Beryl::Apply::FREEBSD
+      recipes = [build_hostname_recipe(host)] + recipes
+    end
 
     if recipes.empty?
       log "aucune recette ni user à réconcilier pour #{host.fqdn}."
@@ -659,6 +664,32 @@ module Beryl::CLI::Apply
   # merge (`local_path`, défaut `<config>/recipes`). Le dépôt central
   # est cloné/maintenu hors de beryl (Phase 1) ; les recettes vivent
   # dans son sous-dossier `recipes/`.
+  # Recette synthétique du nom d'hôte : le nom complet, déduit du fichier de
+  # la fiche (`<domaine>/[groupe/]<nom>.host.yml` → `<nom>.<domaine>`), dans
+  # `hostname=` de /etc/rc.conf (rc.conf(5)) et dans le noyau, à chaud. Le
+  # même nom que pose `beryl bootstrap` : sur un serveur installé depuis
+  # beryl 0.6.200, rien ne change. Les services déjà lancés gardent l'ancien
+  # nom jusqu'à leur prochain redémarrage.
+  def self.build_hostname_recipe(host : Beryl::Config::ResolvedHost) : Beryl::Apply::Recipe
+    fqdn = host.fqdn
+    quoted = Process.quote(fqdn)
+    steps = [
+      Beryl::Apply::Step.new(name: "sysrc-set",
+        params: {"key" => YAML::Any.new("hostname"), "value" => YAML::Any.new(fqdn)}),
+      Beryl::Apply::Step.new(name: "command",
+        params: {"run" => YAML::Any.new("hostname #{quoted}"), "unless" => YAML::Any.new("test \"$(hostname)\" = #{quoted}")}),
+    ]
+    Beryl::Apply::Recipe.new(
+      name: "hostname",
+      description: "Nom d'hôte complet (déduit du fichier de la fiche)",
+      requires: [] of String,
+      parameters: {} of String => YAML::Any,
+      arguments: {} of String => YAML::Any,
+      steps: steps,
+      source_path: "<built-in>",
+    )
+  end
+
   # Recette synthétique de réconciliation des comptes, construite depuis
   # `freebsd.users` : un step `user-sync` par user déclaré. nil si aucun.
   private def self.build_users_recipe(host : Beryl::Config::ResolvedHost) : Beryl::Apply::Recipe?
