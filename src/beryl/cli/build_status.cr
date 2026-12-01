@@ -108,7 +108,7 @@ module Beryl::CLI::BuildStatus
     # deux lectures : un ssh par commande suffit.
     shell = Beryl::Apply.root_shell(host.connection(user), user, persistent: false)
 
-    return follow_bench(shell, host.fqdn, follow, json) if bench
+    return follow_bench(shell, host.fqdn, follow, json, all, sort) if bench
 
     loop do
       # --json --follow : progression en texte sur stderr, JSON final seul sur stdout.
@@ -159,9 +159,10 @@ module Beryl::CLI::BuildStatus
   end
 
   # `--bench` : lecture répétée tant qu'un passage tourne (si `follow`).
-  private def self.follow_bench(shell : Beryl::Apply::Shell, label : String, follow : Bool, json : Bool) : Int32
+  private def self.follow_bench(shell : Beryl::Apply::Shell, label : String, follow : Bool, json : Bool,
+                                all : Bool, sort : String) : Int32
     loop do
-      code, benches = show_bench(shell, label, json && !follow, json && follow ? STDERR : STDOUT)
+      code, benches = show_bench(shell, label, json && !follow, json && follow ? STDERR : STDOUT, all, sort)
       return code if code == EXIT_USAGE
       unless follow && benches.any?(&.running?)
         puts Beryl::BenchReport.to_json(label, Time.utc.to_unix, benches) if json && follow
@@ -176,7 +177,7 @@ module Beryl::CLI::BuildStatus
   # code de sortie (1 si un banc au repos a des échecs) et les bancs.
   # Testable avec un `FakeShell`.
   def self.show_bench(shell : Beryl::Apply::Shell, label : String, json : Bool,
-                      io : IO) : {Int32, Array(Beryl::BenchReport::Bench)}
+                      io : IO, all : Bool = false, sort : String = "duration") : {Int32, Array(Beryl::BenchReport::Bench)}
     res = shell.exec(Beryl::BenchReport.remote_script, raise_on_error: false)
     if !res.success? && res.stdout.strip.empty?
       STDERR.puts Beryl::I18n.t("build-status.bench.read_failed", host: label, code: res.exit_code,
@@ -187,7 +188,7 @@ module Beryl::CLI::BuildStatus
     if json
       io.puts Beryl::BenchReport.to_json(label, remote.now, remote.benches)
     else
-      io.print Beryl::BenchReport.render(label, remote.now, remote.benches)
+      io.print Beryl::BenchReport.render(label, remote.now, remote.benches, all, sort)
     end
     {Beryl::BenchReport.exit_code(remote.benches), remote.benches}
   end

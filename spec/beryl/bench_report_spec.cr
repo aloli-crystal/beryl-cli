@@ -1,13 +1,23 @@
 require "../spec_helper"
 require "../../src/beryl/bench_report"
 
+# Banc `papilip` en plein testport (dépendances en construction, un échec),
+# banc `autre` au repos ; `poudriere status` liste aussi la production.
 private def remote_text : String
   <<-OUT
     @@NOW 10000
     @@BENCH papilip
     @@RUNNING 6400
-    @@LOG 9990
-    branche libreoffice-nox11 @ 3c3490ad4 : essai (2026-12-01T19:40:00Z)
+    @@LOG
+    [00:02:03] Jail bench_papilip_fbsd151amd64 15.1-RELEASE-p7 amd64 is ready to be used
+    branche libreoffice-nox11 @ 3c3490ad4 : essai (2026-12-01T18:39:40Z)
+    @@BRANCH libreoffice-nox11 3c3490ad491baddebdcd9624b6842c5274c2a99d
+    testport editors/libreoffice@default sur bench_papilip_fbsd144amd64 (2026-12-01T18:40:00Z)
+    [00:00:05] Logs: /usr/local/poudriere/data/logs/bulk/bench_papilip_fbsd144amd64-bench_papilip/2026-12-01_19h40m23s
+    [00:01:00] [01] [00:00:00] Building   devel/boost-libs | boost-libs-1.92.0
+    [00:02:00] [02] [00:00:00] Building   lang/gcc14 | gcc14-14.2.0_8
+    [00:06:00] [01] [00:05:00] Finished   devel/boost-libs | boost-libs-1.92.0: Success
+    [00:07:00] [03] [00:00:30] Finished   www/foo | foo-1.0: Failed: build
     @@SUMMARY 5000
     banc papilip : 2026-12-01T18:00:00Z
     == vieille @ 1111111aa
@@ -20,35 +30,43 @@ private def remote_text : String
     OK 15.1 www/y
     @@STATUS
     SET\tPORTS\tJAIL\tBUILD\tSTATUS\tQUEUE\tINSPECTED\tIGNORE\tBUILT\tFAIL\tSKIP\tFETCHED\tREMAIN\tTIME\tLOGS
-    -\tbench_papilip\tbench_papilip_fbsd144amd64\t2026-12-01_19h40m00s\tparallel_build\t450\t0\t0\t120\t0\t0\t30\t300\t01:00:00\t/logs/testport/x
+    -\tbench_papilip\tbench_papilip_fbsd144amd64\t2026-12-01_19h40m23s\tparallel_build\t520\t0\t0\t283\t1\t0\t30\t149\t00:15:31\t/usr/local/poudriere/data/logs/bulk/bench_papilip_fbsd144amd64-bench_papilip/2026-12-01_19h40m23s
     -\tdefault\tfbsd151amd64\t2026-12-01_03h00m00s\tparallel_build\t10\t0\t0\t1\t0\t0\t0\t9\t00:10:00\t/logs/bulk/y
     @@END
     OUT
 end
 
 describe Beryl::BenchReport do
-  it "remote_script : lecture seule des dossiers d'état, puis poudriere status" do
+  it "remote_script : lecture seule ; run.log de la branche en essai depuis le dernier repère testport" do
     s = Beryl::BenchReport.remote_script
     s.should contain("/var/db/beryl/poudriere-testport/*/")
+    s.should contain("grep -an '^testport '")
+    s.should contain("[ ! -f \"$b/done\" ]")
     s.should contain("poudriere status -H -f -l")
     s.should_not contain("rm ")
   end
 
-  it "parse : un banc par dossier, journal, résumé, builds de SON arbre seulement" do
+  it "parse : branche en essai, testport en cours, rapport poudriere de SON build" do
     r = Beryl::BenchReport.parse(remote_text)
     r.now.should eq(10000)
     r.benches.map(&.name).should eq(["papilip", "autre"])
     p = r.benches.first
     p.running?.should be_true
-    p.running_since.should eq(6400)
-    p.log_tail.size.should eq(1)
-    p.summary.size.should eq(4)
+    p.branch.should eq("libreoffice-nox11")
+    p.origin.should eq("editors/libreoffice@default")
+    p.jail.should eq("bench_papilip_fbsd144amd64")
     p.failures.should eq(["ÉCHEC 15.1 misc/x"])
-    p.builds.size.should eq(1)
-    p.builds.first.jail.should eq("bench_papilip_fbsd144amd64")
-    p.builds.first.built.should eq(120)
+    cur = p.current.not_nil!
+    cur.build.should eq("2026-12-01_19h40m23s")
+    cur.phase.should eq("parallel_build")
+    cur.elapsed.should eq(931)
+    cur.counters.not_nil!.built.should eq(283)
+    cur.by_result("success").map(&.origin).should eq(["devel/boost-libs"])
+    cur.by_result("building").map(&.origin).should eq(["lang/gcc14"])
+    cur.by_result("failed").first.error_log.should eq(
+      "/usr/local/poudriere/data/logs/bulk/bench_papilip_fbsd144amd64-bench_papilip/2026-12-01_19h40m23s/logs/errors/foo-1.0.log")
     r.benches.last.running?.should be_false
-    r.benches.last.builds.should be_empty
+    r.benches.last.current.should be_nil
   end
 
   it "exit_code : 1 seulement pour un banc AU REPOS avec des échecs" do
@@ -58,27 +76,43 @@ describe Beryl::BenchReport do
     Beryl::BenchReport.exit_code(r.benches).should eq(1)
   end
 
-  it "render : passage en cours, build poudriere, journal et résultats" do
+  it "render : même corps que le rapport standard pour le testport en cours" do
     r = Beryl::BenchReport.parse(remote_text)
-    out = Beryl::BenchReport.render("pkg.example.net", r.now, r.benches, Time::Location::UTC)
+    out = Beryl::BenchReport.render("pkg.example.net", r.now, r.benches, location: Time::Location::UTC)
     out.should contain("Banc papilip — PASSAGE EN COURS depuis 1 h")
-    out.should contain("poudriere : bench_papilip_fbsd144amd64 parallel_build · file 450 · construits 120")
-    out.should contain("branche libreoffice-nox11 @ 3c3490ad4 : essai")
+    out.should contain("branche libreoffice-nox11 @ 3c3490ad4 — testport editors/libreoffice@default sur bench_papilip_fbsd144amd64")
+    out.should contain("build 2026-12-01_19h40m23s · jail bench_papilip_fbsd144amd64 · phase parallel_build")
+    out.should contain("file 520 · construits 283 · échecs 1")
+    out.should contain("ÉCHECS (1)")
+    out.should contain("journal : /usr/local/poudriere/data/logs/bulk/")
+    out.should contain("En construction (1)")
+    out.should contain("Construits (1, les plus longs d'abord)")
+    out.should contain("5 min 00 s  devel/boost-libs")
+    out.should_not contain("is ready to be used")
     out.should contain("== vieille @ 1111111aa")
-    out.should contain("ÉCHEC 15.1 misc/x")
     out.should_not contain("banc papilip : 2026")
     out.should contain("Banc autre — au repos, aucun échec")
-    out.should_not contain("fbsd151amd64 parallel_build")
+    out.should_not contain("jail fbsd151amd64")
+  end
+
+  it "render : passage sans testport en cours → dernières lignes du journal" do
+    text = "@@NOW 100\n@@BENCH p\n@@RUNNING 50\n@@LOG\njail x : création (15.1-RELEASE)\n@@STATUS\n@@END\n"
+    r = Beryl::BenchReport.parse(text)
+    r.benches.first.current.should be_nil
+    out = Beryl::BenchReport.render("h", r.now, r.benches)
+    out.should contain("Dernières lignes du journal")
+    out.should contain("jail x : création")
   end
 
   it "render : aucun banc" do
     Beryl::BenchReport.render("h", 0, [] of Beryl::BenchReport::Bench).should contain("Aucun banc trouvé")
   end
 
-  it "to_json : bancs sérialisés" do
+  it "to_json : bancs et testport en cours" do
     r = Beryl::BenchReport.parse(remote_text)
     j = JSON.parse(Beryl::BenchReport.to_json("h", r.now, r.benches))
     j["benches"][0]["name"].as_s.should eq("papilip")
-    j["benches"][0]["builds"][0]["built"].as_i.should eq(120)
+    j["benches"][0]["testport"]["counters"]["built"].as_i.should eq(283)
+    j["benches"][1]["testport"]?.should be_nil
   end
 end

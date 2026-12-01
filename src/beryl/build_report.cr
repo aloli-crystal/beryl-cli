@@ -512,7 +512,14 @@ module Beryl::BuildReport
     in .never?
       io << "jamais construit\n"
     end
+    render_body(io, r, all, sort)
+    render_end(io, r, location)
+  end
 
+  # Corps d'un rapport, sans en-tête ni pied : build, jail, phase, compteurs,
+  # journaux poudriere, puis ÉCHECS, En construction, Construits, Sautés et
+  # Ignorés. Partagé avec les bancs d'essai (`BenchReport`).
+  def render_body(io : IO, r : Report, all : Bool, sort : String) : Nil
     meta = [] of String
     r.build.try { |b| meta << "build #{b}" }
     r.jail.try { |j| meta << "jail #{j}" }
@@ -583,7 +590,10 @@ module Beryl::BuildReport
       end
       io << "    … et " << (pkgs.size - shown.size) << " autres (--all)\n" if shown.size < pkgs.size
     end
+  end
 
+  # Pied d'un rapport de build : erreurs et fin du journal, dernier build réussi.
+  private def render_end(io : IO, r : Report, location : Time::Location) : Nil
     if r.state.failed?
       unless r.errors.empty?
         io << "\n  Erreurs :\n"

@@ -9,6 +9,22 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `build-status --bench` : même rendu que les builds de production (0.6.216)
+
+* L'essai en cours d'un banc s'affiche comme un build de production : build,
+  jail, phase, durée, compteurs (`poudriere status`), journaux poudriere,
+  ÉCHECS avec le journal de chaque paquet, paquets en construction,
+  construits (les plus longs d'abord, `--all`, `--sort`), sautés, ignorés.
+  Source : le `run.log` de la branche en essai, depuis le dernier repère
+  `testport <origine> sur <jail>` (un build poudriere par testport), et la
+  ligne de `poudriere status` de ce build. En tête : branche, commit et
+  testport en cours ; à la fin : résultats du dernier passage. Les lignes
+  brutes du journal du passage (création des jails…) ne s'affichent plus
+  que hors testport.
+* `BuildReport.render_body` : corps du rapport (compteurs, échecs, en
+  construction, construits, sautés, ignorés) extrait de `render_one`,
+  partagé avec `BenchReport` ; rendu des builds de production inchangé.
+
 === `build-status --bench` : suivi des bancs d'essai poudriere (0.6.214)
 
 * `beryl build-status <hôte> --bench` : état des bancs `poudriere-testport`
