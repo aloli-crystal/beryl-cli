@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `build-status --bench` : suivi des bancs d'essai poudriere (0.6.212)
+
+* `beryl build-status <hôte> --bench` : état des bancs `poudriere-testport`
+  (recette poudriere-bench) au lieu des builds de production, en une
+  lecture SSH : passage en cours (depuis quand), builds poudriere de l'arbre
+  du banc (file, construits, échecs, restants, durée, journaux), fin du
+  journal du passage, et dernier résumé par branche (portlint, testport,
+  branches ignorées). `--follow` relit toutes les 30 s tant qu'un passage
+  tourne ; `--json` pour une sortie machine. Code 1 si un banc au repos a
+  des échecs dans son dernier résumé.
+
 === Banc d'essai poudriere des contributions : `poudriere-testport` (0.6.209, portlint 0.6.210)
 
 * Primitive `poudriere-testport` : banc poudriere qui suit la branche de

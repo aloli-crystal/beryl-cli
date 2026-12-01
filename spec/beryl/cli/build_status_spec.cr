@@ -67,6 +67,27 @@ describe Beryl::CLI::BuildStatus do
     end
   end
 
+  describe ".show_bench" do
+    it "UNE lecture des bancs, code 1 si un banc au repos a des échecs" do
+      shell = FakeShell.new
+      shell.stub(/poudriere-testport/, stdout: "@@NOW 10\n@@BENCH p\n@@SUMMARY 5\n== b @ 1\nÉCHEC 15.1 x/y\n@@STATUS\n@@END\n")
+      io = IO::Memory.new
+      code, benches = Beryl::CLI::BuildStatus.show_bench(shell, "h", false, io)
+      code.should eq(1)
+      benches.map(&.name).should eq(["p"])
+      shell.commands.size.should eq(1)
+      shell.writes.should be_empty
+      io.to_s.should contain("Banc p — au repos, 1 échec(s)")
+    end
+
+    it "SSH en échec sans sortie → 2" do
+      shell = FakeShell.new
+      shell.stub(/poudriere-testport/, exit_code: 255, stderr: "Connection refused")
+      code, _ = Beryl::CLI::BuildStatus.show_bench(shell, "h", false, IO::Memory.new)
+      code.should eq(2)
+    end
+  end
+
   describe ".run" do
     it "usage : hôte absent, --major ou --sort invalides → 2" do
       Beryl::CLI::BuildStatus.run("/nonexistent", [] of String).should eq(2)

@@ -3,6 +3,7 @@ require "./scope"
 require "./option_errors"
 require "../apply"
 require "../build_report"
+require "../bench_report"
 require "./account_utils"
 require "./ssh_probe"
 
@@ -21,6 +22,11 @@ require "./ssh_probe"
 #
 #     ssh admin@pkg.example.net sudo sh -c "'cd /usr/local/poudriere/data/packages && ls -l .beryl-build-15.*; …'"
 #
+# `--bench` : bancs d'essai poudriere (primitive `poudriere-testport`,
+# recette poudriere-bench) au lieu des builds de production : passage en
+# cours, builds poudriere du banc, résultats par branche ; code 1 si un
+# banc au repos a des échecs dans son dernier résumé.
+#
 # Codes de sortie : 0 succès / en cours / jamais construit, 1 dernier build
 # en échec, 2 SSH ou usage.
 module Beryl::CLI::BuildStatus
@@ -37,19 +43,21 @@ module Beryl::CLI::BuildStatus
     major : String? = nil
     pkgdir = Beryl::Apply::PoudriereBuild::DEFAULT_PKGDIR
     all = false
+    bench = false
     follow = false
     json = false
     sort = "duration"
     positional = [] of String
 
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl build-status <hôte> [--major N] [--all] [--sort duration|name] [--follow] [--json]\n" \
+      p.banner = "USAGE : beryl build-status <hôte> [--major N] [--all] [--sort duration|name] [--bench] [--follow] [--json]\n" \
                  "        État des builds de paquets poudriere (primitive poudriere-build) d'un builder.\n" \
                  "        Lecture seule. Ex. : beryl build-status pkg.example.net --follow\n" \
                  "        Sortie : 0 succès / en cours, 1 dernier build en échec, 2 SSH / usage."
       p.on("--major=N", "Majeur FreeBSD (défaut : tous ceux trouvés, .beryl-build-*)") { |v| major = v }
       p.on("--all", "Liste complète des paquets (défaut : les #{Beryl::BuildReport::TOP} plus longs)") { all = true }
       p.on("--sort=ORDRE", "Tri des paquets construits : duration (défaut, plus longs d'abord) ou name") { |v| sort = v }
+      p.on("--bench", "Bancs d'essai poudriere (recette poudriere-bench) : passage en cours, résultats par branche") { bench = true }
       p.on("--follow", "Rafraîchit toutes les #{FOLLOW_INTERVAL.total_seconds.to_i} s jusqu'à la fin du build, puis sort (0 succès, 1 échec)") { follow = true }
       p.on("--json", "Sortie machine (JSON)") { json = true }
       p.on("--pkgdir=DIR", "Répertoire des paquets (défaut : #{Beryl::Apply::PoudriereBuild::DEFAULT_PKGDIR})") { |v| pkgdir = v }
@@ -98,6 +106,8 @@ module Beryl::CLI::BuildStatus
     # deux lectures : un ssh par commande suffit.
     shell = Beryl::Apply.root_shell(host.connection(user), user, persistent: false)
 
+    return follow_bench(shell, host.fqdn, follow, json) if bench
+
     loop do
       # --json --follow : progression en texte sur stderr, JSON final seul sur stdout.
       code, reports = show(shell, host.fqdn, pkgdir, major, all, sort, json && !follow, json && follow ? STDERR : STDOUT)
@@ -144,6 +154,39 @@ module Beryl::CLI::BuildStatus
       io.print Beryl::BuildReport.render(label, pkgdir, reports, all, sort)
     end
     {Beryl::BuildReport.exit_code(reports), reports}
+  end
+
+  # `--bench` : lecture répétée tant qu'un passage tourne (si `follow`).
+  private def self.follow_bench(shell : Beryl::Apply::Shell, label : String, follow : Bool, json : Bool) : Int32
+    loop do
+      code, benches = show_bench(shell, label, json && !follow, json && follow ? STDERR : STDOUT)
+      return code if code == EXIT_USAGE
+      unless follow && benches.any?(&.running?)
+        puts Beryl::BenchReport.to_json(label, Time.utc.to_unix, benches) if json && follow
+        return code
+      end
+      log "passage en cours — prochaine lecture dans #{FOLLOW_INTERVAL.total_seconds.to_i} s (Ctrl-C pour quitter)"
+      sleep FOLLOW_INTERVAL
+    end
+  end
+
+  # Une lecture des bancs + affichage (texte, ou JSON si `json`). Renvoie le
+  # code de sortie (1 si un banc au repos a des échecs) et les bancs.
+  # Testable avec un `FakeShell`.
+  def self.show_bench(shell : Beryl::Apply::Shell, label : String, json : Bool,
+                      io : IO) : {Int32, Array(Beryl::BenchReport::Bench)}
+    res = shell.exec(Beryl::BenchReport.remote_script, raise_on_error: false)
+    if !res.success? && res.stdout.strip.empty?
+      STDERR.puts "beryl : lecture impossible sur #{label} (exit #{res.exit_code}) : #{res.stderr.strip.lines.first? || "pas de message"}"
+      return {EXIT_USAGE, [] of Beryl::BenchReport::Bench}
+    end
+    remote = Beryl::BenchReport.parse(res.stdout)
+    if json
+      io.puts Beryl::BenchReport.to_json(label, remote.now, remote.benches)
+    else
+      io.print Beryl::BenchReport.render(label, remote.now, remote.benches)
+    end
+    {Beryl::BenchReport.exit_code(remote.benches), remote.benches}
   end
 
   private def self.log(message : String) : Nil
