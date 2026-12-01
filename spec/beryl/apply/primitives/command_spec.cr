@@ -63,6 +63,35 @@ describe Beryl::Apply::Command do
     shell.commands.size.should eq(1)
   end
 
+  it "dry-run : `preview` montre ce que `run` toucherait, sans le lancer" do
+    shell = FakeShell.new
+    shell.stub(/check-done/, exit_code: 1)
+    shell.stub(/list-leaves/, stdout: "openjdk25\ncups\n")
+    r = prim("command").apply(shell, apply_params("run: do-it\nunless: check-done\npreview: list-leaves\n"), dry_run: true, context: ctx)
+    r.outcome.should eq(Beryl::Apply::Outcome::Applied)
+    r.message.should contain("aperçu (2) : openjdk25 cups")
+    shell.ran?(/do-it/).should be_false
+  end
+
+  it "`preview` n'est jamais joué en --apply ni quand la garde est satisfaite" do
+    shell = FakeShell.new
+    shell.stub(/check-done/, exit_code: 1)
+    prim("command").apply(shell, apply_params("run: do-it\nunless: check-done\npreview: list-leaves\n"), dry_run: false, context: ctx)
+    shell.ran?(/list-leaves/).should be_false
+    done = FakeShell.new
+    prim("command").apply(done, apply_params("run: do-it\nunless: check-done\npreview: list-leaves\n"), dry_run: true, context: ctx)
+    done.ran?(/list-leaves/).should be_false
+  end
+
+  it "`preview` en échec : signalé, l'étape reste un « would apply »" do
+    shell = FakeShell.new
+    shell.stub(/check-done/, exit_code: 1)
+    shell.stub(/list-leaves/, exit_code: 3, stderr: "pkg: base verrouillée")
+    r = prim("command").apply(shell, apply_params("run: do-it\nunless: check-done\npreview: list-leaves\n"), dry_run: true, context: ctx)
+    r.outcome.should eq(Beryl::Apply::Outcome::Applied)
+    r.message.should contain("aperçu impossible (code 3) : pkg: base verrouillée")
+  end
+
   it "rapporte l'échec avec la sortie" do
     shell = FakeShell.new
     shell.stub(/check-done/, exit_code: 1)

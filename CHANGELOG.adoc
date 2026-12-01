@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `command` : aperçu en essai à blanc (0.6.207)
+
+* `command` : option `preview:`, commande en LECTURE SEULE jouée en essai à
+  blanc seulement, quand l'étape serait lancée ; sa sortie (une ligne par
+  élément) s'affiche dans le compte rendu : « aperçu (n) : a b c ». En
+  échec : « aperçu impossible », l'étape reste un « would apply ». Jamais
+  jouée en `--apply`.
+* Recette `pkg-autoremove` (beryl-recipes 0.0.102) : l'essai à blanc liste
+  les paquets orphelins qu'elle retirerait. Le 1er déc. 2026, il ne
+  pouvait pas annoncer les 82 paquets retirés sur un serveur.
+
 === `pkg-remove` refuse d'emporter des paquets non nommés (0.6.206)
 
 * ⚠️ `pkg-remove` : `pkg delete` retire aussi, sans le dire, tout paquet

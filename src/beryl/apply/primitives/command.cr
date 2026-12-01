@@ -14,6 +14,7 @@ module Beryl::Apply
   #         env_file: /usr/local/etc/monappli/monappli.env   # facultatif
   #         if_set: "{{ bootstrap_email }}"            # vide → étape sautée
   #         show_output: true                          # sortie dans le compte rendu
+  #         preview: "pkg query …"                     # dry-run : ce que `run` toucherait
   #
   # `run` et `unless` passent par `sh -c` ; `env_file` (lignes VAR=valeur) est
   # chargé avant, avec `set -a`. Ils peuvent tenir sur plusieurs lignes (bloc
@@ -69,7 +70,7 @@ module Beryl::Apply
       # La garde a répondu « non » ; ce qu'elle a écrit sur stderr (psql sur une
       # base absente…) reste visible dans le compte rendu.
       seen = guard_err.empty? ? "" : " — garde : #{guard_err}"
-      return StepResult.applied("lancerait : #{label(run)} (dry-run)#{seen}") if dry_run
+      return StepResult.applied("lancerait : #{label(run)} (dry-run)#{seen}#{preview(shell, params, user, env_file)}") if dry_run
 
       res = shell.exec(wrap(run, user, env_file), raise_on_error: false)
       unless res.success?
@@ -88,6 +89,22 @@ module Beryl::Apply
     private def label(run : String) : String
       lines = run.lines.count { |l| !l.strip.empty? }
       lines > 1 ? "script de #{lines} lignes" : "`#{run}`"
+    end
+
+    # `preview` (essai à blanc seulement, étape qui serait jouée) : commande
+    # en LECTURE SEULE dont la sortie dit ce que `run` toucherait (paquets
+    # orphelins de pkg-autoremove…). Une ligne par élément → « aperçu (n) :
+    # a b c ». Vide → « aperçu : rien » ; en échec → signalé, sans bloquer.
+    private def preview(shell : Shell, params : Hash(String, YAML::Any), user : String, env_file : String) : String
+      look = params["preview"]?.try(&.as_s?).try(&.strip) || ""
+      return "" if look.empty?
+      res = shell.exec(wrap(look, user, env_file), raise_on_error: false)
+      unless res.success?
+        err = summary(res.stderr)
+        return "\naperçu impossible (code #{res.exit_code})#{err.empty? ? "" : " : #{err}"}"
+      end
+      items = res.stdout.lines.map(&.strip).reject(&.empty?)
+      items.empty? ? "\naperçu : rien" : "\naperçu (#{items.size}) : #{items.join(" ")}"
     end
 
     private def summary(text : String) : String
