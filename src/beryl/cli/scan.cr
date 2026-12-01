@@ -1832,7 +1832,7 @@ module Beryl::CLI::Scan
     end
   rescue ex
     STDERR.puts "beryl : étape DNS non aboutie (#{ex.class}: #{ex.message}) — la fiche est écrite ; " \
-                "relancez `beryl dns #{host.account_name}/#{short}.#{host.domain_name}`."
+                "relancez `beryl dns host #{host.account_name}/#{short}.#{host.domain_name}`."
   end
 
   # Question posée après l'écriture de la fiche (oui par défaut ; oui sans

@@ -32,7 +32,7 @@ module Beryl::CLI::Keys
     USAGE : beryl keys <SOUS-COMMANDE> <portée> [options]
 
     Clés de chiffrement ZFS des serveurs (64 hex) : fichier du poste
-    (~/.config/beryl/<société>/<domaine>/<host>.key) et coffre de la société,
+    (~/.config/beryl/<société>/<domaine>/keys/<host>.key) et coffre de la société,
     section [tang], variable = nom court en majuscules (web-1 → WEB_1).
 
     SOUS-COMMANDES :
