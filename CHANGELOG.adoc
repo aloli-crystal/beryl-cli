@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `pkg-remove` refuse d'emporter des paquets non nommés (0.6.206)
+
+* ⚠️ `pkg-remove` : `pkg delete` retire aussi, sans le dire, tout paquet
+  installé qui dépend de ceux qu'on lui donne. Le 1er déc. 2026, retirer
+  `shared-mime-info` sur un serveur a emporté LibreOffice (qui en dépend
+  par GTK), puis `pkg-autoremove` ses 82 dépendances ; le rapport, essai à
+  blanc compris, n'annonçait que « -1 package(s) ». Les dépendants
+  installés sont maintenant lus (`pkg query %rn`) avant toute action,
+  essai à blanc compris : un dépendant que `packages` ne nomme pas →
+  échec, rien n'est retiré, les dépendants sont nommés dans le message.
+
 === `authorized_keys` assemblé en fin de passage, écritures atomiques (0.6.205)
 
 * ⚠️ `beryl sync` : `~/.ssh/authorized_keys` n'est plus écrit morceau par
