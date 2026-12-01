@@ -49,7 +49,6 @@ build-status:
     pkgdir: "Répertoire des paquets (défaut : %{default_pkgdir})"
     sort: "Tri des paquets construits : duration (défaut, plus longs d'abord) ou name"
 cli:
-  error: "beryl : %{message}"
   help:
     known_subcommands: "Sous-commandes connues : %{list}"
     list-hosts: |-
@@ -139,6 +138,7 @@ cli:
 
     Options globales :
 common:
+  error: "beryl : %{message}"
   option:
     account: "Forcer la société (si ambiguë)"
     apply: "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)"
@@ -148,6 +148,10 @@ common:
     job: "(interne) orchestrateur d'une tâche détachée"
     non-interactive: "Refuse tout prompt"
     provider: "Surcharge `provider:` du merge (ex: dedibox, ovh, scaleway)"
+  option_missing_value: "%{command} : valeur manquante pour %{flag} (voir %{command} --help)"
+  option_unknown: "%{command} : option inconnue : %{flag} (voir %{command} --help)"
+  unexpected_error: "beryl : erreur inattendue — %{class}: %{message}"
+  vps_refused: "beryl : `%{command}` pilote l'API « serveur dédié » de l'hébergeur — pas encore disponible pour un VPS (%{host}, kind: vps)."
 dns:
   alias:
     option:
@@ -156,12 +160,21 @@ dns:
       name: "Label de l'alias (REQUIS ; ex. headscale)"
       zone: "Zone DNS (défaut : domaine du host)"
   host:
+    error: "beryl dns host : %{message}"
+    missing_host: "beryl dns host : hôte non précisé. USAGE : beryl dns host <société>/<host> [-n]"
     option:
       account: "Société (sinon déduite du chemin host)"
       domain: "Domaine (sinon déduit)"
       hostname: "Nom court (défaut : nom du host)"
       non-interactive: "Refuse toute invite (suppose oui)"
       zone: "Zone DNS (défaut : le domaine du host)"
+    skipped: "beryl dns host : %{host} sauté — aucun `dns_provider` pour %{domain} (zone non gérée par beryl)."
+    skipped_warning: "sauté : zone %{domain} sans dns_provider"
+    usage: |-
+      USAGE : beryl dns host <host> [options]
+
+      Pose les records DNS d'un host : forward (A/AAAA) via le dns_provider
+      de la zone, reverse (PTR) + rename via le compute provider.
   purge:
     option:
       apply: "Applique réellement (sinon : dry-run, affiche ce qui serait supprimé)"
@@ -191,8 +204,30 @@ env:
       no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
       purge-yaml: "Supprime la section migrée de .env.yml après écriture du coffre"
 fmt:
+  all_normalized:
+    one: "Tout est déjà normalisé (%{count} fichier)."
+    other: "Tout est déjà normalisé (%{count} fichiers)."
+  normalized:
+    one: "%{changed}/%{count} fichier normalisé. Relisez `git diff` avant de committer."
+    other: "%{changed}/%{count} fichiers normalisés. Relisez `git diff` avant de committer."
   option:
     check: "Liste les fichiers à normaliser SANS écrire"
+  scope_refused: "beryl fmt : portée refusée, rien n'est lancé — inconnu(s) : %{names}."
+  to_normalize:
+    one: "%{changed}/%{count} fichier à normaliser — `beryl fmt %{scope}`."
+    other: "%{changed}/%{count} fichiers à normaliser — `beryl fmt %{scope}`."
+follow-install:
+  connecting: "connexion au rescue %{target} puis tunnel vers VM mfsBSD (port %{port})..."
+  missing_host: "beryl : hôte non précisé. USAGE : beryl follow-install <host>"
+  stop_hint: "Ctrl-C pour arrêter."
+  usage: "USAGE : beryl follow-install <host> [options]"
+git:
+  commit_failed: "échec du commit git (%{repo}) — modification écrite mais NON commitée%{detail}"
+  committed: "commité dans %{repo} : %{message}"
+  not_a_repo: "%{paths} : pas un dépôt git, skip commit"
+  not_committed: "--no-commit : %{paths} écrit mais NON commité"
+  nothing_to_commit: "rien à committer (%{repo} déjà à jour)"
+  unavailable: "git indisponible (%{error}) — modification écrite mais NON commitée"
 headscale-authkey:
   option:
     create-user: "Crée le user Headscale d'abord (idempotent)"
@@ -203,9 +238,35 @@ headscale-authkey:
     reusable: "Clé réutilisable (plusieurs nodes — sinon usage unique)"
     user: "User Headscale (défaut : société du host)"
 host-keys:
+  already_recorded: "déjà inscrite (%{fingerprint})"
+  check:
+    confirmed: "confirmée par %{known_hosts} (%{fingerprint})"
+    first_seen: "première rencontre, empreinte %{fingerprint} (à comparer à `ssh-keygen -lf %{path}` sur le serveur)"
+    mismatch: "la clé lue sur le serveur (%{fingerprint}) DIFFÈRE de celle de %{known_hosts} : clé changée ou interception — vérifiez avant tout"
+    not_ed25519: "%{path} n'est pas une clé ed25519"
+    other_key: "le known_hosts de la société porte une AUTRE clé pour %{host} (serveur réinstallé hors bootstrap ?) — retirez sa ligne puis relancez"
+    unreachable: "injoignable ou %{path} illisible (exit=%{code} %{stderr})"
+  commit_message: "host-keys : clés d'hôte inscrites"
+  dry_run_hint: "beryl host-keys : essai à blanc ; --apply pour écrire."
+  failed:
+    one: "beryl host-keys : %{count} serveur refusé ou injoignable."
+    other: "beryl host-keys : %{count} serveurs refusés ou injoignables."
+  missing_scope: "beryl host-keys : portée manquante (serveur, groupe, domaine, société ou liste)."
+  no_installed_server: "aucun serveur installé"
   option:
     apply: "Écrit, commite et regénère la config ssh (sinon : essai à blanc)"
     known-hosts: "known_hosts de recoupement (défaut : ~/.ssh/known_hosts)"
+  recorded: "inscrite — %{detail}"
+  refused: "REFUSÉE — %{detail}"
+  usage: |-
+    USAGE : beryl host-keys <portée> [--apply]
+
+    Inscrit la clé d'hôte ed25519 des serveurs installés dans <société>/known_hosts
+    (dépôt de config), que ~/.ssh/%{prefix}<société>.conf désigne : plus de
+    question « continue connecting? » au premier ssh. Clé lue sur le serveur et recoupée
+    avec ~/.ssh/known_hosts (différente → refusée). Portée : serveur, groupe, domaine,
+    société ou liste `a,b`.
+  would_record: "DRY-RUN : à inscrire — %{detail}"
 info:
   option:
     adoc: "Document AsciiDoc sur stdout ; `--adoc=NOM` → écrit NOM.adoc, le convertit en PDF (crystal-asciidoctor-pdf) et l'ouvre"
@@ -233,12 +294,35 @@ keys:
       apply: "Écrit réellement les PDF (sinon : essai à blanc)"
       converter: "Convertisseur AsciiDoc → PDF (défaut : %{default_converter} du PATH)"
       out: "Dossier de sortie (obligatoire ; hors dépôt git)"
+known-hosts:
+  forget_failed: "beryl : ⚠ les anciennes clés d'hôte de %{host} n'ont pas pu être retirées de known_hosts (%{error}) — lancez `ssh-keygen -R %{host}`."
+  forgotten: "known_hosts : anciennes clés d'hôte retirées (%{names}) ; copie dans %{path}.old"
 lock:
   option:
     force: "Force l'export même si des datasets sont occupés (zpool export -f)"
 monitoring:
+  already_off: "%{host} : déjà coupé"
+  already_on: "%{host} : déjà actif"
+  api_error: "%{host} : erreur API OVH — %{message}"
+  apply_hint: "(dry-run) Pour appliquer : beryl monitoring %{scope} %{state} --apply"
+  bad_state: "beryl monitoring : état attendu après la portée : on ou off (reçu : %{values})."
+  disabled: "%{host} : monitoring coupé"
+  enabled: "%{host} : monitoring activé"
+  missing_scope: "beryl : portée non précisée. USAGE : beryl monitoring <portée> [on|off] [--apply]"
+  no_ovh_server: "aucun serveur OVH"
   option:
     apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
+  status:
+    "off": "monitoring coupé"
+    "on": "monitoring actif"
+    unknown: "état du monitoring illisible (champ `monitoring` absent de la réponse OVH)"
+  usage: |-
+    USAGE : beryl monitoring <portée> [on|off] [--apply]
+            Monitoring OVH des serveurs (ping + intervention). Sans on/off : état ; on/off : DRY-RUN, --apply pour agir.
+            Portée : serveur, domaine ou société. `beryl rescue` le coupe, `boot-hd`/`bootstrap` le remettent en service.
+  values_label: "états"
+  would_disable: "%{host} : %{status} → serait coupé"
+  would_enable: "%{host} : %{status} → serait activé"
 os-upgrade:
   option:
     apply: "Exécute (repoint + pkg upgrade). S'arrête AVANT le reboot sauf --reboot"
@@ -264,6 +348,10 @@ prep-rescue:
     port: "Port d'écoute local (défaut : %{default_port})"
     pubkey: "Fichier de clé publique SSH (défaut : %{default_pubkey})"
     public: "Raccourci pour --bind 0.0.0.0 (exposer à internet)"
+provider-shortcut:
+  dedibox_no_ip: "Dedibox %{id} : aucune IP publique trouvée via l'API"
+  scaleway_no_ip: "Scaleway UUID %{id} : trouvé dans la zone %{zone}, mais aucune IP attachée"
+  scaleway_not_found: "Scaleway UUID %{id} : introuvable dans les zones connues (%{zones})"
 reboot:
   option:
     hard: "Reboot via API hébergeur (power cycle). Marche même si sshd ne répond plus."
@@ -300,9 +388,36 @@ scan:
     write-to: "Écrit dans un chemin explicite (implique --apply)"
     zone: "Zone DNS (défaut : le domaine)"
 ssh-config:
+  dry_run_hint: "[beryl ssh-config] dry-run ; --apply pour écrire."
+  include:
+    added: "[beryl ssh-config] ✓ « %{line} » ajouté en tête de %{main}%{replacing} (ancien : %{main}.beryl-avant)."
+    replacing: ", à la place de « %{legacy} »"
+    would_add: "[beryl ssh-config] « %{line} » serait ajouté en tête de %{main}%{replacing}."
+  legacy:
+    removed: "[beryl ssh-config] ✓ %{path} retiré (remplacé par les fichiers par société)."
+    would_remove: "[beryl ssh-config] %{path} serait retiré (remplacé par les fichiers par société)."
   option:
     apply: "Écrit les fichiers (sinon : dry-run, affiche le contenu)"
     ssh-dir: "Dossier ssh (défaut : ~/.ssh)"
+  tally:
+    hosts:
+      one: "%{count} host"
+      other: "%{count} hosts"
+    skipped:
+      one: ", %{count} écarté par ssh_config: false"
+      other: ", %{count} écartés par ssh_config: false"
+  unknown_account: "[beryl ssh-config] société inconnue : %{names}. Connues : %{known}"
+  up_to_date: "[beryl ssh-config] %{path} déjà à jour (%{tally})."
+  usage: |-
+    USAGE : beryl ssh-config [société,…] [--apply]
+
+    Écrit ~/.ssh/%{prefix}<société>.conf (toutes les sociétés, ou celles nommées) :
+    tous les hosts gérés par beryl, par leur
+    FQDN et leur nom court ; un host caché derrière le vRack passe par son bastion préféré, puis
+    les autres. Les inclut en tête de ~/.ssh/config (« %{include_line} »).
+    Un host (ou un groupe, dans son _defaults.yml) en `ssh_config: false` est écarté.
+  would_write: "[beryl ssh-config] %{path} serait écrit (%{tally})."
+  written: "[beryl ssh-config] ✓ %{path} écrit (%{tally})."
 status:
   option:
     service: "Service supplémentaire à interroger (peut être répété)"

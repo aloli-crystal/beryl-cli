@@ -1,4 +1,5 @@
 require "../config"
+require "../i18n"
 
 # Garde commune des commandes qui pilotent l'API « serveur dédié » de
 # l'hébergeur (rescue, boot-hd, reboot --hard, vrack, bootstrap, dns).
@@ -11,8 +12,7 @@ module Beryl::CLI::MachineKind
   # écrit sur STDERR. Usage : `return EXIT_X if MachineKind.refuse_vps(host, "rescue")`.
   def self.refuse_vps(host : Beryl::Config::ResolvedHost, command : String) : Bool
     return false unless host.vps?
-    STDERR.puts "beryl : `#{command}` pilote l'API « serveur dédié » de l'hébergeur — " \
-                "pas encore disponible pour un VPS (#{host.fqdn}, kind: vps)."
+    STDERR.puts I18n.t("common.vps_refused", command: command, host: host.fqdn)
     true
   end
 end

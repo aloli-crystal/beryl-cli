@@ -12,7 +12,9 @@ private PLACEHOLDER = /%\{(\w+)\}/
 # Lignes de code qui affichent encore un texte écrit en dur. Le plafond ne
 # doit JAMAIS monter : un nouveau texte s'écrit dans locales/fr.yml. Quand
 # un fichier est migré, baissez-le au « reste N » qu'affiche cette spec.
-private HARD_CODED_CEILING = 1339
+# Ligne sans texte à traduire (gabarit, erreur interne) : commentaire
+# `# i18n: <raison>` en fin de ligne, ignorée ici.
+private HARD_CODED_CEILING = 1301
 private HARD_CODED_LINE    = /(STDERR\.puts|\bputs|\bprint|\bp\.on|raise [A-Za-z:]+\.new)\b.*"/
 
 private def source_files : Array(String)
@@ -33,7 +35,7 @@ end
 private def hard_coded_lines : Int32
   source_files.sum do |f|
     File.read_lines(f).count do |l|
-      !l.lstrip.starts_with?('#') && !l.includes?("I18n.t(") && HARD_CODED_LINE.matches?(l)
+      !l.lstrip.starts_with?('#') && !l.includes?("I18n.t(") && !l.includes?("# i18n:") && HARD_CODED_LINE.matches?(l)
     end
   end
 end

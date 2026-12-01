@@ -38,6 +38,7 @@ require "./cli/pg_upgrade"
 require "./cli/session_log"
 require "./cli/monitoring"
 require "./cli/terminate"
+require "./i18n"
 
 # Point d'entrée CLI de beryl.
 #
@@ -357,7 +358,7 @@ module Beryl::CLI
     end
     0
   rescue ex : Beryl::Config::Root::HostNotFound
-    STDERR.puts I18n.t("cli.error", message: ex.message)
+    STDERR.puts I18n.t("common.error", message: ex.message)
     1
   end
 
@@ -417,13 +418,13 @@ module Beryl::CLI
     puts "─" * 60
     0
   rescue ex : Beryl::Config::Root::HostNotFound
-    STDERR.puts I18n.t("cli.error", message: ex.message)
+    STDERR.puts I18n.t("common.error", message: ex.message)
     1
   rescue ex : Beryl::Config::Root::AmbiguousHost
-    STDERR.puts I18n.t("cli.error", message: ex.message)
+    STDERR.puts I18n.t("common.error", message: ex.message)
     1
   rescue ex : Beryl::Config::Root::UnknownDomain
-    STDERR.puts I18n.t("cli.error", message: ex.message)
+    STDERR.puts I18n.t("common.error", message: ex.message)
     1
   end
 
