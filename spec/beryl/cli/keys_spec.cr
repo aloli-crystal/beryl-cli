@@ -55,9 +55,24 @@ describe Beryl::CLI::KeyStore do
   it "chemins et variable du serveur" do
     with_config do |root|
       host = web1(root)
-      Beryl::CLI::KeyStore.file_path(root, host).should eq(File.join(root, "initech", "initech.example", "web-1.key"))
+      Beryl::CLI::KeyStore.file_path(root, host).should eq(File.join(root, "initech", "initech.example", "keys", "web-1.key"))
       Beryl::CLI::KeyStore.var(host).should eq("WEB_1")
       Beryl::CLI::KeyStore.vault_path(host).should eq(File.join(root, "initech", ".env.toml.age"))
+    end
+  end
+
+  it "clé restée à l'ancien emplacement (<domaine>/<host>.key) → MisplacedKey, jamais de clé neuve à côté" do
+    with_config do |root|
+      host = web1(root)
+      legacy = File.join(root, "initech", "initech.example", "web-1.key")
+      File.write(legacy, KEY_A + "\n")
+      expect_raises(Beryl::Encryption::MisplacedKey, /mv #{Regex.escape(legacy)}/) { Beryl::CLI::KeyStore.file_path(root, host) }
+      expect_raises(Beryl::Encryption::MisplacedKey) { Beryl::CLI::KeyStore.obtain_or_create(root, host) }
+      Dir.exists?(File.join(root, "initech", "initech.example", "keys")).should be_false
+      # Les deux exemplaires présents : refus aussi, sans proposer d'écraser.
+      Dir.mkdir_p(File.join(root, "initech", "initech.example", "keys"))
+      File.write(File.join(root, "initech", "initech.example", "keys", "web-1.key"), KEY_A + "\n")
+      expect_raises(Beryl::Encryption::MisplacedKey, /comparez/) { Beryl::CLI::KeyStore.resolve(root, host) }
     end
   end
 
@@ -80,6 +95,7 @@ describe Beryl::CLI::KeyStore do
       hex.size.should eq(64)
       File.exists?(Beryl::CLI::KeyStore.file_path(root, host)).should be_false
       # Clé existante : réutilisée telle quelle, toujours sans écriture.
+      Dir.mkdir_p(File.dirname(Beryl::CLI::KeyStore.file_path(root, host)))
       File.write(Beryl::CLI::KeyStore.file_path(root, host), KEY_A + "\n")
       File.chmod(Beryl::CLI::KeyStore.file_path(root, host), 0o400)
       Beryl::CLI::Bootstrap.bootstrap_key(root, host, true).should eq(KEY_A)

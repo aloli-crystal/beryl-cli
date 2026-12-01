@@ -255,7 +255,7 @@ module Beryl::CLI::Bootstrap
     #
     # Si un pool data déclare `encryption: true`, on génère une clé
     # 256 bits localement (côté opérateur, dans `~/.config/beryl/<société>/
-    # <domaine>/<host>.key`) AVANT de lancer le bootstrap. Si une clé
+    # <domaine>/keys/<host>.key`) AVANT de lancer le bootstrap. Si une clé
     # existe déjà à ce chemin, on la réutilise (cas d'un re-bootstrap
     # explicite après wipe — mais ATTENTION, les datasets de l'ancien
     # pool deviennent illisibles si la clé a été régénérée entre-temps).

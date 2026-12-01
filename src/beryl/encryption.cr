@@ -8,7 +8,7 @@ module Beryl
   #
   #   - La clé (32 bytes / 256 bits) est générée *côté opérateur* au
   #     moment du bootstrap. Jamais sur le serveur.
-  #   - Stockée dans `~/.config/beryl/<société>/<domaine>/<host>.key`,
+  #   - Stockée dans `~/.config/beryl/<société>/<domaine>/keys/<host>.key`,
   #     chmod 0400 (lecture par owner uniquement). Dossier parent
   #     chmod 0700.
   #   - Format sur disque : 64 caractères hexadécimaux + newline.
@@ -56,6 +56,14 @@ module Beryl
     class InvalidKey < Error
     end
 
+    # Levée si une clé est restée hors du dossier `keys/` de son domaine
+    # (ancien emplacement `<domaine>/<host>.key`).
+    class MisplacedKey < Error
+    end
+
+    # Sous-dossier du domaine qui range les fichiers de clé.
+    KEYS_DIR = "keys"
+
     # Génère une clé ZFS aléatoire en 64 chars hex. Source d'entropie :
     # `Random::Secure` (puise dans `/dev/urandom` sur les Unix). Pas
     # de seed reproductible — chaque appel donne une clé différente.
@@ -65,13 +73,34 @@ module Beryl
 
     # Chemin canonique du fichier de clé pour un host donné.
     #
-    #   ~/.config/beryl/<société>/<domaine>/<host>.key
+    #   ~/.config/beryl/<société>/<domaine>/keys/<host>.key
     #
-    # Le `<host>` est le short_name (ex: `quantas`), pas le FQDN.
-    # Cohérent avec le reste de l'arborescence beryl où les YAML host
-    # vivent à `~/.config/beryl/<société>/<domaine>/<host>.yml`.
+    # Le `<host>` est le short_name (ex: `quantas`), pas le FQDN. Toutes
+    # les clés d'un domaine sont rangées ensemble dans son dossier `keys/`,
+    # jamais éparpillées parmi les YAML host.
     def self.key_path(config_root : String, account : String, domain : String, host_short : String) : String
+      File.join(config_root, account, domain, KEYS_DIR, "#{host_short}.key")
+    end
+
+    # Ancien emplacement (`<domaine>/<host>.key`, sans `keys/`). Plus
+    # jamais lu ni écrit : seulement sondé, pour refuser d'agir tant
+    # qu'une clé y traîne (cf. `misplaced!`).
+    def self.legacy_key_path(config_root : String, account : String, domain : String, host_short : String) : String
       File.join(config_root, account, domain, "#{host_short}.key")
+    end
+
+    # Lève `MisplacedKey` si une clé est restée à l'ancien emplacement.
+    # Sans ce refus, le serveur passerait pour « sans clé » et bootstrap
+    # ou zpool-create en généreraient une NOUVELLE à côté de la bonne.
+    # Jamais de déplacement automatique : l'opérateur range la clé.
+    def self.misplaced!(config_root : String, account : String, domain : String, host_short : String) : Nil
+      legacy = legacy_key_path(config_root, account, domain, host_short)
+      return unless File.exists?(legacy)
+      target = key_path(config_root, account, domain, host_short)
+      raise MisplacedKey.new(
+        "clé ZFS hors du dossier keys/ du domaine : #{legacy}. " \
+        "Rangez-la (#{File.exists?(target) ? "#{target} existe déjà : comparez les deux avant d'en supprimer une" : "mkdir -m 700 -p #{File.dirname(target)} && mv #{legacy} #{target}"}) puis relancez."
+      )
     end
 
     # Vrai si une clé existe déjà à cet emplacement (permet d'éviter

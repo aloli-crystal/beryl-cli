@@ -16,7 +16,7 @@ require "./key_store"
 #
 # * Le host a été bootstrapé : ses pools data sont chiffrés en
 #   ZFS native avec `keyformat=hex`. La clé est connue : coffre `[tang]`
-#   de la société, ou `~/.config/beryl/<société>/<domaine>/<host>.key`
+#   de la société, ou `~/.config/beryl/<société>/<domaine>/keys/<host>.key`
 #   (alors copiée dans le coffre au passage, `--apply`).
 # * Le binaire `clevis-zfs` est installé sur le serveur
 #   (à `/usr/local/sbin/clevis-zfs`).

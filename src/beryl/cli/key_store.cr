@@ -11,8 +11,12 @@ require "./config_git"
 module Beryl::CLI::KeyStore
   extend self
 
-  # Fichier de clé du poste : `<racine>/<société>/<domaine>/<host>.key`.
+  # Fichier de clé du poste : `<racine>/<société>/<domaine>/keys/<host>.key`.
+  # Lève `Encryption::MisplacedKey` si la clé traîne encore à l'ancien
+  # emplacement (`<domaine>/<host>.key`) : toutes les commandes passent par
+  # ici, aucune ne peut donc l'ignorer ni en créer une seconde.
   def file_path(config_root : String, host : Beryl::Config::ResolvedHost) : String
+    Beryl::Encryption.misplaced!(config_root, host.account_name, host.domain_name, host.short_name)
     Beryl::Encryption.key_path(config_root, host.account_name, host.domain_name, host.short_name)
   end
 

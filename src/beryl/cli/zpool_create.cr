@@ -17,7 +17,7 @@ require "./key_store"
 # Mêmes règles que bootstrap : une partition GPT alignée 1 Mio par disque,
 # labellisée `<pool><i>` (pool sur /dev/gpt/…), ashift 12, chiffrement ZFS
 # natif avec la clé 256 bits du poste (`~/.config/beryl/<société>/<domaine>/
-# <host>.key`, générée si absente, et rangée dans le coffre `[tang]` de la
+# keys/<host>.key`, générée si absente, et rangée dans le coffre `[tang]` de la
 # société, cf. `Beryl::ZfsKeys`). La clé voyage sur stdin, jamais en
 # argument ni sur le disque du serveur. Pool chiffré exclu du cache : au
 # démarrage, il attend `beryl unlock` ou clevis-zfs (mode tang, après

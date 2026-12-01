@@ -8,7 +8,7 @@ module Beryl
   # société.
   #
   # La clé d'un serveur (64 caractères hex, cf. `Beryl::Encryption`) vit
-  # historiquement dans `~/.config/beryl/<société>/<domaine>/<host>.key`
+  # dans `~/.config/beryl/<société>/<domaine>/keys/<host>.key`
   # (0400, ignoré par git) : perdre le poste, c'est perdre les données dès
   # que Tang ne répond plus. Elle est donc AUSSI rangée dans le coffre
   # chiffré `age` de la société (`<société>/.env.toml.age`, versionné),

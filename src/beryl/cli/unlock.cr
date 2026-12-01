@@ -18,7 +18,7 @@ require "../apply"
 #
 # * *mode ssh_unlock* (Option C, défaut historique) — la clé du serveur
 #   (coffre `[tang]` de la société, sinon
-#   `~/.config/beryl/<société>/<domaine>/<host>.key`, sinon `--key-file`)
+#   `~/.config/beryl/<société>/<domaine>/keys/<host>.key`, sinon `--key-file`)
 #   voyage via stdin SSH jusqu'à `zfs load-key`. Aucune dépendance Tang.
 #
 # * *mode tang* (Option D) — délègue à `clevis-zfs unlock`
