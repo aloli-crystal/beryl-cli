@@ -9,6 +9,35 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `authorized_keys` assemblé en fin de passage, écritures atomiques (0.6.205)
+
+* ⚠️ `beryl sync` : `~/.ssh/authorized_keys` n'est plus écrit morceau par
+  morceau. La phase `users` (`user-update-keys`) et les recettes (nouvelle
+  primitive `authorized-keys-lines`) déposent chacune leur part ; le fichier
+  est assemblé puis installé UNE fois, en fin de passage (étape « fin de
+  passage » du rapport), avec sa copie /etc/ssh/authorized_keys/<compte>.
+  Avant, `users` retirait à chaque passage les clés posées par les
+  recettes, qui les remettaient ensuite : entre les deux, la CI et les
+  serveurs de sauvegarde étaient refusés, et un passage interrompu les
+  laissait dehors.
+* Passage interrompu : rien n'est installé, le fichier reste tel quel.
+  Essai à blanc : la vraie différence, ligne par ligne
+  (`+1 / -1 (ajoutées : …) (retirées : …)`). Garde-fou inchangé : la clé
+  de connexion de beryl n'est jamais retirée.
+* `authorized-keys-lines` (`user`, `prefix`, `keys`) : lignes reconnues à
+  leur préfixe (options `from=…`, `restrict`…), remplacées par celles de
+  `keys` ; `keys` vide retire les lignes du préfixe ; préfixe vide refusé.
+  Les autres lignes ne sont jamais touchées.
+* Toute écriture de fichier est atomique : contenu écrit dans un voisin
+  `<fichier>.beryl-new` (même dossier), puis mis en place par `mv` ; un
+  lien symbolique est suivi (la cible est remplacée, le lien reste) ; en
+  cas d'échec, le voisin est effacé et l'ancien fichier reste entier.
+  Connexion root : propriétaire et droits du fichier existant gardés.
+* Pas assemblés : rc.conf (`service-enable` a besoin de `sysrc` sur place
+  pour démarrer le service), pf, cron, sshd et clamd (modifiés élément par
+  élément, sans retirer la part des autres recettes). `beryl rotate-key`
+  écrit toujours directement.
+
 === Arguments des recettes tirées par `shell:` (0.6.204)
 
 * `beryl sync` : un compte `shell: oh-my-zsh` (`freebsd.users`) tire la

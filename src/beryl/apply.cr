@@ -8,7 +8,7 @@
 #
 # Primitives disponibles : pkg-install, pkg-remove, service-enable,
 # service-disable, sysrc-set, file-write, file-template, user-create,
-# user-update-keys, sshd-config-set, pf-rule, cron-entry,
+# user-update-keys, authorized-keys-lines, sshd-config-set, pf-rule, cron-entry,
 # headscale-join, assert-env-var, assert-tailscale-up,
 # auto-close-schedule, headscale-state-commit. Les recettes
 # (ssh-hardening, firewall-pf, headscale-*, …) qui les composent
@@ -16,6 +16,7 @@
 require "./apply/shell"
 require "./apply/persistent_shell"
 require "./apply/primitive"
+require "./apply/authorized_keys"
 require "./apply/primitives/pkg_install"
 require "./apply/primitives/pkg_remove"
 require "./apply/primitives/pkg_upgrade"
@@ -25,6 +26,7 @@ require "./apply/primitives/file_write"
 require "./apply/primitives/secret_file"
 require "./apply/primitives/user_create"
 require "./apply/primitives/user_update_keys"
+require "./apply/primitives/authorized_keys_lines"
 require "./apply/primitives/root_unlock_keys"
 require "./apply/primitives/sshd_config_set"
 require "./apply/primitives/pf_rule"

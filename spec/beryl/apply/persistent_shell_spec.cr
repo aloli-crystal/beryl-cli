@@ -77,6 +77,53 @@ describe Beryl::Apply::PersistentShell do
     FileUtils.rm_rf(dir) if dir
   end
 
+  it "écrit de façon atomique : nouveau fichier mis en place par mv, aucun voisin laissé" do
+    [true, false].each do |install|
+      shell = local_shell(install: install)
+      dir = File.tempname("beryl-persistent")
+      Dir.mkdir(dir)
+      path = File.join(dir, "f.conf")
+      File.write(path, "ancien")
+      before = File.info(path).@stat.st_ino
+      shell.write_file(path, "nouveau", mode: "0644")
+      File.read(path).should eq("nouveau")
+      File.info(path).@stat.st_ino.should_not eq(before)
+      Dir.children(dir).should eq(["f.conf"])
+    ensure
+      shell.try(&.close)
+      FileUtils.rm_rf(dir) if dir
+    end
+  end
+
+  it "suit un lien symbolique : la cible est remplacée, le lien reste un lien" do
+    [true, false].each do |install|
+      shell = local_shell(install: install)
+      dir = File.tempname("beryl-persistent")
+      Dir.mkdir(dir)
+      target = File.join(dir, "cible.conf")
+      link = File.join(dir, "lien.conf")
+      File.write(target, "ancien")
+      File.symlink(target, link)
+      shell.write_file(link, "nouveau")
+      File.symlink?(link).should be_true
+      File.read(target).should eq("nouveau")
+    ensure
+      shell.try(&.close)
+      FileUtils.rm_rf(dir) if dir
+    end
+  end
+
+  it "écriture impossible : échec, rien laissé derrière" do
+    shell = local_shell(install: false)
+    dir = File.tempname("beryl-persistent")
+    Dir.mkdir(dir)
+    expect_raises(SSH::CommandFailed) { shell.write_file(File.join(dir, "absent", "f.conf"), "x") }
+    Dir.children(dir).should be_empty
+  ensure
+    shell.try(&.close)
+    FileUtils.rm_rf(dir) if dir
+  end
+
   it "rapporte en échec la commande perdue avec la session, puis passe au repli" do
     fallback = FakeShell.new
     fallback.stub(/echo repli/, stdout: "par le repli\n")

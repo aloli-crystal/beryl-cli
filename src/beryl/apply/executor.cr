@@ -138,6 +138,9 @@ module Beryl::Apply
     private def run_recipes(report : Report, recipes : Array(Recipe), recipe_args : Hash(String, Array(Hash(String, String)))) : Report
       recipe_args = self.class.merge_required_args(recipes, recipe_args)
       check_paths!(recipes, recipe_args)
+      # Fichiers à plusieurs auteurs (authorized_keys) : rassemblés pendant
+      # le passage, installés à la fin seulement s'il va jusqu'au bout.
+      @context = @context.copy_with(staging: AuthorizedKeysStage.new) if @context.staging.nil?
       deferred = [] of Deferred
       recipes.each do |recipe|
         # Une recette peut être jouée PLUSIEURS fois — un fan-out sur un
@@ -190,15 +193,49 @@ module Beryl::Apply
             changed ||= result.outcome.applied?
             record(report, recipe.name, step.name, result, cost)
             if result.outcome.failed?
+              abandon_staged
               run_deferred(report, deferred)
               return report
             end
           end
         end
       end
+      return report unless finalize_staged(report)
       run_deferred(report, deferred)
       report
     end
+
+    # Fin de passage : chaque authorized_keys rassemblé est comparé au
+    # fichier réel et installé d'un coup s'il diffère. Faux si l'un échoue
+    # (rapport `failed`, étapes reportées non jouées).
+    private def finalize_staged(report : Report) : Bool
+      return true unless stage = @context.staging
+      ok = true
+      stage.entries.each_value do |entry|
+        started = Time.instant
+        before = @shell.count
+        result = begin
+          AuthorizedKeys.finalize_entry(@shell, entry, @dry_run, @context)
+        rescue ex : SSH::CommandFailed
+          StepResult.failed(ex.message || "commande distante échouée")
+        end
+        record(report, FINALIZE, "authorized_keys", result,
+          "[#{Report.seconds(Time.instant - started)}, #{Report.calls(@shell.count - before)}]")
+        ok = false if result.outcome.failed?
+      end
+      stage.entries.clear
+      ok
+    end
+
+    # Passage interrompu : rien de ce qui était rassemblé n'est installé.
+    private def abandon_staged : Nil
+      return unless (stage = @context.staging) && !stage.empty?
+      log("#{FINALIZE} : passage interrompu — authorized_keys de #{stage.entries.keys.join(", ")} laissé(s) tel(s) quel(s), rien installé")
+      stage.entries.clear
+    end
+
+    # Nom de la phase de fin de passage dans le journal et le rapport.
+    FINALIZE = "fin de passage"
 
     # Option d'étape `deferred: true` (valable pour TOUTE primitive) : l'étape
     # n'est pas jouée sur place mais UNE SEULE FOIS en fin d'apply, même si

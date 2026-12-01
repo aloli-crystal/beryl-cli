@@ -40,6 +40,21 @@ module Beryl::Apply
   # Code de sortie de `sh_line` quand le script n'a pas pu être décodé.
   DECODE_FAILED = 125
 
+  # Écriture ATOMIQUE d'un fichier distant : le contenu va dans un fichier
+  # voisin `<chemin>.beryl-new` (même dossier, donc même système de
+  # fichiers), mis en place par `mv` (rename(2)) — un lecteur voit l'ancien
+  # fichier ou le nouveau, jamais un fichier à moitié écrit ; une écriture
+  # qui échoue laisse l'ancien intact. Un lien symbolique est suivi : sa
+  # cible est remplacée, pas le lien.
+  ATOMIC_SUFFIX = ".beryl-new"
+
+  # Script sh : `install -m <mode>` de `tmp` vers le fichier voisin, puis
+  # `mv`. Propriétaire : celui qui l'exécute (root), comme `install`.
+  def self.atomic_install_script(tmp : String, path : String, mode : String) : String
+    "d=#{Process.quote(path)}; [ -L \"$d\" ] && d=$(realpath \"$d\"); n=\"$d#{ATOMIC_SUFFIX}\"; " \
+    "install -m #{Process.quote(mode)} #{Process.quote(tmp)} \"$n\" && mv -f \"$n\" \"$d\" || { rm -f \"$n\"; exit 1; }"
+  end
+
   def self.multi_line?(text : String) : Bool
     text.includes?('\n') || text.includes?('\r')
   end
@@ -58,8 +73,22 @@ module Beryl::Apply
       @conn.exec(Apply.sh_line(command), raise_on_error: raise_on_error)
     end
 
+    # Atomique (cf. `ATOMIC_SUFFIX`) : le fichier voisin part d'une copie de
+    # l'existant (`cp -p` : propriétaire et droits gardés, comme l'ancien
+    # `cat >` sur place), reçoit le contenu, puis remplace l'original.
     def write_file(remote_path : String, content : String, mode : String? = nil) : Nil
-      @conn.write_file(remote_path, content, mode: mode)
+      q = Process.quote(remote_path)
+      target = exec("[ -L #{q} ] && realpath #{q} || printf '%s' #{q}").stdout.strip
+      target = remote_path if target.empty?
+      fresh = "#{target}#{Apply::ATOMIC_SUFFIX}"
+      exec("[ ! -e #{Process.quote(target)} ] || cp -p #{Process.quote(target)} #{Process.quote(fresh)}")
+      begin
+        @conn.write_file(fresh, content, mode: mode)
+        exec("mv -f #{Process.quote(fresh)} #{Process.quote(target)}")
+      rescue ex
+        exec("rm -f #{Process.quote(fresh)}", raise_on_error: false)
+        raise ex
+      end
     end
   end
 
@@ -67,7 +96,8 @@ module Beryl::Apply
   # via `sudo` (NOPASSWD attendu). Utilisé quand beryl se connecte comme un
   # user sudo-capable plutôt que root (root SSH coupé sur les hôtes durcis).
   # Les écritures passent par un temp possédé par le user puis un `sudo
-  # install` (root) — l'écriture SFTP directe ne pouvant pas escalader.
+  # install` (root) dans un fichier voisin mis en place par `mv` (atomique,
+  # cf. `ATOMIC_SUFFIX`) — l'écriture SFTP directe ne pouvant pas escalader.
   class SudoShell < Shell
     def initialize(@inner : Shell)
     end
@@ -78,9 +108,12 @@ module Beryl::Apply
 
     def write_file(remote_path : String, content : String, mode : String? = nil) : Nil
       tmp = @inner.exec("mktemp").stdout.strip
-      @inner.write_file(tmp, content)
-      @inner.exec("sudo install -m #{Process.quote(mode || "0644")} #{Process.quote(tmp)} #{Process.quote(remote_path)}")
-      @inner.exec("rm -f #{Process.quote(tmp)}", raise_on_error: false)
+      begin
+        @inner.write_file(tmp, content)
+        exec(Apply.atomic_install_script(tmp, remote_path, mode || "0644"))
+      ensure
+        @inner.exec("rm -f #{Process.quote(tmp)}", raise_on_error: false)
+      end
     end
   end
 end

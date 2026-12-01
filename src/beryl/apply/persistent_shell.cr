@@ -27,7 +27,10 @@ module Beryl::Apply
   # - `write_file` passe par `__beryl_put` : contenu en base64 décodé par le
   #   `printf` intégré du shell (pas de limite ARG_MAX), puis `install`
   #   (connexion sudo, comme `SudoShell`) ou `cat >` (connexion root, comme
-  #   `SshShell`).
+  #   `SshShell`) dans un fichier voisin (`<chemin>.beryl-new`), mis en place
+  #   par `mv` : écriture ATOMIQUE, jamais de fichier à moitié écrit (cf.
+  #   `Apply.atomic_put`). Un lien symbolique est suivi (sa cible est
+  #   remplacée, pas le lien).
   #
   # Les commandes sont jouées à l'identique de `SudoShell`/`SshShell` : même
   # `sh -c`, même environnement (celui de `sudo`), même dossier courant.
@@ -289,11 +292,15 @@ module Beryl::Apply
           : >"$T/o"; : >"$T/e"
           f=$(mktemp "$T/put.XXXXXX") && __beryl_dec "$4" >"$f" 2>>"$T/e"
           if [ -n "$4" ] && [ ! -s "$f" ]; then echo "beryl : decodage du contenu impossible" >>"$T/e"; rm -f "$f"; __beryl_reply #{DECODE_FAILED}; return; fi
+          d="$1"; [ -L "$d" ] && d=$(realpath "$d" 2>>"$T/e")
+          n="$d#{ATOMIC_SUFFIX}"
           if [ "$3" = install ]; then
-            install -m "${2:-0644}" "$f" "$1" 2>>"$T/e"; rc=$?
+            install -m "${2:-0644}" "$f" "$n" 2>>"$T/e" && mv -f "$n" "$d" 2>>"$T/e"; rc=$?
           else
-            cat "$f" >"$1" 2>>"$T/e" && { [ -z "$2" ] || chmod "$2" "$1" 2>>"$T/e"; }; rc=$?
+            { [ ! -e "$d" ] || cp -p "$d" "$n" 2>>"$T/e"; } && cat "$f" >"$n" 2>>"$T/e" &&
+              { [ -z "$2" ] || chmod "$2" "$n" 2>>"$T/e"; } && mv -f "$n" "$d" 2>>"$T/e"; rc=$?
           fi
+          [ "$rc" -eq 0 ] || rm -f "$n"
           rm -f "$f"; __beryl_reply $rc
         }
         __beryl_echo() { printf '%s 0 0 0\\n' "$M"; }

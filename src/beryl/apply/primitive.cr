@@ -118,7 +118,11 @@ module Beryl::Apply
     # Dry-run : contenu des fichiers qu'une étape précédente AURAIT écrits
     # (`file-write`), par chemin. Une étape suivante qui lit le fichier
     # (`line-in-file`) le prend ici au lieu de le croire absent du serveur.
-    dry_files : Hash(String, String) = {} of String => String
+    dry_files : Hash(String, String) = {} of String => String,
+    # authorized_keys rassemblés le temps d'un passage, installés en fin de
+    # passage (cf. `AuthorizedKeysStage`) ; posé par l'exécuteur. nil (hors
+    # exécuteur, ex. `rotate-key`) : les primitives écrivent tout de suite.
+    staging : AuthorizedKeysStage? = nil
 
   # Variable du coffre PROPRE À UN SERVEUR : `<HÔTE>__<NOM>` (nom court en
   # majuscules, tout caractère hors [A-Z0-9] → `_`). Serveur en tête : dans

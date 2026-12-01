@@ -7,6 +7,12 @@ module Beryl::Apply
   # déclarées (sémantique « set », pas « append » : les clés absentes
   # de la liste sont retirées du serveur).
   #
+  # Dans `beryl sync`, rien n'est écrit sur place : l'ensemble est déposé
+  # dans `context.staging`, avec les lignes des recettes
+  # (`authorized-keys-lines`), et le fichier n'est installé qu'en fin de
+  # passage (cf. `AuthorizedKeysStage`). Hors passage (`rotate-key`) :
+  # écriture immédiate, ci-dessous.
+  #
   # Idempotence : diff ligne par ligne, comparaison par (type + blob
   # base64) en ignorant le commentaire final.
   #
@@ -49,6 +55,14 @@ module Beryl::Apply
       home = home_dir(shell, user)
       if home.empty?
         return StepResult.skipped("user #{user} absent (créez-le avec user-create)")
+      end
+
+      # Dans un passage (`beryl sync`) : part déposée, fichier assemblé et
+      # installé une fois en fin de passage (`AuthorizedKeys.finalize_entry`).
+      if stage = context.staging
+        entry = stage.entry(user, home)
+        entry.exact = (entry.exact || [] of String) + desired
+        return StepResult.skipped("#{user} : #{desired.size} clé(s) préparée(s), installées en fin de passage")
       end
 
       # Dédup des clés désirées par identité (type+blob), en gardant la
