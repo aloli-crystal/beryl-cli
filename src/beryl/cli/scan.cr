@@ -332,10 +332,10 @@ module Beryl::CLI::Scan
       # Afficher la commande à relancer avec --hostname=<short> pour
       # éviter le prompt interactif au 2e lancement.
       extras = [] of String
-      unless args.any? { |a| a.starts_with?("--hostname") || a == "-H" }
+      unless all_args.any? { |a| a.starts_with?("--hostname") || a == "-H" }
         extras << "--hostname=#{short}"
       end
-      STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("scan", args, extras, replace_host: {raw, Beryl::CLI::AccountUtils.host_ref(host)})}"
+      STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("scan", all_args, extras, replace_host: {raw, Beryl::CLI::AccountUtils.host_ref(host)})}"
       return EXIT_OK
     end
 
@@ -457,7 +457,7 @@ module Beryl::CLI::Scan
       STDERR.puts "--- fin ---"
       STDERR.puts
       STDERR.puts "Pour écrire ce YAML automatiquement à l'emplacement indiqué :"
-      STDERR.puts "  #{rerun_with_write(args, short, raw, Beryl::CLI::AccountUtils.host_ref(host))}"
+      STDERR.puts "  #{rerun_with_write(all_args, short, raw, Beryl::CLI::AccountUtils.host_ref(host))}"
     end
     EXIT_OK
   rescue ex : Beryl::Config::Root::HostNotFound

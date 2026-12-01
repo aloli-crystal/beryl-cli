@@ -3,7 +3,7 @@ require "../../../src/beryl/cli/dns_commands"
 
 describe Beryl::CLI::DnsCommands do
   it "sous-commandes triées, toutes dans l'aide" do
-    names = Beryl::CLI::DnsCommands::SUBCOMMANDS.map(&.first)
+    names = Beryl::CLI::DnsCommands.subcommands.map(&.first)
     names.should eq names.sort
     names.each { |n| Beryl::CLI::DnsCommands.usage.should contain "  #{n}" }
   end

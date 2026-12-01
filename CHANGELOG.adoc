@@ -9,6 +9,35 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== « Pour exécuter » garde les options données (0.6.211)
+
+* La commande proposée après un essai à blanc perdait toutes les options
+  reconnues (`OptionParser#parse` les retire de `args`) : `beryl bootstrap
+  essais --skip-recipes` proposait `beryl bootstrap han --apply`, qui
+  aurait enchaîné les recettes. Elle reprend maintenant la ligne donnée,
+  plus `--apply` : `add-domain`, `add-provider`, `boot-hd`, `bootstrap`,
+  `init`, `rescue`, `scan`, `wipe`.
+
+=== Textes hors du code : socle i18n (0.6.211)
+
+* Chantier i18n, étape 1 : les textes affichés par beryl vont dans
+  `src/beryl/locales/fr.yml` (langue de référence) et `en.yml`, intégrés
+  au binaire à la compilation. `Beryl::I18n.t("dns.usage.line", …)` :
+  clés à points par commande, paramètres `%{nom}`, pluriels `one`/`other`
+  par `count:`, repli sur le français, `[clé]` si la clé manque (jamais
+  d'exception).
+* L'anglais n'est proposé qu'une fois `en.yml` complet : d'ici là, beryl
+  parle français quelle que soit la locale.
+* `spec/beryl/locales_spec.cr` : clés appelées présentes dans `fr.yml`,
+  aucune orpheline, fichiers triés, mêmes paramètres d'une langue à
+  l'autre, et un plafond de textes encore écrits en dur (1 635) qui ne
+  doit jamais monter : tout NOUVEAU texte s'écrit dans `fr.yml`.
+* Premier fichier migré : `beryl dns` (aide et refus de sous-commande).
+* Ancien dictionnaire `I18n::MESSAGES` retiré : jamais appelé, et ses
+  textes ne correspondaient plus à ceux de `bootstrap` et `rescue`.
+* Specs : messages et dates en français fixés par `spec_helper`
+  (`LC_MESSAGES`, `LC_TIME`), tri en ordre C (`LC_COLLATE`).
+
 === Banc d'essai poudriere des contributions : `poudriere-testport` (0.6.209, portlint 0.6.210)
 
 * Primitive `poudriere-testport` : banc poudriere qui suit la branche de

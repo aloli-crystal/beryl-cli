@@ -19,17 +19,7 @@ private def billing(json : String) : Beryl::CLI::Terminate::Billing
 end
 
 describe Beryl::CLI::Terminate do
-  # Dates écrites dans la langue de l'utilisateur : français fixé ici.
-  around_each do |example|
-    saved = ENV["LC_ALL"]?
-    ENV["LC_ALL"] = "fr_FR.UTF-8"
-    begin
-      example.run
-    ensure
-      saved ? (ENV["LC_ALL"] = saved) : ENV.delete("LC_ALL")
-    end
-  end
-
+  # Dates en français : LC_TIME fixé par spec_helper.
   it "lit l'échéance, l'engagement et le renouvellement de serviceInfos" do
     b = billing(INFOS)
     b.expiration.should eq "2026-12-18"

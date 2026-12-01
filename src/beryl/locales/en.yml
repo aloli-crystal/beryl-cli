@@ -1,0 +1,14 @@
+# Textes de beryl en anglais. EN COURS : pas encore proposé à l'utilisateur
+# (I18n::ACTIVE_LANGUAGES) tant qu'il n'a pas toutes les clés de fr.yml.
+# Mêmes clés, même ordre, mêmes paramètres %{nom} que fr.yml.
+dns:
+  subcommand:
+    alias: "Adds an A/AAAA alias <label>.<zone> → a host's IP (forward only; e.g. headscale failover)"
+    host: "Adds a host's records (forward + reverse + name at the provider)"
+    purge: "Removes the A/AAAA/CNAME records of returned servers (inverse of host) — DRY-RUN by default"
+    record: "Adds any record (A, AAAA, CNAME, MX, TXT) in a managed zone"
+  unknown_subcommand: "beryl dns: unknown subcommand “%{sub}” (%{list})."
+  unknown_subcommand_former_host: "Formerly `beryl dns <host>`: `beryl dns host %{sub}`."
+  usage:
+    line: "USAGE: beryl dns <subcommand> [arguments] [--apply]"
+    subcommand_help: "Subcommand help: beryl dns <subcommand> --help"

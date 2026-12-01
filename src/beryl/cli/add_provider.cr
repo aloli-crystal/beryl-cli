@@ -49,6 +49,9 @@ module Beryl::CLI::AddProvider
       p.on("-h", "--help", "Aide") { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
+    # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`,
+    # que la commande « Pour exécuter » doit garder.
+    all_args = args.dup
     Beryl::CLI.handle_option_errors(parser).parse(args)
 
     # Un seul argument (Scope.args) : un argument de plus est refusé, jamais ignoré.
@@ -117,7 +120,7 @@ module Beryl::CLI::AddProvider
       STDERR.puts "  - Écriture : #{env_path}[#{account}][#{provider.name}]"
       STDERR.puts
       STDERR.puts "DRY-RUN : aucune action exécutée."
-      STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("add-provider", args)}"
+      STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("add-provider", all_args)}"
       return EXIT_OK
     end
 

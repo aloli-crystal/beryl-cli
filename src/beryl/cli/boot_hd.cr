@@ -106,7 +106,7 @@ module Beryl::CLI::BootHd
     if dry_run
       log "DRY-RUN : OVHcloud → boot_from_disk(#{service_name})"
       log "DRY-RUN : puis wait_for_ssh(#{host.ssh_host}:#{host.port} as #{user}, timeout #{timeout.total_minutes.to_i}m)" if wait
-      log "Pour exécuter : #{Beryl.rerun_hint("boot-hd", args, replace_host: {raw.not_nil!, Beryl::CLI::AccountUtils.host_ref(host)})}"
+      log "Pour exécuter : #{Beryl.rerun_hint("boot-hd", all_args, replace_host: {raw.not_nil!, Beryl::CLI::AccountUtils.host_ref(host)})}"
       return EXIT_OK
     end
 

@@ -55,6 +55,9 @@ module Beryl::CLI::Init
       p.on("-h", "--help", "Aide") { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
+    # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`,
+    # que la commande « Pour exécuter » doit garder.
+    all_args = args.dup
     Beryl::CLI.handle_option_errors(parser).parse(args)
 
     Dir.mkdir_p(config_root) unless dry_run
@@ -97,7 +100,7 @@ module Beryl::CLI::Init
       STDERR.puts "  - Proposition de chaîner add-provider / add-domain (interactif seulement)"
       STDERR.puts
       STDERR.puts "DRY-RUN : aucune action exécutée."
-      STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("init", args)}"
+      STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("init", all_args)}"
       return EXIT_OK
     end
 

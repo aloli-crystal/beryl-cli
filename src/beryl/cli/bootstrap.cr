@@ -376,7 +376,7 @@ module Beryl::CLI::Bootstrap
       end
       STDERR.puts "─" * 60
       STDERR.puts "DRY-RUN : aucune action exécutée."
-      STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("bootstrap", args, replace_host: {raw, Beryl::CLI::AccountUtils.host_ref(host)})}"
+      STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("bootstrap", all_args, replace_host: {raw, Beryl::CLI::AccountUtils.host_ref(host)})}"
       return EXIT_OK
     end
 

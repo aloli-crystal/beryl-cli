@@ -1,0 +1,15 @@
+# Textes de beryl en français : langue de RÉFÉRENCE, toute clé existe ici.
+# Clés triées alphabétiquement à chaque niveau ; paramètres %{nom} ;
+# pluriels en sous-clés one/other (choisies par count:).
+# Appel : Beryl::I18n.t("dns.usage.line") — règles dans src/beryl/i18n.cr.
+dns:
+  subcommand:
+    alias: "Pose un alias A/AAAA <label>.<zone> → IP d'un host (forward seul ; ex. failover headscale)"
+    host: "Pose les enregistrements d'un host (forward + reverse + nom chez l'hébergeur)"
+    purge: "Supprime les A/AAAA/CNAME des serveurs rendus (inverse de host) — DRY-RUN par défaut"
+    record: "Pose un enregistrement quelconque (A, AAAA, CNAME, MX, TXT) dans une zone gérée"
+  unknown_subcommand: "beryl dns : sous-commande inconnue « %{sub} » (%{list})."
+  unknown_subcommand_former_host: "Ex-`beryl dns <host>` : `beryl dns host %{sub}`."
+  usage:
+    line: "USAGE : beryl dns <sous-commande> [arguments] [--apply]"
+    subcommand_help: "Aide d'une sous-commande : beryl dns <sous-commande> --help"
