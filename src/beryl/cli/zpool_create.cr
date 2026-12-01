@@ -48,7 +48,7 @@ module Beryl::CLI::ZpoolCreate
     positional = [] of String
 
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl zpool-create <host> [options]"
+      p.banner = I18n.t("zpool-create.usage")
       p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
       p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
       p.on("--apply", I18n.t("zpool-create.option.apply")) { dry_run = false }
@@ -62,7 +62,7 @@ module Beryl::CLI::ZpoolCreate
     return EXIT_USAGE unless Beryl::CLI::Scope.args("zpool-create", positional)
     raw = positional.first?
     unless raw
-      STDERR.puts "beryl : hôte non précisé. USAGE : beryl zpool-create <host>"
+      STDERR.puts I18n.t("zpool-create.missing_host")
       return EXIT_USAGE
     end
     parsed = Beryl::CLI::AccountUtils.split_host_path(raw)
@@ -74,7 +74,7 @@ module Beryl::CLI::ZpoolCreate
     Beryl.log_host = host.short_name
     pools = host.data_zpools
     if pools.empty?
-      STDERR.puts "beryl : aucun pool data déclaré pour #{host.fqdn} (freebsd.zfs.<nom>, hors pool boot)"
+      STDERR.puts I18n.t("zpool-create.no_pools", host: host.fqdn)
       return EXIT_NO_POOLS
     end
 
@@ -85,33 +85,37 @@ module Beryl::CLI::ZpoolCreate
 
     pools.each do |pool|
       if present?(conn, pool.name)
-        log "#{pool.name} : déjà présent sur #{target} — sauté"
+        log I18n.t("zpool-create.already_present", pool: pool.name, target: target)
         next
       end
       mp = pool.mountpoint
       if mp.nil? || mp.empty?
-        STDERR.puts "beryl : pool #{pool.name} sans mountpoint (ajoutez `mountpoint: /xxx`)"
+        STDERR.puts I18n.t("zpool-create.no_mountpoint", pool: pool.name)
         refused += 1
         next
       end
       devices = pool.disks.map(&.lchop("/dev/"))
       if (reason = devices.compact_map { |d| refusal(conn, d) }.first?)
-        STDERR.puts "beryl : #{pool.name} : #{reason} — rien n'est créé"
+        STDERR.puts I18n.t("zpool-create.disk_refused", pool: pool.name, reason: reason)
         refused += 1
         next
       end
       begin
         Beryl::Config::Zpool.validate!(pool.raid, devices.size)
       rescue ex : ArgumentError
-        STDERR.puts "beryl : #{pool.name} : #{ex.message}"
+        STDERR.puts "beryl : #{pool.name} : #{ex.message}" # i18n: format
         refused += 1
         next
       end
 
       script = create_script(pool.name, pool.raid, devices, mp, pool.encrypted?)
       if dry_run
-        log "DRY-RUN : #{pool.name} sur #{target} (#{devices.join(", ")}, #{pool.encrypted? ? "chiffré, clé #{key_path}" : "clair"})"
-        script.each_line { |l| log "DRY-RUN :   #{l}" }
+        if pool.encrypted?
+          log I18n.t("zpool-create.dry_run.encrypted", pool: pool.name, target: target, devices: devices.join(", "), key_path: key_path)
+        else
+          log I18n.t("zpool-create.dry_run.clear", pool: pool.name, target: target, devices: devices.join(", "))
+        end
+        script.each_line { |l| log I18n.t("zpool-create.dry_run.script_line", line: l) }
         next
       end
 
@@ -119,34 +123,38 @@ module Beryl::CLI::ZpoolCreate
       if pool.encrypted?
         key_hex, created = Beryl::CLI::KeyStore.obtain_or_create(config_root, host)
         if created
-          log "#{pool.name} : clé générée (#{key_path}, 0400) — à mettre sous séquestre (`beryl keys paper`) : la perdre = perdre les données"
+          log I18n.t("zpool-create.key_created", pool: pool.name, path: key_path)
         else
-          log "#{pool.name} : clé existante réutilisée"
+          log I18n.t("zpool-create.key_reused", pool: pool.name)
         end
         # Rangée dans le coffre AVANT de chiffrer quoi que ce soit avec.
         Beryl::CLI::KeyStore.ensure_in_vault(host, key_hex, no_commit) { |m| log m }
       end
       result = conn.exec(script, stdin: key_hex, raise_on_error: false)
       unless result.success?
-        STDERR.puts "beryl : #{pool.name} : création échouée (exit=#{result.exit_code}) : #{result.stderr.strip}"
+        STDERR.puts I18n.t("zpool-create.create_failed", pool: pool.name, exit_code: result.exit_code, stderr: result.stderr.strip)
         refused += 1
         next
       end
-      log "#{pool.name} : créé et monté sur #{mp}#{pool.encrypted? ? " (chiffré ; au redémarrage : beryl unlock, ou Tang après tang-enroll)" : ""}"
+      if pool.encrypted?
+        log I18n.t("zpool-create.created_encrypted", pool: pool.name, mountpoint: mp)
+      else
+        log I18n.t("zpool-create.created", pool: pool.name, mountpoint: mp)
+      end
     end
 
     refused > 0 ? EXIT_DISK_REFUSE : EXIT_OK
   rescue ex : Beryl::Config::Root::HostNotFound | Beryl::Config::Root::AmbiguousHost | Beryl::Config::Root::UnknownDomain
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Encryption::Error
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_UNEXPECTED
   rescue ex : SSH::CommandFailed
-    STDERR.puts "beryl : SSH a échoué — #{ex.message}"
+    STDERR.puts I18n.t("zpool-create.ssh_failed", message: ex.message)
     EXIT_SSH_FAILED
   rescue ex
-    STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
+    STDERR.puts I18n.t("common.unexpected_error", class: ex.class, message: ex.message)
     EXIT_UNEXPECTED
   end
 
@@ -176,7 +184,7 @@ module Beryl::CLI::ZpoolCreate
     when  6 then "raidz2 #{devices.join(" ")}"
     when  7 then "raidz3 #{devices.join(" ")}"
     when 10 then devices.each_slice(2).map { |pair| "mirror #{pair.join(" ")}" }.join(" ")
-    else         raise ArgumentError.new("raid #{raid} non supporté pour un pool data")
+    else         raise ArgumentError.new(I18n.t("zpool-create.unsupported_raid", raid: raid))
     end
   end
 
@@ -191,14 +199,14 @@ module Beryl::CLI::ZpoolCreate
   # fichiers ou label ZFS), nil s'il est vierge.
   private def self.refusal(conn : Beryl::CLI::RootConn, dev : String) : String?
     path = Process.quote("/dev/#{dev}")
-    return "disque /dev/#{dev} absent" unless conn.exec("test -c #{path}", raise_on_error: false).success?
-    return "disque /dev/#{dev} déjà partitionné (gpart show)" if conn.exec("gpart show #{Process.quote(dev)}", raise_on_error: false).success?
-    return "disque /dev/#{dev} porte un système de fichiers (fstyp)" if conn.exec("fstyp #{path}", raise_on_error: false).success?
-    return "disque /dev/#{dev} porte un label ZFS (zdb -l)" if conn.exec("zdb -l #{path}", raise_on_error: false).success?
+    return I18n.t("zpool-create.refusal.missing", dev: dev) unless conn.exec("test -c #{path}", raise_on_error: false).success?
+    return I18n.t("zpool-create.refusal.partitioned", dev: dev) if conn.exec("gpart show #{Process.quote(dev)}", raise_on_error: false).success?
+    return I18n.t("zpool-create.refusal.filesystem", dev: dev) if conn.exec("fstyp #{path}", raise_on_error: false).success?
+    return I18n.t("zpool-create.refusal.zfs_label", dev: dev) if conn.exec("zdb -l #{path}", raise_on_error: false).success?
     nil
   end
 
   private def self.log(message : String) : Nil
-    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl zpool-create")} #{message}"
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl zpool-create")} #{message}" # i18n: format
   end
 end

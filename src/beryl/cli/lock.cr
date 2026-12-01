@@ -44,7 +44,7 @@ module Beryl::CLI::Lock
     positional = [] of String
 
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl lock <host> [options]"
+      p.banner = I18n.t("lock.usage")
       p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
       p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
       p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
@@ -63,7 +63,7 @@ module Beryl::CLI::Lock
 
     raw = positional.first?
     unless raw
-      STDERR.puts "beryl : hôte non précisé. USAGE : beryl lock <host>"
+      STDERR.puts I18n.t("lock.missing_host")
       return EXIT_USAGE
     end
     parsed = Beryl::CLI::AccountUtils.split_host_path(raw)
@@ -77,19 +77,18 @@ module Beryl::CLI::Lock
 
     encrypted_pools = host.data_zpools.select(&.encrypted?)
     if encrypted_pools.empty?
-      STDERR.puts "beryl : aucun pool data avec `encryption: ...` déclaré pour #{host.fqdn}"
-      STDERR.puts "        (pools data trouvés : #{host.data_zpools.map(&.name).join(", ")})"
+      STDERR.puts I18n.t("lock.no_encrypted_pools", host: host.fqdn, pools: host.data_zpools.map(&.name).join(", "))
       return EXIT_NO_DATA_POOLS
     end
 
     target = Beryl.format_ssh_target(host)
     summary = encrypted_pools.map(&.name).join(", ")
-    log "lock #{target} : #{encrypted_pools.size} pool(s) chiffré(s) à verrouiller (#{summary})"
+    log I18n.t("lock.start", target: target, count: encrypted_pools.size, pools: summary)
 
     if dry_run
-      log "DRY-RUN : SSH root@#{host.ssh_host}:#{host.port}"
+      log I18n.t("lock.dry_run.ssh", host: host.ssh_host, port: host.port)
       encrypted_pools.each do |pool|
-        log "DRY-RUN :   zpool export #{force ? "-f " : ""}#{pool.name}"
+        log I18n.t("lock.dry_run.export", flag: force ? "-f " : "", pool: pool.name)
       end
       return EXIT_OK
     end
@@ -100,32 +99,31 @@ module Beryl::CLI::Lock
     encrypted_pools.each do |pool|
       lock_one(conn, pool, force)
     rescue ex
-      STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl lock")} " \
-                  "ÉCHEC pool #{pool.name} : #{ex.class}: #{ex.message}"
+      log I18n.t("lock.pool_failed", pool: pool.name, class: ex.class, message: ex.message)
       failures += 1
     end
 
     if failures > 0
-      STDERR.puts "beryl : #{failures}/#{encrypted_pools.size} pool(s) non verrouillé(s)"
+      STDERR.puts I18n.t("lock.failures", count: failures, total: encrypted_pools.size)
       return EXIT_LOCK_FAILED
     end
 
-    log "lock #{target} : terminé (#{encrypted_pools.size} pool(s) verrouillé(s) + exporté(s))"
+    log I18n.t("lock.done", target: target, count: encrypted_pools.size)
     EXIT_OK
   rescue ex : Beryl::Config::Root::HostNotFound
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Config::Root::AmbiguousHost
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Config::Root::UnknownDomain
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : SSH::CommandFailed
-    STDERR.puts "beryl : SSH a échoué — #{ex.message}"
+    STDERR.puts I18n.t("lock.ssh_failed", message: ex.message)
     EXIT_SSH_FAILED
   rescue ex
-    STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
+    STDERR.puts I18n.t("common.unexpected_error", class: ex.class, message: ex.message)
     EXIT_UNEXPECTED
   end
 
@@ -138,22 +136,24 @@ module Beryl::CLI::Lock
     listed = conn.exec("zpool list -H -o name #{Process.quote(pool_name)}", raise_on_error: false)
     imported = listed.success? && listed.stdout.strip == pool_name
     unless imported
-      log "  pool #{pool_name} déjà verrouillé (non importé) sur #{target}"
+      log "  #{I18n.t("lock.already_locked", pool: pool_name, target: target)}"
       return
     end
 
     flag = force ? "-f " : ""
-    log "  zpool export #{flag}#{pool_name} (sur #{target})"
+    log "  #{I18n.t("lock.export", flag: flag, pool: pool_name, target: target)}"
     result = conn.exec("zpool export #{flag}#{Process.quote(pool_name)}", raise_on_error: false)
     unless result.success?
-      hint = (result.stderr.includes?("busy") || result.stderr.downcase.includes?("occup")) ? " — datasets occupés (arrêtez les services, ou relancez avec `-f`)" : ""
-      raise "zpool export #{pool_name} a échoué : exit=#{result.exit_code} " \
-            "stderr=#{result.stderr.strip.inspect}#{hint}"
+      stderr = result.stderr.strip.inspect
+      if result.stderr.includes?("busy") || result.stderr.downcase.includes?("occup")
+        raise I18n.t("lock.export_failed_busy", pool: pool_name, exit_code: result.exit_code, stderr: stderr)
+      end
+      raise I18n.t("lock.export_failed", pool: pool_name, exit_code: result.exit_code, stderr: stderr)
     end
-    log "  pool #{pool_name} verrouillé (clé déchargée, pool exporté)"
+    log "  #{I18n.t("lock.locked", pool: pool_name)}"
   end
 
   private def self.log(message : String) : Nil
-    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl lock")} #{message}"
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl lock")} #{message}" # i18n: format
   end
 end

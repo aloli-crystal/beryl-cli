@@ -53,10 +53,7 @@ module Beryl::CLI::DnsPurge
     names_opt : String? = nil
     positional = [] of String
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl dns purge <portée> [--zone=a,b] [--name=x,y] [--apply]\n" \
-                 "        Supprime des zones DNS les A/AAAA vers les IP des serveurs de la portée, et les CNAME vers\n" \
-                 "        leurs noms (serveurs rendus), plus les noms donnés par --name. Zone : celle de leur domaine,\n" \
-                 "        ou --zone. DRY-RUN par défaut."
+      p.banner = I18n.t("dns.purge.usage")
       p.on("-z ZONES", "--zone=ZONES", I18n.t("dns.purge.option.zone")) { |v| zones_opt = v }
       p.on("-n NAMES", "--name=NAMES", I18n.t("dns.purge.option.name")) { |v| names_opt = v }
       p.on("--apply", I18n.t("dns.purge.option.apply")) { dry_run = false }
@@ -66,20 +63,20 @@ module Beryl::CLI::DnsPurge
     Beryl::CLI.handle_option_errors(parser).parse(args)
     scope, _ = Beryl::CLI::Scope.args("dns purge", positional) || return EXIT_USAGE
     unless scope
-      STDERR.puts "beryl : portée non précisée. USAGE : beryl dns purge <portée> [--zone=a,b] [--apply]"
+      STDERR.puts I18n.t("dns.purge.missing_scope")
       return EXIT_USAGE
     end
 
     root = Beryl::Config::Root.load(config_root)
-    hosts = Beryl::CLI::Scope.hosts("dns purge", root, scope, "aucun serveur avec ovh.ipv4") { |h| !h.ovh_ipv4.nil? } || return EXIT_USAGE
+    hosts = Beryl::CLI::Scope.hosts("dns purge", root, scope, I18n.t("dns.purge.no_ovh_ipv4")) { |h| !h.ovh_ipv4.nil? } || return EXIT_USAGE
     accounts = hosts.map(&.account_name).uniq
     if accounts.size > 1
-      STDERR.puts "beryl dns purge : la portée couvre plusieurs sociétés (#{accounts.join(", ")}) — une seule à la fois."
+      STDERR.puts I18n.t("dns.purge.several_accounts", accounts: accounts.join(", "))
       return EXIT_USAGE
     end
     zones = zones_opt.try { |z| Beryl::CLI::Scope.parts(z) } || hosts.map(&.domain_name).uniq
     if zones.empty?
-      STDERR.puts "beryl dns purge : --zone vide."
+      STDERR.puts I18n.t("dns.purge.empty_zone")
       return EXIT_USAGE
     end
 
@@ -92,11 +89,11 @@ module Beryl::CLI::DnsPurge
     if dry_run && results.compact.sum > 0
       zone_arg = zones_opt ? " --zone=#{zones.join(",")}" : ""
       name_arg = names_opt ? " --name=#{names_opt}" : ""
-      puts "\n(dry-run) Pour supprimer : beryl dns purge #{scope}#{zone_arg}#{name_arg} --apply"
+      puts "\n#{I18n.t("dns.purge.apply_hint", scope: scope, zone_arg: zone_arg, name_arg: name_arg)}"
     end
     code
   rescue ex : Beryl::CLI::Credentials::MissingCredentials
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   end
 
@@ -105,16 +102,20 @@ module Beryl::CLI::DnsPurge
   private def self.purge_zone(client : OvhApi::Client, zone : String, targets : Targets, dry_run : Bool) : Int32?
     records = TYPES.flat_map { |t| read_records(client, zone, t) }
     doomed = select_doomed(records, targets)
-    puts "Zone #{zone} : #{doomed.empty? ? "rien à supprimer" : "#{doomed.size} enregistrement(s) à supprimer"} (#{records.size} A/AAAA/CNAME lus)"
-    doomed.each { |r, why| puts "  #{r.type.ljust(5)} #{r.fqdn} → #{r.target}   (#{why})" }
+    if doomed.empty?
+      puts I18n.t("dns.purge.zone.nothing", zone: zone, read: records.size)
+    else
+      puts I18n.t("dns.purge.zone.doomed", zone: zone, count: doomed.size, read: records.size)
+    end
+    doomed.each { |r, why| puts "  #{r.type.ljust(5)} #{r.fqdn} → #{r.target}   (#{why})" } # i18n: format
     unless dry_run || doomed.empty?
       doomed.each { |r, _| client.domains.delete_record(zone, r.id) }
       client.domains.refresh(zone)
-      puts "  ✓ #{doomed.size} supprimé(s), zone rafraîchie"
+      puts "  " + I18n.t("dns.purge.zone.deleted", count: doomed.size)
     end
     doomed.size
   rescue ex : OvhApi::Error
-    STDERR.puts "Zone #{zone} : erreur API OVH — #{ex.message}"
+    STDERR.puts I18n.t("dns.purge.zone.api_error", zone: zone, message: ex.message)
     nil
   end
 
@@ -139,7 +140,7 @@ module Beryl::CLI::DnsPurge
     names = targets.names.dup
     records.each do |r|
       next unless named?(r, targets.named)
-      out << {r, "nommé par --name"}
+      out << {r, I18n.t("dns.purge.reason.named")}
       names[r.fqdn.downcase] = r.fqdn.downcase
     end
     records.each do |r|
@@ -147,14 +148,14 @@ module Beryl::CLI::DnsPurge
       next unless r.type == "A" || r.type == "AAAA"
       host = targets.ips[r.type == "AAAA" ? canonical_ip(r.target) : r.target]?
       next unless host
-      out << {r, "IP de #{host}"}
+      out << {r, I18n.t("dns.purge.reason.ip", host: host)}
       names[r.fqdn.downcase] = host
     end
     records.each do |r|
       next if out.any? { |d, _| d.id == r.id }
       next unless r.type == "CNAME"
       host = names[cname_target(r)]?
-      out << {r, "nom de #{host}"} if host
+      out << {r, I18n.t("dns.purge.reason.name", host: host)} if host
     end
     out
   end

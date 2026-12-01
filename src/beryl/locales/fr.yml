@@ -39,7 +39,26 @@ bootstrap:
     skip-recipes: "Ne pas enchaîner `beryl sync` (les recettes) après l'installation"
 build-status:
   bench:
+    branch: "branche %{branch}"
+    detail: "détail : %{dir}/branches/<branche>/"
+    follow_wait: "passage en cours — prochaine lecture dans %{seconds} s (Ctrl-C pour quitter)"
+    idle_failed:
+      one: "Banc %{name} — au repos, %{count} échec"
+      other: "Banc %{name} — au repos, %{count} échecs"
+    idle_no_result: "Banc %{name} — au repos, aucun résultat encore"
+    idle_ok: "Banc %{name} — au repos, aucun échec"
+    last_lines: "Dernières lignes du journal (%{path}) :"
+    none: "Aucun banc trouvé (recette poudriere-bench)."
+    phase_preparing: "préparation"
     read_failed: "beryl : lecture impossible sur %{host} (exit %{code}) : %{message}"
+    results: "Résultats du dernier passage (%{date}) :"
+    running: "Banc %{name} — PASSAGE EN COURS depuis %{since}"
+    testport: "testport %{origin} sur %{jail}"
+    title: "%{host} — bancs d'essai poudriere (%{path})"
+  follow_wait: "build en cours — prochaine lecture dans %{seconds} s (Ctrl-C pour quitter)"
+  major_invalid: "beryl : --major attend un numéro de version majeure (ex. 15), reçu %{value}."
+  missing_host: "beryl : hôte non précisé. USAGE : beryl build-status <hôte>"
+  no_message: "pas de message"
   option:
     all: "Liste complète des paquets (défaut : les %{top} plus longs)"
     bench: "Bancs d'essai poudriere (recette poudriere-bench) : passage en cours, résultats par branche"
@@ -48,6 +67,78 @@ build-status:
     major: "Majeur FreeBSD (défaut : tous ceux trouvés, .beryl-build-*)"
     pkgdir: "Répertoire des paquets (défaut : %{default_pkgdir})"
     sort: "Tri des paquets construits : duration (défaut, plus longs d'abord) ou name"
+  pkgdir_missing: "beryl : %{pkgdir} absent sur %{host} (pas un builder poudriere ? voir --pkgdir)."
+  read_failed: "beryl : lecture impossible sur %{host} (exit %{code}) : %{message}"
+  reading: "lecture des builds sur %{target}"
+  report:
+    building:
+      since: "depuis %{duration}"
+      title: "En construction (%{size}) :"
+    built:
+      by_name: "par nom"
+      longest_first: "les plus longs d'abord"
+      title: "Construits (%{size}, %{order}) :"
+    counter:
+      built: "construits %{value}"
+      failed: "échecs %{value}"
+      fetched: "récupérés %{value}"
+      ignored: "ignorés %{value}"
+      inspected: "inspectés %{value}"
+      queued: "file %{value}"
+      remaining: "restants %{value}"
+      skipped: "sautés %{value}"
+    crashed: "plantage"
+    crashed_in: "plantage (%{phase})"
+    duration:
+      days: "%{days} j %{hours} h"
+      hours: "%{hours} h %{minutes} min"
+      minutes: "%{minutes} min %{seconds} s"
+      seconds: "%{seconds} s"
+    errors: "Erreurs :"
+    failed:
+      after: "(après %{duration})"
+      log: "journal : %{path}"
+      phase: "phase %{phase}"
+      title: "ÉCHECS (%{size}) :"
+    ignored: "Ignorés (%{size}) :"
+    last_lines: "Dernières lignes du journal :"
+    last_success: "Dernier build réussi : %{date}"
+    last_success_none: "Dernier build réussi : aucun"
+    lock_skip: "⚠ journal écrasé par un build planifié sauté (lock présent) : état déduit de .overlays"
+    log_end: "Fin du journal (%{path}) :"
+    logs_dir: "journaux poudriere : %{path}"
+    major:
+      bulk: "(bulk %{duration})"
+      failed: "Majeur %{major} — ÉCHEC, terminé le %{date}"
+      never: "Majeur %{major} — jamais construit"
+      running: "Majeur %{major} — EN COURS depuis %{since}"
+      success: "Majeur %{major} — SUCCÈS, terminé le %{date}"
+    meta:
+      build: "build %{build}"
+      bulk: "bulk %{duration}"
+      jail: "jail %{jail}"
+      phase: "phase %{phase}"
+    more: "… et %{size} autres (--all)"
+    none: "Aucun build beryl trouvé (aucun fichier .beryl-build-*)."
+    phase_preparing: "préparation (arbres de ports, avant poudriere bulk)"
+    skipped: "Sautés (%{size}) :"
+    source:
+      final_summary: "bilan du journal"
+      log: "journal"
+    state:
+      failed: "échec"
+      never: "jamais construit"
+      running: "en cours"
+      success: "succès"
+    title: "%{host} — builds poudriere (%{pkgdir})"
+  sort_invalid: "beryl : --sort attend duration ou name, reçu %{value}."
+  ssh_failed: "beryl : SSH a échoué — %{message}"
+  unreachable: "beryl : %{host} injoignable en SSH (users tentés : %{users}) — %{error}"
+  usage: |-
+    USAGE : beryl build-status <hôte> [--major N] [--all] [--sort duration|name] [--bench] [--follow] [--json]
+            État des builds de paquets poudriere (primitive poudriere-build) d'un builder.
+            Lecture seule. Ex. : beryl build-status pkg.example.net --follow
+            Sortie : 0 succès / en cours, 1 dernier build en échec, 2 SSH / usage.
 cli:
   help:
     known_subcommands: "Sous-commandes connues : %{list}"
@@ -154,11 +245,30 @@ common:
   vps_refused: "beryl : `%{command}` pilote l'API « serveur dédié » de l'hébergeur — pas encore disponible pour un VPS (%{host}, kind: vps)."
 dns:
   alias:
+    forward_failed: "%{command} : échec du forward (%{provider}) — %{message}"
+    ip_detection_unsupported: "%{command} : détection d'IP non câblée pour provider=%{provider} (OVH seulement aujourd'hui)."
+    missing_host: "beryl dns alias : host non précisé. USAGE : beryl dns alias <host> --name <label>"
+    missing_name: "beryl dns alias : `--name <label>` requis (ex. --name headscale)."
+    no_dns_provider: "%{command} : aucun `dns_provider` pour %{host} (déclarez-le dans le .domain.yml)."
+    no_service_name: "%{command} : host OVH sans `ovh.service_name`."
+    no_zone: "beryl dns alias : zone indéterminée (ni --zone ni domaine du host) — précisez --zone."
     option:
       account: "Société (sinon déduite)"
       domain: "Domaine (sinon déduit)"
       name: "Label de l'alias (REQUIS ; ex. headscale)"
       zone: "Zone DNS (défaut : domaine du host)"
+    plan:
+      forward_only: "PAS de reverse PTR, PAS de rename panel (≠ beryl dns host)."
+      ip_detection: "détection d'IP live OVH + ensure_record + refresh_zone (au run réel)."
+      record: "A/AAAA  %{label}.%{zone} → IP de %{host}  (%{provider})"
+      title: "Plan dns-alias pour %{label}.%{zone}"
+    posed: "alias %{label}.%{zone} posé → %{ipv4}"
+    posed_dual: "alias %{label}.%{zone} posé → %{ipv4} / %{ipv6}"
+    usage: |-
+      USAGE : beryl dns alias <host> --name <label> [options]
+
+      Pose un alias DNS A/AAAA `<label>.<zone>` → IP du host (forward seul,
+      sans reverse ni rename). Ex. failover Headscale : --name headscale.
   host:
     error: "beryl dns host : %{message}"
     missing_host: "beryl dns host : hôte non précisé. USAGE : beryl dns host <société>/<host> [-n]"
@@ -176,13 +286,58 @@ dns:
       Pose les records DNS d'un host : forward (A/AAAA) via le dns_provider
       de la zone, reverse (PTR) + rename via le compute provider.
   purge:
+    apply_hint: "(dry-run) Pour supprimer : beryl dns purge %{scope}%{zone_arg}%{name_arg} --apply"
+    empty_zone: "beryl dns purge : --zone vide."
+    missing_scope: "beryl : portée non précisée. USAGE : beryl dns purge <portée> [--zone=a,b] [--apply]"
+    no_ovh_ipv4: "aucun serveur avec ovh.ipv4"
     option:
       apply: "Applique réellement (sinon : dry-run, affiche ce qui serait supprimé)"
       name: "Noms à supprimer aussi, quelle que soit leur cible (sous-domaine ou nom complet, virgules)"
       zone: "Zones à nettoyer, séparées par des virgules (défaut : domaine des serveurs)"
+    reason:
+      ip: "IP de %{host}"
+      name: "nom de %{host}"
+      named: "nommé par --name"
+    several_accounts: "beryl dns purge : la portée couvre plusieurs sociétés (%{accounts}) — une seule à la fois."
+    usage: |-
+      USAGE : beryl dns purge <portée> [--zone=a,b] [--name=x,y] [--apply]
+              Supprime des zones DNS les A/AAAA vers les IP des serveurs de la portée, et les CNAME vers
+              leurs noms (serveurs rendus), plus les noms donnés par --name. Zone : celle de leur domaine,
+              ou --zone. DRY-RUN par défaut.
+    zone:
+      api_error: "Zone %{zone} : erreur API OVH — %{message}"
+      deleted:
+        one: "✓ %{count} supprimé, zone rafraîchie"
+        other: "✓ %{count} supprimés, zone rafraîchie"
+      doomed:
+        one: "Zone %{zone} : %{count} enregistrement à supprimer (%{read} A/AAAA/CNAME lus)"
+        other: "Zone %{zone} : %{count} enregistrements à supprimer (%{read} A/AAAA/CNAME lus)"
+      nothing: "Zone %{zone} : rien à supprimer (%{read} A/AAAA/CNAME lus)"
   record:
+    ambiguous_zone: "beryl dns record : zone %{zone} déclarée par %{accounts} — précisez --account."
+    done: "✓ %{type} %{fqdn} → %{target} (zone %{zone} rafraîchie)"
+    dry_run: "DRY-RUN : aucun appel API effectué. Ajoutez --apply pour exécuter."
+    error: "beryl dns record : %{message}"
+    failed: "beryl dns record : échec — %{class}: %{message}"
+    invalid:
+      empty_target: "cible vide"
+      mx_format: "MX attendu sous la forme « <priorité> <serveur> » (ex. \"10 mx.example.net\")"
+      not_ipv4: "%{target} n'est pas une adresse IPv4"
+      not_ipv6: "%{target} n'est pas une adresse IPv6"
+      unsupported_type: "type %{type} non géré (types : %{types})"
+    no_dns_provider: "beryl dns record : aucun `dns_provider` déclaré pour %{zone} (%{path})."
+    not_dns_provider: "beryl dns record : `%{provider}` n'est pas un DNS provider (capability :dns absente)."
     option:
       account: "Société propriétaire de la zone (si plusieurs la déclarent)"
+    plan_title: "Plan dns-record (%{account}, %{provider})"
+    unknown_zone: "beryl dns record : zone %{zone} inconnue (aucune société ne déclare ce domaine)."
+    unknown_zone_for_account: "beryl dns record : zone %{zone} inconnue pour %{account} (aucune société ne déclare ce domaine)."
+    usage: |-
+      USAGE : beryl dns record <zone> <sous-domaine|@> <%{types}> <cible> [options]
+
+      Pose un enregistrement DNS dans une zone gérée par beryl (dns_provider du
+      domaine, identifiants de la société). `@` = sommet de la zone.
+    wrong_arg_count: "beryl dns record : 4 arguments attendus (zone, sous-domaine, type, cible). Voir `beryl dns record --help`."
   subcommand:
     alias: "Pose un alias A/AAAA <label>.<zone> → IP d'un host (forward seul ; ex. failover headscale)"
     host: "Pose les enregistrements d'un host (forward + reverse + nom chez l'hébergeur)"
@@ -298,8 +453,32 @@ known-hosts:
   forget_failed: "beryl : ⚠ les anciennes clés d'hôte de %{host} n'ont pas pu être retirées de known_hosts (%{error}) — lancez `ssh-keygen -R %{host}`."
   forgotten: "known_hosts : anciennes clés d'hôte retirées (%{names}) ; copie dans %{path}.old"
 lock:
+  already_locked: "pool %{pool} déjà verrouillé (non importé) sur %{target}"
+  done:
+    one: "lock %{target} : terminé (%{count} pool verrouillé + exporté)"
+    other: "lock %{target} : terminé (%{count} pools verrouillés + exportés)"
+  dry_run:
+    export: "DRY-RUN :   zpool export %{flag}%{pool}"
+    ssh: "DRY-RUN : SSH root@%{host}:%{port}"
+  export: "zpool export %{flag}%{pool} (sur %{target})"
+  export_failed: "zpool export %{pool} a échoué : exit=%{exit_code} stderr=%{stderr}"
+  export_failed_busy: "zpool export %{pool} a échoué : exit=%{exit_code} stderr=%{stderr} — datasets occupés (arrêtez les services, ou relancez avec `-f`)"
+  failures:
+    one: "beryl : %{count}/%{total} pool non verrouillé"
+    other: "beryl : %{count}/%{total} pools non verrouillés"
+  locked: "pool %{pool} verrouillé (clé déchargée, pool exporté)"
+  missing_host: "beryl : hôte non précisé. USAGE : beryl lock <host>"
+  no_encrypted_pools: |-
+    beryl : aucun pool data avec `encryption: ...` déclaré pour %{host}
+            (pools data trouvés : %{pools})
   option:
     force: "Force l'export même si des datasets sont occupés (zpool export -f)"
+  pool_failed: "ÉCHEC pool %{pool} : %{class}: %{message}"
+  ssh_failed: "beryl : SSH a échoué — %{message}"
+  start:
+    one: "lock %{target} : %{count} pool chiffré à verrouiller (%{pools})"
+    other: "lock %{target} : %{count} pools chiffrés à verrouiller (%{pools})"
+  usage: "USAGE : beryl lock <host> [options]"
 monitoring:
   already_off: "%{host} : déjà coupé"
   already_on: "%{host} : déjà actif"
@@ -419,8 +598,28 @@ ssh-config:
   would_write: "[beryl ssh-config] %{path} serait écrit (%{tally})."
   written: "[beryl ssh-config] ✓ %{path} écrit (%{tally})."
 status:
+  encryption_root:
+    absent: "(dataset chiffré absent — host pas en profil Option I ?)"
+    locked: "(clé non chargée — beryl unlock)"
+    unlocked: "déverrouillé"
+    unlocked_datasets: "déverrouillé (%{mounted}/%{total} datasets montés)"
+  missing_host: "beryl : hôte non précisé. USAGE : beryl status <host>"
   option:
     service: "Service supplémentaire à interroger (peut être répété)"
+  pool:
+    absent: "(pool absent)"
+    degraded: "(un ou plusieurs disques en défaut)"
+    faulted: "(pool en panne)"
+    locked: "(importé mais clé non chargée — beryl unlock)"
+    mounted: "monté"
+    mounted_datasets: "%{mounted}/%{total} datasets montés"
+    not_imported_encrypted: "(pool non importé — chiffré, clé non chargée)"
+  ssh_failed: "beryl : SSH a échoué — %{message}"
+  title:
+    encrypted_datasets: "Datasets zroot chiffrés :"
+    pools: "Pools :"
+    services: "Services :"
+  usage: "USAGE : beryl status <host> [options]"
 sync:
   option:
     declared-only: "(interne) recette ponctuelle seulement si le serveur la déclare"
@@ -429,13 +628,109 @@ sync:
     parallel: "Plusieurs serveurs en --apply : canari puis N à la fois (défaut : réglage `parallel:` de la configuration, sinon 4 ; `no` = un après l'autre)"
     status: "État de la dernière tâche de flotte (ou de TÂCHE)"
 tang-enroll:
+  after_sync:
+    auto: "enrôlement Tang automatique (%{units} pas encore enrôlé)"
+    client_missing: "Tang demandé (%{units}) mais %{binary} absent : recette `tang-client` d'abord"
+    dry_run: "DRY-RUN : enrôlement Tang à faire (%{units}) → `tang-enroll` lancé par `sync --apply`"
+  binary_missing: |-
+    beryl : binaire %{binary} absent ou non exécutable sur %{target}
+            Installez-le par la recette `tang-client` (paquet clevis-zfs) :
+              beryl sync %{account}/%{host} --apply
+  done:
+    one: "tang-enroll %{target} : terminé (%{count} unité enrôlée : %{names} ; auto-unlock au boot activé)"
+    other: "tang-enroll %{target} : terminé (%{count} unités enrôlées : %{names} ; auto-unlock au boot activé)"
+  dry_run:
+    precheck: "DRY-RUN :   pré-check : %{dataset} chiffré + clé chargée"
+    push_key: "DRY-RUN :   pousser clé via stdin SSH → %{path}"
+    vault_copy: "DRY-RUN : clé copiée dans le coffre %{account} [%{section}] %{var}"
+  error:
+    bind_failed: "clevis-zfs bind a échoué : exit=%{code} stderr=%{stderr}"
+    key_not_loaded: "clé non chargée pour %{pool} (keystatus=%{status})"
+    keylocation_failed: "zfs set keylocation a échoué : exit=%{code} stderr=%{stderr}"
+    not_encrypted: "le pool %{pool} n'est pas chiffré sur le serveur (`zfs get encryption` retourne %{value})"
+    push_failed: "push de la clé dans %{path} a échoué : exit=%{code} stderr=%{stderr}"
+    sysrc_datasets_failed: "sysrc clevis_zfs_datasets a échoué : exit=%{code} stderr=%{stderr}"
+    sysrc_enable_failed: "sysrc clevis_zfs_enable=YES a échoué : exit=%{code} stderr=%{stderr}"
+  failed:
+    one: "beryl : %{count}/%{total} unité non enrôlée"
+    other: "beryl : %{count}/%{total} unités non enrôlées"
+  invalid_config: "beryl : config invalide pour %{pool} — %{message}"
+  key_missing: |-
+    beryl : clé absente : ni dans le coffre %{account} [%{section}] %{var}, ni dans %{path}
+            Cette clé doit avoir été générée par `beryl bootstrap` ou `beryl zpool-create` et est
+            nécessaire pour enrôler les pools en mode tang.
+  key_origin: "clé : %{origin} (empreinte %{fingerprint})"
+  missing_host: "beryl : hôte non précisé. USAGE : beryl tang-enroll <host>"
+  no_units: |-
+    beryl : aucun pool data ni zroot (`profile: standard`) avec `encryption.mode: tang` déclaré pour %{host}
+            Les pools data trouvés et leur mode :
   option:
     no-commit: "Ne commite pas le coffre de la société après y avoir copié la clé"
     skip-rc-conf: "Ne touche pas à /etc/rc.conf (utile pour debug)"
+  plan:
+    one: "tang-enroll %{target} : %{count} unité à enrôler (%{summary})"
+    other: "tang-enroll %{target} : %{count} unités à enrôler (%{summary})"
+  rc_conf_failed: |-
+    beryl : enrôlement OK mais update /etc/rc.conf a échoué — %{message}
+            Ajoutez à la main :
+              clevis_zfs_enable="YES"
+              clevis_zfs_datasets="%{datasets}"
+  ssh_failed: "beryl : SSH a échoué — %{message}"
+  step:
+    precheck: "pré-check serveur"
+    push_key: "pousse clé locale dans tmpfs %{path}"
+  test_hint: "testez en : `beryl reboot %{account}/%{host}` (puis `beryl status` pour vérifier)"
+  unencrypted: "(pas chiffré)"
+  unit_failed: "ÉCHEC %{dataset} : %{message}"
+  unit_failed_unexpected: "ÉCHEC %{dataset} : %{class}: %{message}"
+  unlock_hint: "Lancez `beryl unlock %{account}/%{host}` puis ré-essayez."
+  usage: "USAGE : beryl tang-enroll <host> [options]"
 terminate:
+  api_error: "%{host} : erreur API OVH — %{message}"
+  apply_hint:
+    one: "(dry-run) %{count} serveur à changer. Pour appliquer : beryl terminate %{scope}%{undo} --apply"
+    other: "(dry-run) %{count} serveurs à changer. Pour appliquer : beryl terminate %{scope}%{undo} --apply"
+  billing:
+    automatic_renewal: "renouvellement automatique"
+    engaged: "engagé jusqu'au %{date}"
+    expiration: "échéance %{date}"
+    manual_renewal: "renouvellement manuel"
+    price: "%{price} €/mois HT"
+    status: "statut %{status}"
+    terminated: "RÉSILIÉ (supprimé à l'échéance)"
+  cancelled: "beryl : annulé (réponse : %{answer})"
+  change_failed: "%{host} : ÉCHEC — OVH n'a pas pris le changement (%{billing})"
+  confirm:
+    prompt: "Tapez OUI ou YES en toutes lettres pour confirmer :"
+    reversible: "Réversible jusqu'à l'échéance : beryl terminate %{scope} --undo --apply"
+    warning:
+      one: |-
+        ATTENTION : %{count} serveur ne sera plus renouvelé et
+        sera SUPPRIMÉ par OVH à son échéance, données comprises :
+      other: |-
+        ATTENTION : %{count} serveurs ne seront plus renouvelés et
+        seront SUPPRIMÉS par OVH à leur échéance, données comprises :
+  done:
+    restored: "renouvellement rétabli (échéance %{date})"
+    terminated: "résilié, supprimé par OVH le %{date}"
+  missing_scope: "beryl : portée non précisée. USAGE : beryl terminate <portée> [--undo] [--apply]"
+  no_ovh_server: "aucun serveur OVH"
+  nothing_to_change: "Rien à changer."
   option:
     apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
     undo: "Rétablit le renouvellement (annule une résiliation pas encore échue)"
+  plan:
+    already_renewed: "déjà renouvelé, rien à rétablir"
+    already_terminated: "déjà résilié, supprimé le %{date}"
+    refused: "REFUSÉ par OVH (canDeleteAtExpiration : false) — résiliation par le manager"
+    would_restore: "renouvellement rétabli (plus de suppression le %{date})"
+    would_terminate: "ne serait plus renouvelé : supprimé le %{date}"
+    would_terminate_engaged: "ne serait plus renouvelé : supprimé le %{date} ; engagement dû jusqu'au %{engaged}"
+  usage: |-
+    USAGE : beryl terminate <portée> [--undo] [--apply]
+            Arrête la facturation de serveurs OVH rendus : plus de renouvellement, serveur SUPPRIMÉ par OVH
+            à son échéance (rien de remboursé ; un engagement reste dû). DRY-RUN par défaut, --apply pour agir
+            (confirmation OUI) ; --undo rétablit le renouvellement, jusqu'à l'échéance.
 unlock:
   option:
     key-file: "Clé fournie à part (séquestre papier recopié, autre poste) au lieu du coffre/fichier ; `-` = lue sur un tube. Un seul serveur ; jamais journalisé"
@@ -471,6 +766,28 @@ wipe:
     sequential: "Effacer les disques l'un après l'autre (défaut : en parallèle, un sous-shell par disque)"
     verify: "Après effacement, relit 7 sondages/disque et vérifie qu'ils sont à ZÉRO (valide TRIM/format ; ignoré sur shred)"
 zpool-create:
+  already_present: "%{pool} : déjà présent sur %{target} — sauté"
+  create_failed: "beryl : %{pool} : création échouée (exit=%{exit_code}) : %{stderr}"
+  created: "%{pool} : créé et monté sur %{mountpoint}"
+  created_encrypted: "%{pool} : créé et monté sur %{mountpoint} (chiffré ; au redémarrage : beryl unlock, ou Tang après tang-enroll)"
+  disk_refused: "beryl : %{pool} : %{reason} — rien n'est créé"
+  dry_run:
+    clear: "DRY-RUN : %{pool} sur %{target} (%{devices}, clair)"
+    encrypted: "DRY-RUN : %{pool} sur %{target} (%{devices}, chiffré, clé %{key_path})"
+    script_line: "DRY-RUN :   %{line}"
+  key_created: "%{pool} : clé générée (%{path}, 0400) — à mettre sous séquestre (`beryl keys paper`) : la perdre = perdre les données"
+  key_reused: "%{pool} : clé existante réutilisée"
+  missing_host: "beryl : hôte non précisé. USAGE : beryl zpool-create <host>"
+  no_mountpoint: "beryl : pool %{pool} sans mountpoint (ajoutez `mountpoint: /xxx`)"
+  no_pools: "beryl : aucun pool data déclaré pour %{host} (freebsd.zfs.<nom>, hors pool boot)"
   option:
     apply: "Crée réellement les pools (sinon : dry-run, sondes en lecture seule)"
     no-commit: "Ne commite pas le coffre de la société après y avoir rangé la clé"
+  refusal:
+    filesystem: "disque /dev/%{dev} porte un système de fichiers (fstyp)"
+    missing: "disque /dev/%{dev} absent"
+    partitioned: "disque /dev/%{dev} déjà partitionné (gpart show)"
+    zfs_label: "disque /dev/%{dev} porte un label ZFS (zdb -l)"
+  ssh_failed: "beryl : SSH a échoué — %{message}"
+  unsupported_raid: "raid %{raid} non supporté pour un pool data"
+  usage: "USAGE : beryl zpool-create <host> [options]"

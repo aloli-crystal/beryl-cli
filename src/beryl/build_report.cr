@@ -1,4 +1,5 @@
 require "json"
+require "./i18n"
 
 # État LISIBLE des builds de paquets d'un builder poudriere géré par la
 # primitive `poudriere-build` (cf. `Beryl::Apply::PoudriereBuild`), utilisé
@@ -53,10 +54,10 @@ module Beryl::BuildReport
 
     def label : String
       case self
-      in Running then "en cours"
-      in Success then "succès"
-      in Failed  then "échec"
-      in Never   then "jamais construit"
+      in Running then I18n.t("build-status.report.state.running")
+      in Success then I18n.t("build-status.report.state.success")
+      in Failed  then I18n.t("build-status.report.state.failed")
+      in Never   then I18n.t("build-status.report.state.never")
       end
     end
   end
@@ -291,7 +292,7 @@ module Beryl::BuildReport
           pkg.result = "failed"
           pkg.duration = seconds(m["job"]?)
           phase = msg.try { |x| x.sub(/\AFailed:\s*/, "") }
-          pkg.detail = "plantage#{phase ? " (#{phase})" : ""}"
+          pkg.detail = phase ? I18n.t("build-status.report.crashed_in", phase: phase) : I18n.t("build-status.report.crashed")
         when "Skipping"
           pkg.result = "skipped"
           pkg.detail = msg
@@ -411,13 +412,13 @@ module Beryl::BuildReport
 
     if row
       r.counters = counters_from_row(row)
-      r.counters_source = "poudriere status"
+      r.counters_source = "poudriere status" # i18n: interne
     elsif fc = log.final_counters
       r.counters = fc
-      r.counters_source = "bilan du journal"
+      r.counters_source = "bilan du journal" # i18n: interne
     elsif !log.packages.empty?
       r.counters = counters_from_packages(log.packages, log.to_build)
-      r.counters_source = "journal"
+      r.counters_source = "journal" # i18n: interne
     end
 
     if dir = r.logs_dir
@@ -430,7 +431,7 @@ module Beryl::BuildReport
       r.elapsed = seconds(row.try(&.time)) ||
                   log.last_elapsed.try { |e| logf ? e + {(remote.now - logf.mtime).to_i32, 0}.max : e }
       r.phase = row.try(&.status) ||
-                (log.packages.empty? ? "préparation (arbres de ports, avant poudriere bulk)" : nil)
+                (log.packages.empty? ? I18n.t("build-status.report.phase_preparing") : nil)
     when .success?, .failed?
       r.ended_at = logf.try(&.mtime) || ovf.try(&.mtime)
       r.duration = seconds(row.try(&.time)) || log.total_time
@@ -454,22 +455,22 @@ module Beryl::BuildReport
 
   # 377 → "6 min 17 s" ; 21 → "21 s" ; 3900 → "1 h 05 min".
   def human(secs : Int32 | Int64?) : String
-    return "?" unless secs
+    return "?" unless secs # i18n: format
     s = secs.to_i64
     s = 0_i64 if s < 0
     if s < 60
-      "#{s} s"
+      I18n.t("build-status.report.duration.seconds", seconds: s)
     elsif s < 3600
-      "#{s // 60} min #{(s % 60).to_s.rjust(2, '0')} s"
+      I18n.t("build-status.report.duration.minutes", minutes: s // 60, seconds: (s % 60).to_s.rjust(2, '0'))
     elsif s < 86400
-      "#{s // 3600} h #{((s % 3600) // 60).to_s.rjust(2, '0')} min"
+      I18n.t("build-status.report.duration.hours", hours: s // 3600, minutes: ((s % 3600) // 60).to_s.rjust(2, '0'))
     else
-      "#{s // 86400} j #{((s % 86400) // 3600).to_s.rjust(2, '0')} h"
+      I18n.t("build-status.report.duration.days", days: s // 86400, hours: ((s % 86400) // 3600).to_s.rjust(2, '0'))
     end
   end
 
   def date(epoch : Int64?, location : Time::Location) : String
-    return "?" unless epoch
+    return "?" unless epoch # i18n: format
     Time.unix(epoch).in(location).to_s("%Y-%m-%d %H:%M")
   end
 
@@ -487,33 +488,43 @@ module Beryl::BuildReport
   def render(label : String, pkgdir : String, reports : Array(Report), all : Bool = false,
              sort : String = "duration", location : Time::Location = Time::Location.local) : String
     String.build do |io|
-      io << label << " — builds poudriere (" << pkgdir << ")\n"
+      io << I18n.t("build-status.report.title", host: label, pkgdir: pkgdir) << '\n'
       if reports.empty?
-        io << "\n  Aucun build beryl trouvé (aucun fichier .beryl-build-*).\n"
+        io << "\n  " << I18n.t("build-status.report.none") << '\n'
       end
       reports.each { |r| render_one(io, r, all, sort, location) }
     end
   end
 
   private def render_one(io : IO, r : Report, all : Bool, sort : String, location : Time::Location) : Nil
-    io << "\nMajeur " << r.major << " — "
+    io << '\n'
     case r.state
     in .running?
       since = r.started_at.try { |s| r.now - s }
-      io << "EN COURS depuis " << human(since) << '\n'
+      io << I18n.t("build-status.report.major.running", major: r.major, since: human(since)) << '\n'
     in .success?
-      io << "SUCCÈS, terminé le " << date(r.ended_at, location)
-      io << " (bulk " << human(r.duration) << ")" if r.duration
+      io << I18n.t("build-status.report.major.success", major: r.major, date: date(r.ended_at, location))
+      io << " " << I18n.t("build-status.report.major.bulk", duration: human(r.duration)) if r.duration
       io << '\n'
     in .failed?
-      io << "ÉCHEC, terminé le " << date(r.ended_at, location)
-      io << " (bulk " << human(r.duration) << ")" if r.duration
+      io << I18n.t("build-status.report.major.failed", major: r.major, date: date(r.ended_at, location))
+      io << " " << I18n.t("build-status.report.major.bulk", duration: human(r.duration)) if r.duration
       io << '\n'
     in .never?
-      io << "jamais construit\n"
+      io << I18n.t("build-status.report.major.never", major: r.major) << '\n'
     end
     render_body(io, r, all, sort)
     render_end(io, r, location)
+  end
+
+  # Libellé affiché de la source des compteurs. La valeur stockée (sortie
+  # telle quelle en JSON, `counters_source`) reste l'identifiant historique.
+  def counters_source_label(source : String?) : String?
+    case source
+    when "bilan du journal" then I18n.t("build-status.report.source.final_summary")
+    when "journal"          then I18n.t("build-status.report.source.log")
+    else                         source
+    end
   end
 
   # Corps d'un rapport, sans en-tête ni pied : build, jail, phase, compteurs,
@@ -521,44 +532,45 @@ module Beryl::BuildReport
   # Ignorés. Partagé avec les bancs d'essai (`BenchReport`).
   def render_body(io : IO, r : Report, all : Bool, sort : String) : Nil
     meta = [] of String
-    r.build.try { |b| meta << "build #{b}" }
-    r.jail.try { |j| meta << "jail #{j}" }
-    r.phase.try { |p| meta << "phase #{p}" }
-    meta << "bulk #{human(r.elapsed)}" if r.running? && r.elapsed
+    r.build.try { |b| meta << I18n.t("build-status.report.meta.build", build: b) }
+    r.jail.try { |j| meta << I18n.t("build-status.report.meta.jail", jail: j) }
+    r.phase.try { |p| meta << I18n.t("build-status.report.meta.phase", phase: p) }
+    meta << I18n.t("build-status.report.meta.bulk", duration: human(r.elapsed)) if r.running? && r.elapsed
     io << "  " << meta.join(" · ") << '\n' unless meta.empty?
     if c = r.counters
       parts = [] of String
-      parts << "file #{c.queued}" if c.queued
-      parts << "construits #{c.built}" << "échecs #{c.failed}" << "ignorés #{c.ignored}" << "sautés #{c.skipped}"
-      parts << "inspectés #{c.inspected}" if c.inspected > 0
-      parts << "récupérés #{c.fetched}" if c.fetched > 0
-      parts << "restants #{c.remaining}" if c.remaining
-      io << "  " << parts.join(" · ") << "  (" << r.counters_source << ")\n"
+      parts << I18n.t("build-status.report.counter.queued", value: c.queued) if c.queued
+      parts << I18n.t("build-status.report.counter.built", value: c.built) << I18n.t("build-status.report.counter.failed", value: c.failed)
+      parts << I18n.t("build-status.report.counter.ignored", value: c.ignored) << I18n.t("build-status.report.counter.skipped", value: c.skipped)
+      parts << I18n.t("build-status.report.counter.inspected", value: c.inspected) if c.inspected > 0
+      parts << I18n.t("build-status.report.counter.fetched", value: c.fetched) if c.fetched > 0
+      parts << I18n.t("build-status.report.counter.remaining", value: c.remaining) if c.remaining
+      io << "  " << parts.join(" · ") << "  (" << counters_source_label(r.counters_source) << ")\n" # i18n: format
     end
-    io << "  journaux poudriere : " << r.logs_dir << '\n' if r.logs_dir
-    io << "  ⚠ journal écrasé par un build planifié sauté (lock présent) : état déduit de .overlays\n" if r.lock_skip
+    io << "  " << I18n.t("build-status.report.logs_dir", path: r.logs_dir) << '\n' if r.logs_dir
+    io << "  " << I18n.t("build-status.report.lock_skip") << '\n' if r.lock_skip
 
     failed = r.by_result("failed")
     unless failed.empty?
-      io << "\n  ÉCHECS (" << failed.size << ") :\n"
+      io << "\n  " << I18n.t("build-status.report.failed.title", size: failed.size) << '\n'
       w = failed.max_of(&.origin.size)
       failed.sort_by(&.origin).each do |p|
-        io << "    ✗ " << p.origin.ljust(w) << "  " << p.pkgname
-        io << " — phase " << p.detail if p.detail
-        io << " (après " << human(p.duration) << ")" if p.duration
+        io << "    ✗ " << p.origin.ljust(w) << "  " << p.pkgname # i18n: format
+        io << " — " << I18n.t("build-status.report.failed.phase", phase: p.detail) if p.detail
+        io << " " << I18n.t("build-status.report.failed.after", duration: human(p.duration)) if p.duration
         io << '\n'
-        io << "      journal : " << p.error_log << '\n' if p.error_log
+        io << "      " << I18n.t("build-status.report.failed.log", path: p.error_log) << '\n' if p.error_log
       end
     end
 
     building = r.by_result("building")
     if r.running? && !building.empty?
-      io << "\n  En construction (" << building.size << ") :\n"
+      io << "\n  " << I18n.t("build-status.report.building.title", size: building.size) << '\n'
       w = building.max_of(&.origin.size)
       building.sort_by { |p| p.started || 0 }.each do |p|
         io << "    " << p.origin.ljust(w) << "  " << p.pkgname
         if (e = r.elapsed) && (s = p.started)
-          io << "  depuis " << human(e - s)
+          io << "  " << I18n.t("build-status.report.building.since", duration: human(e - s))
         end
         io << '\n'
       end
@@ -568,19 +580,20 @@ module Beryl::BuildReport
     unless done.empty?
       list = sorted(done, sort)
       shown = all ? list : list.first(TOP)
-      order = sort == "name" ? "par nom" : "les plus longs d'abord"
-      io << "\n  Construits (" << done.size << ", " << order << ") :\n"
+      order = sort == "name" ? I18n.t("build-status.report.built.by_name") : I18n.t("build-status.report.built.longest_first")
+      io << "\n  " << I18n.t("build-status.report.built.title", size: done.size, order: order) << '\n'
       w = shown.max_of(&.origin.size)
       shown.each do |p|
         io << "    " << human(p.duration).rjust(12) << "  " << p.origin.ljust(w) << "  " << p.pkgname << '\n'
       end
-      io << "    … et " << (list.size - shown.size) << " autres (--all)\n" if shown.size < list.size
+      io << "    " << I18n.t("build-status.report.more", size: list.size - shown.size) << '\n' if shown.size < list.size
     end
 
-    {"skipped" => "Sautés", "ignored" => "Ignorés"}.each do |result, title|
+    {"skipped", "ignored"}.each do |result|
       pkgs = r.by_result(result)
       next if pkgs.empty?
-      io << "\n  " << title << " (" << pkgs.size << ") :\n"
+      title = result == "skipped" ? I18n.t("build-status.report.skipped", size: pkgs.size) : I18n.t("build-status.report.ignored", size: pkgs.size)
+      io << "\n  " << title << '\n'
       shown = all ? pkgs : pkgs.first(TOP)
       w = shown.max_of(&.origin.size)
       shown.sort_by(&.origin).each do |p|
@@ -588,7 +601,7 @@ module Beryl::BuildReport
         io << " — " << p.detail if p.detail
         io << '\n'
       end
-      io << "    … et " << (pkgs.size - shown.size) << " autres (--all)\n" if shown.size < pkgs.size
+      io << "    " << I18n.t("build-status.report.more", size: pkgs.size - shown.size) << '\n' if shown.size < pkgs.size
     end
   end
 
@@ -596,26 +609,26 @@ module Beryl::BuildReport
   private def render_end(io : IO, r : Report, location : Time::Location) : Nil
     if r.state.failed?
       unless r.errors.empty?
-        io << "\n  Erreurs :\n"
+        io << "\n  " << I18n.t("build-status.report.errors") << '\n'
         r.errors.last(5).each { |l| io << "    " << l << '\n' }
       end
       unless r.tail.empty?
-        io << "\n  Fin du journal (" << r.log_path << ") :\n"
+        io << "\n  " << I18n.t("build-status.report.log_end", path: r.log_path) << '\n'
         r.tail.last(10).each { |l| io << "    " << l << '\n' }
       end
     elsif r.running? && r.packages.empty? && !r.tail.empty?
-      io << "\n  Dernières lignes du journal :\n"
+      io << "\n  " << I18n.t("build-status.report.last_lines") << '\n'
       r.tail.last(5).each { |l| io << "    " << l << '\n' }
     end
 
     io << '\n'
     if at = r.last_success_at
-      ov = r.overlays.map { |(n, c)| "#{n} #{c[0, 7]}" }.join(", ")
-      io << "  Dernier build réussi : " << date(at, location)
+      ov = r.overlays.map { |(n, c)| "#{n} #{c[0, 7]}" }.join(", ") # i18n: format
+      io << "  " << I18n.t("build-status.report.last_success", date: date(at, location))
       io << " — " << ov unless ov.empty?
       io << '\n'
     else
-      io << "  Dernier build réussi : aucun\n"
+      io << "  " << I18n.t("build-status.report.last_success_none") << '\n'
     end
   end
 

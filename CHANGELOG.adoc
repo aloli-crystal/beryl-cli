@@ -9,6 +9,19 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== i18n, étape 4, lot 2 : rapports de builds et dix commandes (0.6.217)
+
+* Messages, erreurs, usages et rapports dans `locales/fr.yml` :
+  `build_report.cr` et `bench_report.cr` (rapports de `build-status`,
+  durées, compteurs, échecs), `build-status`, `terminate`, `lock`,
+  `status`, `dns alias`, `dns record`, `dns purge`, `zpool-create`,
+  `tang-enroll`. Affichage inchangé, sauf les pluriels accordés (« 1 échec »,
+  « 1 serveur ne sera plus renouvelé… »).
+* `build-status --json` : `counters_source` garde sa valeur (identifiant) ;
+  seul l'affichage passe par `fr.yml` (`BuildReport.counters_source_label`).
+* `cli/build_status.cr` : `require "../i18n"` en double retiré.
+* Plafond des textes en dur : 1 163 (était 1 301).
+
 === `build-status --bench` : même rendu que les builds de production (0.6.216)
 
 * L'essai en cours d'un banc s'affiche comme un build de production : build,

@@ -7,7 +7,6 @@ require "../i18n"
 require "../bench_report"
 require "./account_utils"
 require "./ssh_probe"
-require "../i18n"
 
 # `beryl build-status <hôte>` — état LISIBLE des builds de paquets d'un
 # builder poudriere géré par la primitive `poudriere-build` : en cours /
@@ -52,10 +51,7 @@ module Beryl::CLI::BuildStatus
     positional = [] of String
 
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl build-status <hôte> [--major N] [--all] [--sort duration|name] [--bench] [--follow] [--json]\n" \
-                 "        État des builds de paquets poudriere (primitive poudriere-build) d'un builder.\n" \
-                 "        Lecture seule. Ex. : beryl build-status pkg.example.net --follow\n" \
-                 "        Sortie : 0 succès / en cours, 1 dernier build en échec, 2 SSH / usage."
+      p.banner = I18n.t("build-status.usage")
       p.on("--major=N", I18n.t("build-status.option.major")) { |v| major = v }
       p.on("--all", I18n.t("build-status.option.all", top: Beryl::BuildReport::TOP)) { all = true }
       p.on("--sort=ORDRE", I18n.t("build-status.option.sort")) { |v| sort = v }
@@ -79,15 +75,15 @@ module Beryl::CLI::BuildStatus
 
     raw = positional.first?
     unless raw
-      STDERR.puts "beryl : hôte non précisé. USAGE : beryl build-status <hôte>"
+      STDERR.puts I18n.t("build-status.missing_host")
       return EXIT_USAGE
     end
     if (m = major) && !m.matches?(/\A\d+\z/)
-      STDERR.puts "beryl : --major attend un numéro de version majeure (ex. 15), reçu #{m.inspect}."
+      STDERR.puts I18n.t("build-status.major_invalid", value: m.inspect)
       return EXIT_USAGE
     end
     unless {"duration", "name"}.includes?(sort)
-      STDERR.puts "beryl : --sort attend duration ou name, reçu #{sort.inspect}."
+      STDERR.puts I18n.t("build-status.sort_invalid", value: sort.inspect)
       return EXIT_USAGE
     end
 
@@ -96,12 +92,12 @@ module Beryl::CLI::BuildStatus
     domain_hint ||= parsed[:domain]
     root = Beryl::Config::Root.load(config_root)
     host = root.resolve(parsed[:host], account_hint: account_hint, domain_hint: domain_hint)
-    log "lecture des builds sur #{Beryl.format_ssh_target(host)}"
+    log I18n.t("build-status.reading", target: Beryl.format_ssh_target(host))
 
     user, probe = Beryl::CLI::SshProbe.reachable(host, "echo ok")
     unless user
-      STDERR.puts "beryl : #{host.fqdn} injoignable en SSH (users tentés : #{host.connect_users.join(", ")}) — " \
-                  "#{Beryl::CLI::SshProbe.compact_error(probe.stderr, probe.exit_code)}"
+      STDERR.puts I18n.t("build-status.unreachable", host: host.fqdn, users: host.connect_users.join(", "),
+        error: Beryl::CLI::SshProbe.compact_error(probe.stderr, probe.exit_code))
       return EXIT_USAGE
     end
     # Peu d’ppels par lecture, et `--follow` laisse la session muette entre
@@ -118,20 +114,20 @@ module Beryl::CLI::BuildStatus
         puts Beryl::BuildReport.to_json(host.fqdn, pkgdir, reports) if json && follow
         return code
       end
-      log "build en cours — prochaine lecture dans #{FOLLOW_INTERVAL.total_seconds.to_i} s (Ctrl-C pour quitter)"
+      log I18n.t("build-status.follow_wait", seconds: FOLLOW_INTERVAL.total_seconds.to_i)
       sleep FOLLOW_INTERVAL
     end
   rescue ex : OptionParser::Exception
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Config::Root::HostNotFound | Beryl::Config::Root::AmbiguousHost | Beryl::Config::Root::UnknownDomain
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : SSH::CommandFailed
-    STDERR.puts "beryl : SSH a échoué — #{ex.message}"
+    STDERR.puts I18n.t("build-status.ssh_failed", message: ex.message)
     EXIT_USAGE
   rescue ex
-    STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
+    STDERR.puts I18n.t("common.unexpected_error", class: ex.class, message: ex.message)
     EXIT_USAGE
   end
 
@@ -142,11 +138,12 @@ module Beryl::CLI::BuildStatus
     res = shell.exec(Beryl::BuildReport.remote_script(pkgdir, major), raise_on_error: false)
     remote = Beryl::BuildReport.parse_remote(res.stdout)
     if !res.success? && res.stdout.strip.empty?
-      STDERR.puts "beryl : lecture impossible sur #{label} (exit #{res.exit_code}) : #{res.stderr.strip.lines.first? || "pas de message"}"
+      STDERR.puts I18n.t("build-status.read_failed", host: label, code: res.exit_code,
+        message: res.stderr.strip.lines.first? || I18n.t("build-status.no_message"))
       return {EXIT_USAGE, [] of Beryl::BuildReport::Report}
     end
     if remote.pkgdir_missing
-      STDERR.puts "beryl : #{pkgdir} absent sur #{label} (pas un builder poudriere ? voir --pkgdir)."
+      STDERR.puts I18n.t("build-status.pkgdir_missing", pkgdir: pkgdir, host: label)
       return {EXIT_USAGE, [] of Beryl::BuildReport::Report}
     end
     reports = Beryl::BuildReport.reports(remote, major, pkgdir)
@@ -168,7 +165,7 @@ module Beryl::CLI::BuildStatus
         puts Beryl::BenchReport.to_json(label, Time.utc.to_unix, benches) if json && follow
         return code
       end
-      log "passage en cours — prochaine lecture dans #{FOLLOW_INTERVAL.total_seconds.to_i} s (Ctrl-C pour quitter)"
+      log I18n.t("build-status.bench.follow_wait", seconds: FOLLOW_INTERVAL.total_seconds.to_i)
       sleep FOLLOW_INTERVAL
     end
   end
@@ -194,6 +191,6 @@ module Beryl::CLI::BuildStatus
   end
 
   private def self.log(message : String) : Nil
-    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl build-status")} #{message}"
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl build-status")} #{message}" # i18n: format
   end
 end

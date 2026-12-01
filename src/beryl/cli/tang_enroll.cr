@@ -89,7 +89,7 @@ module Beryl::CLI::TangEnroll
     positional = [] of String
 
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl tang-enroll <host> [options]"
+      p.banner = I18n.t("tang-enroll.usage")
       p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
       p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
       p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
@@ -109,7 +109,7 @@ module Beryl::CLI::TangEnroll
 
     raw = positional.first?
     unless raw
-      STDERR.puts "beryl : hôte non précisé. USAGE : beryl tang-enroll <host>"
+      STDERR.puts I18n.t("tang-enroll.missing_host")
       return EXIT_USAGE
     end
     parsed = Beryl::CLI::AccountUtils.split_host_path(raw)
@@ -124,11 +124,10 @@ module Beryl::CLI::TangEnroll
     units = units(host)
 
     if units.empty?
-      STDERR.puts "beryl : aucun pool data ni zroot (`profile: standard`) avec `encryption.mode: tang` déclaré pour #{host.fqdn}"
-      STDERR.puts "        Les pools data trouvés et leur mode :"
+      STDERR.puts I18n.t("tang-enroll.no_units", host: host.fqdn)
       host.data_zpools.each do |p|
-        m = p.encryption.try(&.mode.to_s) || "(pas chiffré)"
-        STDERR.puts "          - #{p.name} : #{m}"
+        m = p.encryption.try(&.mode.to_s) || I18n.t("tang-enroll.unencrypted")
+        STDERR.puts "          - #{p.name} : #{m}" # i18n: format
       end
       return EXIT_NO_TANG_POOLS
     end
@@ -137,7 +136,7 @@ module Beryl::CLI::TangEnroll
     units.map(&.[1]).uniq.each do |p|
       p.validate!
     rescue ex : Beryl::Config::InvalidEncryptionConfig | Beryl::Config::Zpool::UnknownRaidLevel | Beryl::Config::Zpool::InvalidDiskCount
-      STDERR.puts "beryl : config invalide pour #{p.name} — #{ex.message}"
+      STDERR.puts I18n.t("tang-enroll.invalid_config", pool: p.name, message: ex.message)
       return EXIT_USAGE
     end
 
@@ -149,57 +148,57 @@ module Beryl::CLI::TangEnroll
     found = begin
       Beryl::CLI::KeyStore.resolve(config_root, host)
     rescue ex : Beryl::Encryption::Error
-      STDERR.puts "beryl : #{ex.message}"
+      STDERR.puts I18n.t("common.error", message: ex.message)
       return EXIT_KEY_MISSING
     end
     unless found
-      STDERR.puts "beryl : clé absente : ni dans le coffre #{host.account_name} [#{Beryl::ZfsKeys::SECTION}] " \
-                  "#{Beryl::CLI::KeyStore.var(host)}, ni dans #{Beryl::CLI::KeyStore.file_path(config_root, host)}"
-      STDERR.puts "        Cette clé doit avoir été générée par `beryl bootstrap` ou `beryl zpool-create` et est"
-      STDERR.puts "        nécessaire pour enrôler les pools en mode tang."
+      STDERR.puts I18n.t("tang-enroll.key_missing",
+        account: host.account_name, section: Beryl::ZfsKeys::SECTION,
+        var: Beryl::CLI::KeyStore.var(host), path: Beryl::CLI::KeyStore.file_path(config_root, host))
       return EXIT_KEY_MISSING
     end
     key_hex = found.hex
-    log "clé : #{found.origin} (empreinte #{Beryl::ZfsKeys.fingerprint(key_hex)})"
+    log I18n.t("tang-enroll.key_origin", origin: found.origin, fingerprint: Beryl::ZfsKeys.fingerprint(key_hex))
 
     target = Beryl.format_ssh_target(host)
     summary = units.map do |ds, p|
       enc = p.encryption.not_nil!
-      "#{ds}(tang×#{enc.tang_urls.size}/#{enc.threshold})"
+      "#{ds}(tang×#{enc.tang_urls.size}/#{enc.threshold})" # i18n: format
     end.join(", ")
-    log "tang-enroll #{target} : #{units.size} unité(s) à enrôler (#{summary})"
+    log I18n.t("tang-enroll.plan", count: units.size, target: target, summary: summary)
 
     # Migration douce : une clé connue du seul fichier du poste (serveur
     # installé avant le coffre `[tang]`) y est copiée au passage.
     if found.origin == "fichier"
       if dry_run
-        log "DRY-RUN : clé copiée dans le coffre #{host.account_name} [#{Beryl::ZfsKeys::SECTION}] #{Beryl::CLI::KeyStore.var(host)}"
+        log I18n.t("tang-enroll.dry_run.vault_copy",
+          account: host.account_name, section: Beryl::ZfsKeys::SECTION, var: Beryl::CLI::KeyStore.var(host))
       else
         begin
           Beryl::CLI::KeyStore.ensure_in_vault(host, key_hex, no_commit) { |m| log m }
         rescue ex : Beryl::ZfsKeys::Conflict
-          STDERR.puts "beryl : #{ex.message}"
+          STDERR.puts I18n.t("common.error", message: ex.message)
           return EXIT_KEY_MISSING
         end
       end
     end
 
     if dry_run
-      log "DRY-RUN : SSH root@#{host.ssh_host}:#{host.port}"
+      log "DRY-RUN : SSH root@#{host.ssh_host}:#{host.port}" # i18n: format
       units.each do |ds, pool|
         enc = pool.encryption.not_nil!
         tang_args = enc.tang_urls.map { |u| "-t #{u}" }.join(" ")
-        log "DRY-RUN :   pré-check : #{ds} chiffré + clé chargée"
-        log "DRY-RUN :   pousser clé via stdin SSH → #{TMPFS_KEY_PREFIX}.<rand>"
-        log "DRY-RUN :   zfs set keylocation=file://#{TMPFS_KEY_PREFIX}.<rand> #{ds}"
+        log I18n.t("tang-enroll.dry_run.precheck", dataset: ds)
+        log I18n.t("tang-enroll.dry_run.push_key", path: "#{TMPFS_KEY_PREFIX}.<rand>")
+        log "DRY-RUN :   zfs set keylocation=file://#{TMPFS_KEY_PREFIX}.<rand> #{ds}" # i18n: format
         log "DRY-RUN :   #{TANG_BINARY} bind --use-existing-key --dataset #{ds} #{tang_args}" \
-            "#{enc.threshold > 1 ? " --threshold #{enc.threshold}" : ""}"
-        log "DRY-RUN :   rm #{TMPFS_KEY_PREFIX}.<rand>"
-        log "DRY-RUN :   zfs set keylocation=prompt #{ds}"
+            "#{enc.threshold > 1 ? " --threshold #{enc.threshold}" : ""}" # i18n: format
+        log "DRY-RUN :   rm #{TMPFS_KEY_PREFIX}.<rand>"                   # i18n: format
+        log "DRY-RUN :   zfs set keylocation=prompt #{ds}"                # i18n: format
       end
       unless skip_rc_conf
-        log "DRY-RUN :   sysrc clevis_zfs_enable=YES"
-        log "DRY-RUN :   sysrc clevis_zfs_datasets=\"#{units.map(&.[0]).join(" ")}\""
+        log "DRY-RUN :   sysrc clevis_zfs_enable=YES"                                 # i18n: format
+        log "DRY-RUN :   sysrc clevis_zfs_datasets=\"#{units.map(&.[0]).join(" ")}\"" # i18n: format
       end
       return EXIT_OK
     end
@@ -208,12 +207,10 @@ module Beryl::CLI::TangEnroll
     conn = Beryl::CLI::RootConn.new(host.connection)
 
     # Pre-flight côté serveur.
-    log "1 pré-check serveur"
+    log "1 #{I18n.t("tang-enroll.step.precheck")}"
     probe = conn.exec("test -x #{Process.quote(TANG_BINARY)}", raise_on_error: false)
     unless probe.success?
-      STDERR.puts "beryl : binaire #{TANG_BINARY} absent ou non exécutable sur #{target}"
-      STDERR.puts "        Installez-le par la recette `tang-client` (paquet clevis-zfs) :"
-      STDERR.puts "          beryl sync #{host.account_name}/#{host.fqdn} --apply"
+      STDERR.puts I18n.t("tang-enroll.binary_missing", binary: TANG_BINARY, target: target, account: host.account_name, host: host.fqdn)
       return EXIT_TANG_BINARY_MISSING
     end
 
@@ -223,18 +220,18 @@ module Beryl::CLI::TangEnroll
       enroll_one(conn, ds, pool.encryption.not_nil!, key_hex)
       enrolled_names << ds
     rescue ex : KeyNotLoaded
-      STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl tang-enroll")} " \
-                  "ÉCHEC #{ds} : #{ex.message}"
-      STDERR.puts "        Lancez `beryl unlock #{host.account_name}/#{host.fqdn}` puis ré-essayez."
+      STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl tang-enroll")} " + # i18n: format
+                  I18n.t("tang-enroll.unit_failed", dataset: ds, message: ex.message)
+      STDERR.puts "        " + I18n.t("tang-enroll.unlock_hint", account: host.account_name, host: host.fqdn)
       failures += 1
     rescue ex
-      STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl tang-enroll")} " \
-                  "ÉCHEC #{ds} : #{ex.class}: #{ex.message}"
+      STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl tang-enroll")} " + # i18n: format
+                  I18n.t("tang-enroll.unit_failed_unexpected", dataset: ds, class: ex.class, message: ex.message)
       failures += 1
     end
 
     if failures > 0
-      STDERR.puts "beryl : #{failures}/#{units.size} unité(s) non enrôlée(s)"
+      STDERR.puts I18n.t("tang-enroll.failed", count: failures, total: units.size)
       return EXIT_BIND_FAILED
     end
 
@@ -246,31 +243,28 @@ module Beryl::CLI::TangEnroll
       begin
         update_rc_conf(conn, enrolled_names)
       rescue ex
-        STDERR.puts "beryl : enrôlement OK mais update /etc/rc.conf a échoué — #{ex.message}"
-        STDERR.puts "        Ajoutez à la main :"
-        STDERR.puts "          clevis_zfs_enable=\"YES\""
-        STDERR.puts "          clevis_zfs_datasets=\"#{enrolled_names.join(" ")}\""
+        STDERR.puts I18n.t("tang-enroll.rc_conf_failed", message: ex.message, datasets: enrolled_names.join(" "))
         return EXIT_RC_CONF_FAILED
       end
     end
 
-    log "tang-enroll #{target} : terminé (#{enrolled_names.size} unité(s) enrôlée(s) : #{enrolled_names.join(", ")} ; auto-unlock au boot activé)"
-    log "testez en : `beryl reboot #{host.account_name}/#{host.fqdn}` (puis `beryl status` pour vérifier)"
+    log I18n.t("tang-enroll.done", count: enrolled_names.size, target: target, names: enrolled_names.join(", "))
+    log I18n.t("tang-enroll.test_hint", account: host.account_name, host: host.fqdn)
     EXIT_OK
   rescue ex : Beryl::Config::Root::HostNotFound
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Config::Root::AmbiguousHost
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Config::Root::UnknownDomain
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : SSH::CommandFailed
-    STDERR.puts "beryl : SSH a échoué — #{ex.message}"
+    STDERR.puts I18n.t("tang-enroll.ssh_failed", message: ex.message)
     EXIT_SSH_FAILED
   rescue ex
-    STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
+    STDERR.puts I18n.t("common.unexpected_error", class: ex.class, message: ex.message)
     EXIT_UNEXPECTED
   end
 
@@ -303,17 +297,17 @@ module Beryl::CLI::TangEnroll
     names = units(host).map(&.[0])
     return EXIT_OK if names.empty?
     unless shell.exec("test -x #{Process.quote(TANG_BINARY)}", raise_on_error: false).success?
-      log "Tang demandé (#{names.join(", ")}) mais #{TANG_BINARY} absent : recette `tang-client` d'abord"
+      log I18n.t("tang-enroll.after_sync.client_missing", units: names.join(", "), binary: TANG_BINARY)
       return EXIT_OK
     end
     rc = shell.exec("sysrc -n clevis_zfs_datasets", raise_on_error: false)
     todo = missing(names, rc.success? ? rc.stdout : "")
     return EXIT_OK if todo.empty?
     if dry_run
-      log "DRY-RUN : enrôlement Tang à faire (#{todo.join(", ")}) → `tang-enroll` lancé par `sync --apply`"
+      log I18n.t("tang-enroll.after_sync.dry_run", units: todo.join(", "))
       return EXIT_OK
     end
-    log "enrôlement Tang automatique (#{todo.join(", ")} pas encore enrôlé)"
+    log I18n.t("tang-enroll.after_sync.auto", units: todo.join(", "))
     run(config_root, [Beryl::CLI::AccountUtils.host_ref(host), "--apply"])
   end
 
@@ -332,8 +326,7 @@ module Beryl::CLI::TangEnroll
       raise_on_error: false,
     )
     unless encrypted.success? && !encrypted.stdout.strip.in?("off", "-")
-      raise "le pool #{pool_name} n'est pas chiffré sur le serveur " \
-            "(`zfs get encryption` retourne #{encrypted.stdout.strip.inspect})"
+      raise I18n.t("tang-enroll.error.not_encrypted", pool: pool_name, value: encrypted.stdout.strip.inspect)
     end
 
     keystatus = conn.exec(
@@ -342,7 +335,7 @@ module Beryl::CLI::TangEnroll
     )
     status = keystatus.success? ? keystatus.stdout.strip : "unknown"
     unless status == "available"
-      raise KeyNotLoaded.new("clé non chargée pour #{pool_name} (keystatus=#{status})")
+      raise KeyNotLoaded.new(I18n.t("tang-enroll.error.key_not_loaded", pool: pool_name, status: status))
     end
 
     # 2. Crée le tmpfs avec la clé. /var/run est un tmpfs sur FreeBSD
@@ -350,20 +343,20 @@ module Beryl::CLI::TangEnroll
     # collisions et squat.
     suffix = Random::Secure.hex(8)
     tmpkey = "#{TMPFS_KEY_PREFIX}.#{suffix}"
-    log "2 pousse clé locale dans tmpfs #{tmpkey}"
+    log "2 #{I18n.t("tang-enroll.step.push_key", path: tmpkey)}"
     push_key_to_tmpfs(conn, tmpkey, key_hex)
 
     begin
       # 3. Change la propriété keylocation (sans changer la clé !).
       # `zfs set keylocation=...` est différent de `zfs change-key` :
       # change-key génère une NOUVELLE clé (catastrophique ici).
-      log "2 zfs set keylocation=file://#{tmpkey} #{pool_name}"
+      log "2 zfs set keylocation=file://#{tmpkey} #{pool_name}" # i18n: format
       result = conn.exec(
         "zfs set keylocation=file://#{tmpkey} #{Process.quote(pool_name)}",
         raise_on_error: false,
       )
       unless result.success?
-        raise "zfs set keylocation a échoué : exit=#{result.exit_code} stderr=#{result.stderr.strip.inspect}"
+        raise I18n.t("tang-enroll.error.keylocation_failed", code: result.exit_code, stderr: result.stderr.strip.inspect)
       end
 
       # 4. Bind via Tang. Le shard lit la keylocation, ouvre le
@@ -372,14 +365,13 @@ module Beryl::CLI::TangEnroll
       threshold_arg = enc.threshold > 1 ? "--threshold #{enc.threshold}" : ""
       bind_cmd = "#{Process.quote(TANG_BINARY)} bind --use-existing-key " \
                  "--dataset #{Process.quote(pool_name)} #{tang_args} #{threshold_arg}"
-      log "3 #{TANG_BINARY} bind --use-existing-key --dataset #{pool_name} (#{enc.tang_urls.size} Tang, threshold #{enc.threshold})"
+      log "3 #{TANG_BINARY} bind --use-existing-key --dataset #{pool_name} (#{enc.tang_urls.size} Tang, threshold #{enc.threshold})" # i18n: format
       bind_result = conn.exec(bind_cmd, raise_on_error: false)
       unless bind_result.success?
-        raise "clevis-zfs bind a échoué : " \
-              "exit=#{bind_result.exit_code} stderr=#{bind_result.stderr.strip.inspect}"
+        raise I18n.t("tang-enroll.error.bind_failed", code: bind_result.exit_code, stderr: bind_result.stderr.strip.inspect)
       end
       stdout_strip = bind_result.stdout.strip
-      log "3 #{stdout_strip}" unless stdout_strip.empty?
+      log "3 #{stdout_strip}" unless stdout_strip.empty? # i18n: format
     ensure
       # 5. Cleanup tmpfs INCONDITIONNEL (même si bind a planté).
       # La clé ne doit pas survivre à tang-enroll.
@@ -406,8 +398,7 @@ module Beryl::CLI::TangEnroll
     cmd = "umask 0177 && cat > #{Process.quote(path)}"
     result = conn.exec(cmd, stdin: key_hex + "\n", raise_on_error: false)
     unless result.success?
-      raise "push de la clé dans #{path} a échoué : " \
-            "exit=#{result.exit_code} stderr=#{result.stderr.strip.inspect}"
+      raise I18n.t("tang-enroll.error.push_failed", path: path, code: result.exit_code, stderr: result.stderr.strip.inspect)
     end
   end
 
@@ -420,10 +411,10 @@ module Beryl::CLI::TangEnroll
   # nouveaux. Permet une montée en charge progressive sans écraser
   # un travail manuel précédent.
   private def self.update_rc_conf(conn : Beryl::CLI::RootConn, enrolled_names : Array(String)) : Nil
-    log "4 sysrc clevis_zfs_enable=YES"
+    log "4 sysrc clevis_zfs_enable=YES" # i18n: format
     enable = conn.exec("sysrc clevis_zfs_enable=YES", raise_on_error: false)
     unless enable.success?
-      raise "sysrc clevis_zfs_enable=YES a échoué : exit=#{enable.exit_code} stderr=#{enable.stderr.strip.inspect}"
+      raise I18n.t("tang-enroll.error.sysrc_enable_failed", code: enable.exit_code, stderr: enable.stderr.strip.inspect)
     end
 
     # Lecture de la valeur actuelle (vide si la variable n'existe pas).
@@ -435,17 +426,17 @@ module Beryl::CLI::TangEnroll
                end
     union = (existing + enrolled_names).uniq
     new_value = union.join(" ")
-    log "4 sysrc clevis_zfs_datasets=#{new_value.inspect}"
+    log "4 sysrc clevis_zfs_datasets=#{new_value.inspect}" # i18n: format
     set = conn.exec(
       "sysrc clevis_zfs_datasets=#{Process.quote(new_value)}",
       raise_on_error: false,
     )
     unless set.success?
-      raise "sysrc clevis_zfs_datasets a échoué : exit=#{set.exit_code} stderr=#{set.stderr.strip.inspect}"
+      raise I18n.t("tang-enroll.error.sysrc_datasets_failed", code: set.exit_code, stderr: set.stderr.strip.inspect)
     end
   end
 
   private def self.log(message : String) : Nil
-    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl tang-enroll")} #{Beryl.format_step(message)}"
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl tang-enroll")} #{Beryl.format_step(message)}" # i18n: format
   end
 end

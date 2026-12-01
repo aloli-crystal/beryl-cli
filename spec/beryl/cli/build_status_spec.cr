@@ -77,7 +77,7 @@ describe Beryl::CLI::BuildStatus do
       benches.map(&.name).should eq(["p"])
       shell.commands.size.should eq(1)
       shell.writes.should be_empty
-      io.to_s.should contain("Banc p — au repos, 1 échec(s)")
+      io.to_s.should contain("Banc p — au repos, 1 échec")
     end
 
     it "SSH en échec sans sortie → 2" do

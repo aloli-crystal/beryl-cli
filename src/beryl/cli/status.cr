@@ -39,7 +39,7 @@ module Beryl::CLI::Status
     positional = [] of String
 
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl status <host> [options]"
+      p.banner = I18n.t("status.usage")
       p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
       p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
       p.on("-S NAME", "--service=NAME", I18n.t("status.option.service")) { |v| extra_services << v }
@@ -57,7 +57,7 @@ module Beryl::CLI::Status
 
     raw = positional.first?
     unless raw
-      STDERR.puts "beryl : hôte non précisé. USAGE : beryl status <host>"
+      STDERR.puts I18n.t("status.missing_host")
       return EXIT_USAGE
     end
     parsed = Beryl::CLI::AccountUtils.split_host_path(raw)
@@ -70,7 +70,7 @@ module Beryl::CLI::Status
     Beryl.log_host = host.short_name
 
     target = Beryl.format_ssh_target(host)
-    log "status #{target}"
+    log "status #{target}" # i18n: format
 
     services = DEFAULT_SERVICES + extra_services
     declared_pools = host.zpools
@@ -80,10 +80,10 @@ module Beryl::CLI::Status
 
     # --- Pools ---
     puts ""
-    puts "Pools :"
+    puts I18n.t("status.title.pools")
     declared_pools.each do |pool|
       info = pool_status(conn, pool)
-      puts "  #{pool.name.ljust(8)} #{info[:state].ljust(8)} #{info[:detail]}"
+      puts "  #{pool.name.ljust(8)} #{info[:state].ljust(8)} #{info[:detail]}" # i18n: format
     end
 
     # --- Datasets zroot chiffrés (profil Option I) ---
@@ -93,35 +93,35 @@ module Beryl::CLI::Status
     # renvoie nil si pas de pool boot (config data-only) → section sautée.
     if er = declared_pools.find(&.boot).try(&.encryption_root)
       puts ""
-      puts "Datasets zroot chiffrés :"
+      puts I18n.t("status.title.encrypted_datasets")
       info = encryption_root_status(conn, er)
-      puts "  #{er.ljust(16)} #{info[:state].ljust(8)} #{info[:detail]}"
+      puts "  #{er.ljust(16)} #{info[:state].ljust(8)} #{info[:detail]}" # i18n: format
     end
 
     # --- Services ---
     puts ""
-    puts "Services :"
+    puts I18n.t("status.title.services")
     services.each do |svc|
       state = service_status(conn, svc)
-      puts "  #{svc.ljust(12)} : #{state}"
+      puts "  #{svc.ljust(12)} : #{state}" # i18n: format
     end
     puts ""
 
     EXIT_OK
   rescue ex : Beryl::Config::Root::HostNotFound
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Config::Root::AmbiguousHost
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : Beryl::Config::Root::UnknownDomain
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   rescue ex : SSH::CommandFailed
-    STDERR.puts "beryl : SSH a échoué — #{ex.message}"
+    STDERR.puts I18n.t("status.ssh_failed", message: ex.message)
     EXIT_SSH_FAILED
   rescue ex
-    STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
+    STDERR.puts I18n.t("common.unexpected_error", class: ex.class, message: ex.message)
     EXIT_UNEXPECTED
   end
 
@@ -135,7 +135,7 @@ module Beryl::CLI::Status
   private def self.pool_status(conn : Beryl::CLI::RootConn, pool : Beryl::Config::Pool) : NamedTuple(state: String, detail: String)
     listed = conn.exec("zpool list -H -o health #{Process.quote(pool.name)}", raise_on_error: false)
     unless listed.success? && !listed.stdout.strip.empty?
-      detail = pool.encrypted? ? "(pool non importé — chiffré, clé non chargée)" : "(pool absent)"
+      detail = pool.encrypted? ? I18n.t("status.pool.not_imported_encrypted") : I18n.t("status.pool.absent")
       return {state: "ABSENT", detail: detail}
     end
 
@@ -148,7 +148,7 @@ module Beryl::CLI::Status
       if keystatus.success?
         ks = keystatus.stdout.strip
         if ks == "unavailable"
-          return {state: "LOCKED", detail: "(importé mais clé non chargée — beryl unlock)"}
+          return {state: "LOCKED", detail: I18n.t("status.pool.locked")}
         end
       end
     end
@@ -158,7 +158,7 @@ module Beryl::CLI::Status
       "zfs list -H -o name,mounted -r #{Process.quote(pool.name)}",
       raise_on_error: false,
     )
-    mount_summary = "monté"
+    mount_summary = I18n.t("status.pool.mounted")
     if mounted.success?
       total = 0
       yes = 0
@@ -167,13 +167,13 @@ module Beryl::CLI::Status
         total += 1
         yes += 1 if line.includes?("\tyes") || line.includes?(" yes")
       end
-      mount_summary = "#{yes}/#{total} datasets montés"
+      mount_summary = I18n.t("status.pool.mounted_datasets", mounted: yes, total: total)
     end
 
     case health
     when "ONLINE"   then {state: "ONLINE", detail: mount_summary}
-    when "DEGRADED" then {state: "DEGRADED", detail: "(un ou plusieurs disques en défaut)"}
-    when "FAULTED"  then {state: "FAULTED", detail: "(pool en panne)"}
+    when "DEGRADED" then {state: "DEGRADED", detail: I18n.t("status.pool.degraded")}
+    when "FAULTED"  then {state: "FAULTED", detail: I18n.t("status.pool.faulted")}
     else                 {state: health, detail: ""}
     end
   end
@@ -188,12 +188,12 @@ module Beryl::CLI::Status
   private def self.encryption_root_status(conn : Beryl::CLI::RootConn, enc_root : String) : NamedTuple(state: String, detail: String)
     keystatus = conn.exec("zfs get -H -o value keystatus #{Process.quote(enc_root)}", raise_on_error: false)
     unless keystatus.success? && !keystatus.stdout.strip.empty? && keystatus.stdout.strip != "-"
-      return {state: "ABSENT", detail: "(dataset chiffré absent — host pas en profil Option I ?)"}
+      return {state: "ABSENT", detail: I18n.t("status.encryption_root.absent")}
     end
 
     ks = keystatus.stdout.strip
     if ks != "available"
-      return {state: "LOCKED", detail: "(clé non chargée — beryl unlock)"}
+      return {state: "LOCKED", detail: I18n.t("status.encryption_root.locked")}
     end
 
     # Compte les datasets ENFANTS montés (on ignore l'encryptionroot lui-même,
@@ -202,7 +202,7 @@ module Beryl::CLI::Status
       "zfs list -H -o name,mounted -r #{Process.quote(enc_root)}",
       raise_on_error: false,
     )
-    detail = "déverrouillé"
+    detail = I18n.t("status.encryption_root.unlocked")
     if mounted.success?
       total = 0
       yes = 0
@@ -212,7 +212,7 @@ module Beryl::CLI::Status
         total += 1
         yes += 1 if line.includes?("\tyes") || line.includes?(" yes")
       end
-      detail = "déverrouillé (#{yes}/#{total} datasets montés)"
+      detail = I18n.t("status.encryption_root.unlocked_datasets", mounted: yes, total: total)
     end
     {state: "UNLOCKED", detail: detail}
   end
@@ -241,6 +241,6 @@ module Beryl::CLI::Status
   end
 
   private def self.log(message : String) : Nil
-    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl status")} #{message}"
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl status")} #{message}" # i18n: format
   end
 end

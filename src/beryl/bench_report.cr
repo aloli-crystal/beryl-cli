@@ -1,6 +1,7 @@
 require "json"
 require "./build_report"
 require "./apply"
+require "./i18n"
 
 # État des bancs d'essai poudriere (primitive `poudriere-testport`) d'un
 # serveur, pour `beryl build-status <hôte> --bench`, avec le MÊME rendu que
@@ -155,14 +156,14 @@ module Beryl::BenchReport
     r.logs_dir = log.logs_dir || row.try(&.logs)
     r.build = row.try(&.build) || log.logs_dir.try { |d| File.basename(d) }
     r.jail = m["jail"]
-    r.phase = row.try(&.status) || (log.packages.empty? ? "préparation" : nil)
+    r.phase = row.try(&.status) || (log.packages.empty? ? I18n.t("build-status.bench.phase_preparing") : nil)
     r.elapsed = h.seconds(row.try(&.time)) || log.last_elapsed
     if row
       r.counters = h.counters_from_row(row)
-      r.counters_source = "poudriere status"
+      r.counters_source = "poudriere status" # i18n: interne
     elsif !log.packages.empty?
       r.counters = h.counters_from_packages(log.packages, log.to_build)
-      r.counters_source = "journal"
+      r.counters_source = "journal" # i18n: interne
     end
     if dir = r.logs_dir
       r.packages.each { |p| p.error_log = "#{dir}/logs/errors/#{p.pkgname}.log" if p.result == "failed" }
@@ -179,38 +180,38 @@ module Beryl::BenchReport
              sort : String = "duration", location : Time::Location = Time::Location.local) : String
     h = Beryl::BuildReport
     String.build do |io|
-      io << label << " — bancs d'essai poudriere (" << Beryl::Apply::PoudriereTestport::STATE_ROOT << ")\n"
+      io << I18n.t("build-status.bench.title", host: label, path: Beryl::Apply::PoudriereTestport::STATE_ROOT) << '\n'
       if benches.empty?
-        io << "\n  Aucun banc trouvé (recette poudriere-bench).\n"
+        io << "\n  " << I18n.t("build-status.bench.none") << '\n'
       end
       benches.each do |b|
-        io << "\nBanc " << b.name << " — "
+        io << '\n'
         if s = b.running_since
-          io << "PASSAGE EN COURS depuis " << h.human(now - s) << '\n'
+          io << I18n.t("build-status.bench.running", name: b.name, since: h.human(now - s)) << '\n'
         elsif b.failures.empty?
-          io << "au repos" << (b.summary.empty? ? ", aucun résultat encore" : ", aucun échec") << '\n'
+          io << (b.summary.empty? ? I18n.t("build-status.bench.idle_no_result", name: b.name) : I18n.t("build-status.bench.idle_ok", name: b.name)) << '\n'
         else
-          io << "au repos, " << b.failures.size << " échec(s)\n"
+          io << I18n.t("build-status.bench.idle_failed", name: b.name, count: b.failures.size) << '\n'
         end
         if br = b.branch
-          io << "  branche " << br
+          io << "  " << I18n.t("build-status.bench.branch", branch: br)
           io << " @ " << b.commit.try(&.[0, 9]) if b.commit
-          io << " — testport " << b.origin << " sur " << b.jail if b.origin
+          io << " — " << I18n.t("build-status.bench.testport", origin: b.origin, jail: b.jail) if b.origin
           io << '\n'
         end
         if cur = b.current
           h.render_body(io, cur, all, sort)
         elsif b.running? && !b.log_tail.empty?
-          io << "\n  Dernières lignes du journal (" << Beryl::Apply::PoudriereTestport.state_dir(b.name) << "/log) :\n"
+          io << "\n  " << I18n.t("build-status.bench.last_lines", path: "#{Beryl::Apply::PoudriereTestport.state_dir(b.name)}/log") << '\n'
           b.log_tail.each { |l| io << "    " << l << '\n' }
         end
         unless b.summary.empty?
-          io << "\n  Résultats du dernier passage (" << h.date(b.summary_mtime, location) << ") :\n"
+          io << "\n  " << I18n.t("build-status.bench.results", date: h.date(b.summary_mtime, location)) << '\n'
           b.summary.each do |l|
             next if l.starts_with?("banc ")
             io << (l.starts_with?("==") ? "    " : "      ") << l << '\n'
           end
-          io << "    détail : " << Beryl::Apply::PoudriereTestport.state_dir(b.name) << "/branches/<branche>/\n"
+          io << "    " << I18n.t("build-status.bench.detail", dir: Beryl::Apply::PoudriereTestport.state_dir(b.name)) << '\n'
         end
       end
     end
