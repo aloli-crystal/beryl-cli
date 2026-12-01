@@ -489,60 +489,62 @@ module Beryl::CLI::Bootstrap
         STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 4] OVH : ⚠ monitoring OVH non rétabli (#{ex.message}) — à réactiver dans l'espace client OVH"
       end
     end
-    # `installed: false` d'un réglage commun (groupe, domaine, société) : beryl
-    # ne le retire pas (il vaut pour d'autres serveurs) ; tant qu'il reste,
-    # `sync` refuse ce serveur → arrêt ici avec la marche à suivre exacte.
-    inherited = inherited_not_installed(host)
-    return EXIT_OK unless chain_apply || inherited
-    if inherited
-      rel, scope = inherited
-      steps = [] of String
-      if chain_apply
-        short = Beryl::CLI::AccountUtils.host_ref(host)
-        direct = host.hidden? && !host.public_address.nil?
-        steps << "beryl #{direct ? "--transport=direct " : ""}unlock #{short} --apply" unless system_datasets.none?(&.encrypted)
-        steps << "beryl --transport=direct sync #{short} vrack-interface --apply" if direct
-        steps << "beryl sync #{short} --apply"
-      end
-      STDERR.puts "beryl : FreeBSD est installé sur #{host.fqdn}, mais `installed: false` dans #{rel} vaut pour #{scope} : " \
-                  "beryl ne le retire pas#{chain_apply ? ", recettes NON posées" : ""}. Retirez cette ligne" \
-                  "#{steps.empty? ? "." : ", puis lancez : #{steps.join(", puis ")}"}"
-      return chain_apply ? Beryl::CLI::Apply::EXIT_NOT_INSTALLED : EXIT_OK
-    end
-
-    # Étape 5 : le serveur est installé et répond → on pose tout de suite ses
-    # recettes (celles par défaut de la société : relais SMTP, supervision…),
-    # pour qu'aucun serveur ne reste « nu », sans courrier ni alertes.
+    # Étape 5 : le serveur est installé et répond. Host caché (`vrack.proxy_jump`,
+    # re-bootstrap) : beryl le joint d'ordinaire par son IP vRack via un bastion,
+    # mais l'interface vRack n'est pas encore posée. Déverrouillage et recette
+    # `vrack-interface` passent donc par l'IP publique (22 encore ouvert :
+    # `sshd-vrack-only` pas jouée), puis le sync complet reprend le chemin normal
+    # par le bastion.
     ref = Beryl::CLI::AccountUtils.host_ref(host)
     full_ref = "#{host.account_name}/#{host.domain_name}/#{host.short_name}"
-    # Host caché (`vrack.proxy_jump`, re-bootstrap) : beryl le joint d'ordinaire
-    # par son IP vRack via un bastion, mais l'interface vRack n'est pas encore
-    # posée. Déverrouillage et recette `vrack-interface` passent donc par
-    # l'IP publique (22 encore ouvert : `sshd-vrack-only` pas jouée), puis le
-    # sync complet reprend le chemin normal par le bastion.
     hidden = host.hidden? && !host.public_address.nil?
     direct_hint = hidden ? "--transport=direct " : ""
     saved_transport = Beryl.transport_mode
     begin
-      if hidden
+      encrypted = !system_datasets.none?(&.encrypted)
+      if hidden && (encrypted || chain_apply)
         STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 5] host caché, vRack pas encore posé → IP publique, sans bastion, jusqu'à `vrack-interface`"
         Beryl.transport_mode = :direct
       end
       # /home, /opt et /usr/local/etc chiffrés (profil) : verrouillés au premier
-      # démarrage. Un `sync` écrirait SOUS leurs points de montage (fichiers
-      # masqués ensuite) et sudo n'a pas sa configuration → déverrouiller
-      # d'abord, avec la clé du serveur que ce bootstrap vient de ranger.
-      unless system_datasets.none?(&.encrypted)
-        STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 5] /home chiffré → `beryl #{direct_hint}unlock #{ref} --apply` avant les recettes"
+      # démarrage. TOUJOURS déverrouillés ici, avec la clé du serveur que ce
+      # bootstrap vient de ranger, même sans les recettes (`--skip-recipes`) ou
+      # avec un `installed: false` hérité : sinon sudo n'a pas sa configuration
+      # et aucun `sync`, même d'une seule recette, ne passe ; un `sync`
+      # écrirait de plus SOUS les points de montage (fichiers masqués ensuite).
+      if encrypted
+        STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 5] /home chiffré → `beryl #{direct_hint}unlock #{ref} --apply`#{chain_apply ? " avant les recettes" : ""}"
         # Services d'`after_unlock` pas encore installés : le sync qui suit les pose.
         ucode = Beryl::CLI::Unlock.run(config_root, [full_ref, "--skip-after-unlock", "--apply"])
         unless ucode == Beryl::CLI::Unlock::EXIT_OK
-          STDERR.puts "beryl : FreeBSD est installé, mais le déverrouillage a échoué (code #{ucode}) : recettes NON posées. " \
-                      "Relancez : beryl #{direct_hint}unlock #{ref} --apply, puis " \
-                      "#{hidden ? "beryl --transport=direct sync #{ref} vrack-interface --apply, puis " : ""}beryl sync #{ref} --apply"
+          STDERR.puts "beryl : FreeBSD est installé, mais le déverrouillage a échoué (code #{ucode})#{chain_apply ? " : recettes NON posées" : ""}. " \
+                      "Relancez : beryl #{direct_hint}unlock #{ref} --apply" \
+                      "#{chain_apply ? ", puis #{hidden ? "beryl --transport=direct sync #{ref} vrack-interface --apply, puis " : ""}beryl sync #{ref} --apply" : ""}"
           return ucode
         end
       end
+
+      # `installed: false` d'un réglage commun (groupe, domaine, société) : beryl
+      # ne le retire pas (il vaut pour d'autres serveurs) ; tant qu'il reste,
+      # `sync` refuse ce serveur → arrêt ici avec la marche à suivre exacte.
+      inherited = inherited_not_installed(host)
+      return EXIT_OK unless chain_apply || inherited
+      if inherited
+        rel, scope = inherited
+        steps = [] of String
+        if chain_apply
+          steps << "beryl --transport=direct sync #{ref} vrack-interface --apply" if hidden
+          steps << "beryl sync #{ref} --apply"
+        end
+        STDERR.puts "beryl : FreeBSD est installé sur #{host.fqdn}, mais `installed: false` dans #{rel} vaut pour #{scope} : " \
+                    "beryl ne le retire pas#{chain_apply ? ", recettes NON posées" : ""}. Retirez cette ligne" \
+                    "#{steps.empty? ? "." : ", puis lancez : #{steps.join(", puis ")}"}"
+        return chain_apply ? Beryl::CLI::Apply::EXIT_NOT_INSTALLED : EXIT_OK
+      end
+
+      # Recettes posées tout de suite (celles par défaut de la société : relais
+      # SMTP, supervision…), pour qu'aucun serveur ne reste « nu », sans
+      # courrier ni alertes.
       if hidden
         STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 5] enchaîne `beryl --transport=direct sync #{ref} vrack-interface --apply`"
         vcode = Beryl::CLI::Apply.run(config_root, [full_ref, "vrack-interface", "--apply"])
@@ -556,7 +558,7 @@ module Beryl::CLI::Bootstrap
       Beryl.transport_mode = saved_transport
     end
     STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 5] enchaîne `beryl sync #{ref} --apply`"
-    code = Beryl::CLI::Apply.run(config_root, ["#{host.account_name}/#{host.domain_name}/#{host.short_name}", "--apply"])
+    code = Beryl::CLI::Apply.run(config_root, [full_ref, "--apply"])
     unless code == Beryl::CLI::Apply::EXIT_OK
       STDERR.puts "beryl : FreeBSD est installé, mais `apply` a échoué (code #{code}). Corrigez puis relancez : beryl sync #{ref} --apply"
     end

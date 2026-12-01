@@ -29,4 +29,15 @@ describe Beryl::CLI::Unlock do
       Beryl::CLI::Unlock.with_base_reloads(after, true).should eq(after + [action("devd", "restart"), action("syslogd", "reload")])
     end
   end
+
+  describe ".service_missing?" do
+    it "reconnaît un script rc.d absent (paquet pas encore installé)" do
+      message = "unbound does not exist in /etc/rc.d or the local startup\ndirectories (/usr/local/etc/rc.d), or is not executable"
+      Beryl::CLI::Unlock.service_missing?(message).should be_true
+    end
+
+    it "laisse les vrais échecs en échec" do
+      Beryl::CLI::Unlock.service_missing?("nginx: [emerg] unknown directive").should be_false
+    end
+  end
 end

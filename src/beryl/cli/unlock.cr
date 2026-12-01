@@ -456,12 +456,22 @@ module Beryl::CLI::Unlock
       result = conn.exec(Beryl::Apply::Primitive.service_command(sa.service, sa.action, SERVICE_TIMEOUT), raise_on_error: false)
       if result.success?
         log "4 #{label} : OK"
+      elsif service_missing?("#{result.stderr}\n#{result.stdout}")
+        log "4 #{label} : service pas encore installé (aucun script rc.d), ignoré"
       else
         log "4 ÉCHEC #{label} : exit=#{result.exit_code} #{(result.stderr.strip.presence || result.stdout.strip).inspect[0, 200]}"
         failed << "#{sa.service} #{sa.action}"
       end
     end
     failed
+  end
+
+  # Script rc.d absent (`service(8)` : « … does not exist in /etc/rc.d or the
+  # local startup directories ») : le paquet du service n'est pas encore
+  # installé, cas normal entre l'installation et le premier `sync` → ignoré,
+  # pas un échec. Pur.
+  def self.service_missing?(output : String) : Bool
+    output.includes?("does not exist in /etc/rc.d")
   end
 
   # Mode ssh_unlock — clé locale via stdin SSH (Option C historique).

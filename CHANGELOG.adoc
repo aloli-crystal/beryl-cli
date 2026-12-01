@@ -9,6 +9,18 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Déverrouillage d'un serveur neuf (0.6.218)
+
+* `bootstrap --skip-recipes` déverrouille aussi le serveur : système
+  chiffré (`/home`, `/opt`, `/usr/local/etc`), le déverrouillage de
+  l'étape 5 a lieu même sans les recettes ou avec un `installed: false`
+  hérité. Auparavant le serveur restait verrouillé, sudo sans
+  configuration, et le premier `beryl sync` échouait (« admin ne peut pas
+  sudo sans mot de passe »).
+* `unlock` : un service d'`after_unlock` sans script rc.d (paquet pas
+  encore installé, avant le premier `sync`) est signalé et ignoré, plus
+  compté en échec.
+
 === i18n, étape 4, lot 2 : rapports de builds et dix commandes (0.6.217)
 
 * Messages, erreurs, usages et rapports dans `locales/fr.yml` :
