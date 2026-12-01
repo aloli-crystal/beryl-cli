@@ -193,6 +193,7 @@ cli:
     lock: "Verrouille les pools chiffrés (unload-key + export) — inverse d'unlock"
     monitoring: "Monitoring OVH des serveurs (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"
     os-upgrade: "Met à jour le système FreeBSD (correctifs via --apply ; runbook pour une montée de release)"
+    ovh-firewall: "Filtres réseau d'OVH (mode pare-feu GAME, pare-feu réseau) : état ; on/off — DRY-RUN par défaut, --apply pour exécuter"
     pg-upgrade: "Migre PostgreSQL vers une version majeure (pg_upgrade) — DRY-RUN par défaut, --apply pour exécuter"
     prep-rescue: "HTTP local pour préparer un rescue Debian"
     reboot: "Reboot d'un host (--soft via SSH ou --hard via API)"
@@ -511,6 +512,35 @@ os-upgrade:
     reboot: "Avec --apply : reboot + attente du retour SSH (pour enchaîner une flotte)"
     status: "État de la dernière tâche (ou de TÂCHE)"
     to: "Release cible X.Y (défaut : dernière de la branche courante)"
+ovh-firewall:
+  api_error: "%{host} : erreur API OVH — %{message}"
+  apply_hint: "(dry-run) Pour appliquer : beryl ovh-firewall %{scope} %{state} --apply"
+  bad_state: "beryl ovh-firewall : état attendu après la portée : on ou off (reçu : %{values})."
+  disabled: "%{host} (%{ip}) : coupé — %{filters}"
+  enabled: "%{host} (%{ip}) : remis en service — %{filters}"
+  filter:
+    edge: "pare-feu réseau"
+    game: "mode pare-feu GAME"
+  missing_scope: "beryl : portée non précisée. USAGE : beryl ovh-firewall <portée> [on|off] [--apply]"
+  no_ovh_server: "aucun serveur OVH avec `ovh.ipv4` (beryl info --refresh)"
+  nothing_to_do: "%{host} (%{ip}) : rien à changer — %{status}"
+  option:
+    apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
+  regen_hint: "  La clé OVH de beryl n'a pas les droits /ip/* : beryl add-provider ovh --account=%{account} --regen-credentials"
+  state: "%{host} (%{ip}) : %{status}"
+  status:
+    absent: "absent"
+    "off": "coupé"
+    "on": "actif"
+    unknown: "illisible"
+  usage: |-
+    USAGE : beryl ovh-firewall <portée> [on|off] [--apply]
+            Filtres réseau d'OVH sur l'IPv4 publique : mode pare-feu GAME (UDP limité aux règles de jeu) et pare-feu réseau.
+            Sans on/off : état ; off : les coupe (filtrage par pf) ; on : les remet. DRY-RUN, --apply pour agir.
+            Portée : serveur, domaine ou société. L'absorption anti-DDoS d'OVH reste toujours active.
+  values_label: "états"
+  would_disable: "%{host} (%{ip}) : %{status} → couperait : %{filters}"
+  would_enable: "%{host} (%{ip}) : %{status} → remettrait : %{filters}"
 pg-upgrade:
   option:
     apply: "Exécute (sinon : détection + plan, rien n'est modifié)"

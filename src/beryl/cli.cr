@@ -37,6 +37,7 @@ require "./cli/build_status"
 require "./cli/pg_upgrade"
 require "./cli/session_log"
 require "./cli/monitoring"
+require "./cli/ovh_firewall"
 require "./cli/terminate"
 require "./i18n"
 
@@ -180,6 +181,7 @@ module Beryl::CLI
     when "update"             then Beryl::CLI::Update.run(config_root, sub_args)
     when "upgrade"            then Beryl::CLI::Upgrade.run(config_root, sub_args)
     when "os-upgrade"         then Beryl::CLI::OsUpgrade.run(config_root, sub_args)
+    when "ovh-firewall"       then Beryl::CLI::OvhFirewall.run(config_root, sub_args)
     when "pg-upgrade"         then Beryl::CLI::PgUpgrade.run(config_root, sub_args)
     when "version"            then puts "beryl #{Beryl::VERSION}"; 0
     else
@@ -214,6 +216,7 @@ module Beryl::CLI
     {"lock", "l", I18n.t("cli.subcommand.lock")},
     {"monitoring", "mo", I18n.t("cli.subcommand.monitoring")},
     {"os-upgrade", "", I18n.t("cli.subcommand.os-upgrade")},
+    {"ovh-firewall", "", I18n.t("cli.subcommand.ovh-firewall")},
     {"pg-upgrade", "", I18n.t("cli.subcommand.pg-upgrade")},
     {"prep-rescue", "pr", I18n.t("cli.subcommand.prep-rescue")},
     {"reboot", "rb", I18n.t("cli.subcommand.reboot")},
@@ -303,6 +306,7 @@ module Beryl::CLI
     when "env"            then Beryl::CLI::Env.run(config_root, ["--help"])
     when "keys"           then Beryl::CLI::Keys.run(config_root, ["--help"])
     when "os-upgrade"     then Beryl::CLI::OsUpgrade.run(config_root, ["--help"])
+    when "ovh-firewall"   then Beryl::CLI::OvhFirewall.run(config_root, ["--help"])
     when "pg-upgrade"     then Beryl::CLI::PgUpgrade.run(config_root, ["--help"])
     when "version"
       puts I18n.t("cli.help.version")

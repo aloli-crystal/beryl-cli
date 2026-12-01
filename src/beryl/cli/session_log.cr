@@ -61,7 +61,7 @@ module Beryl::CLI::SessionLog
 
   # Sous-commandes en essai à blanc par défaut (`--apply` pour agir).
   DRY_RUN_BY_DEFAULT = {"sync", "boot-hd", "bootstrap", "dns", "headscale-authkey",
-                        "lock", "monitoring", "os-upgrade", "pg-upgrade", "reboot", "rescue", "scaleway-reinstall", "scan", "ssh-config",
+                        "lock", "monitoring", "os-upgrade", "ovh-firewall", "pg-upgrade", "reboot", "rescue", "scaleway-reinstall", "scan", "ssh-config",
                         "tang-enroll", "terminate", "unlock", "upgrade", "vrack", "wipe"}
 
   # Libellé de la commande dans le nom du journal : `upgrade-dry-run` pour un
@@ -71,8 +71,8 @@ module Beryl::CLI::SessionLog
   def label(subcommand : String, sub_args : Array(String)) : String
     return "#{subcommand}-status" if sub_args.includes?("--status")
     return subcommand unless DRY_RUN_BY_DEFAULT.includes?(subcommand)
-    # `monitoring` sans on/off : lecture de l'état, pas un essai à blanc.
-    return subcommand if subcommand == "monitoring" && !sub_args.any? { |a| a == "on" || a == "off" }
+    # `monitoring` et `ovh-firewall` sans on/off : lecture de l'état, pas un essai à blanc.
+    return subcommand if {"monitoring", "ovh-firewall"}.includes?(subcommand) && !sub_args.any? { |a| a == "on" || a == "off" }
     # `vrack` : seuls --attach et --via/--public/--bastion suivent la règle du dry-run.
     return subcommand if subcommand == "vrack" && !sub_args.any? { |a| a == "--attach" || a.starts_with?("--via") || a == "--public" || a == "--bastion" }
     acts = sub_args.any? { |a| a == "--apply" || a == "-W" || a.starts_with?("--write-to") }

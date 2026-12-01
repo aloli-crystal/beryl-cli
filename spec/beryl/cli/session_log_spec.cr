@@ -95,6 +95,12 @@ describe Beryl::CLI::SessionLog do
       Beryl::CLI::SessionLog.label("monitoring", ["quimeo", "off", "--apply"]).should eq("monitoring")
     end
 
+    it "ovh-firewall : dry-run seulement avec on/off sans --apply" do
+      Beryl::CLI::SessionLog.label("ovh-firewall", ["too"]).should eq("ovh-firewall")
+      Beryl::CLI::SessionLog.label("ovh-firewall", ["too", "off"]).should eq("ovh-firewall-dry-run")
+      Beryl::CLI::SessionLog.label("ovh-firewall", ["too", "off", "--apply"]).should eq("ovh-firewall")
+    end
+
     it "vrack : dry-run seulement pour un rôle imposé sans --apply" do
       Beryl::CLI::SessionLog.label("vrack", ["be"]).should eq("vrack")
       Beryl::CLI::SessionLog.label("vrack", ["be", "--attach"]).should eq("vrack-dry-run")

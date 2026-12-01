@@ -1,0 +1,183 @@
+require "option_parser"
+require "uri"
+require "./scope"
+require "./option_errors"
+require "api-ovh/ovh_api"
+require "../config"
+require "./credentials"
+require "../i18n"
+
+# Sous-commande `beryl ovh-firewall <portée> [on|off] [--apply]` : filtres
+# réseau d'OVH en amont des serveurs, sur leur IPv4 publique.
+#
+# * mode pare-feu de la protection GAME (`/ip/{ip}/game/{ip}`,
+#   `firewallModeEnabled`) : en UDP, seul passe ce qui correspond aux règles
+#   de jeu, plus les réponses à un échange déjà ouvert. Bloque par exemple la
+#   poignée de main WireGuard lancée par le pair (constaté sur un GAME-1,
+#   1er déc. 2026) ;
+# * pare-feu réseau (Edge Network Firewall, `/ip/{ip}/firewall/{ip}`,
+#   `enabled`), s'il a été créé pour l'IP.
+#
+# `off` coupe les deux (le filtrage se fait par pf, sur le serveur) ; `on` les
+# remet. Les règles enregistrées chez OVH sont gardées, seulement inactives.
+# L'absorption anti-DDoS (`/ip/{ip}/mitigation`) ne se coupe pas et n'agit
+# que pendant une attaque.
+#
+# Sans on/off : état (lecture seule) ; on/off : essai à blanc, `--apply` pour
+# agir. Seuls les serveurs OVH avec `ovh.ipv4` (`beryl info --refresh`).
+module Beryl::CLI::OvhFirewall
+  extend self
+
+  EXIT_OK        = 0
+  EXIT_USAGE     = 1
+  EXIT_API_ERROR = 7
+
+  STATES = {"on", "off"}
+
+  # Un filtre d'OVH sur une IP : absent (`present` faux), actif ou non
+  # (`enabled` nil si la réponse ne porte pas le champ).
+  record Filter, present : Bool, enabled : Bool?
+
+  # Les deux filtres d'une IP.
+  record State, game : Filter, edge : Filter
+
+  # Bloc de l'IP dans le chemin de l'API (`141.94.97.138/32`, `/` encodé). Pur.
+  def block(ip : String) : String
+    URI.encode_path_segment("#{ip}/32")
+  end
+
+  def game_path(ip : String) : String
+    "/ip/#{block(ip)}/game/#{ip}"
+  end
+
+  def edge_path(ip : String) : String
+    "/ip/#{block(ip)}/firewall/#{ip}"
+  end
+
+  # Mode pare-feu GAME : absent si l'IP n'est pas sous protection GAME.
+  def game(client : OvhApi::Client, ip : String) : Filter
+    listed = list(client, "/ip/#{block(ip)}/game")
+    return Filter.new(false, nil) unless listed.includes?(ip)
+    Filter.new(true, client.call("GET", game_path(ip)).try(&.["firewallModeEnabled"]?.try(&.as_bool?)))
+  end
+
+  # Pare-feu réseau : absent s'il n'a jamais été créé pour l'IP.
+  def edge(client : OvhApi::Client, ip : String) : Filter
+    listed = list(client, "/ip/#{block(ip)}/firewall")
+    return Filter.new(false, nil) unless listed.includes?(ip)
+    Filter.new(true, client.call("GET", edge_path(ip)).try(&.["enabled"]?.try(&.as_bool?)))
+  end
+
+  def state(client : OvhApi::Client, ip : String) : State
+    State.new(game(client, ip), edge(client, ip))
+  end
+
+  # Pose l'état voulu sur les filtres présents qui en diffèrent. Rend les
+  # libellés des filtres changés (vide : rien à faire).
+  def set(client : OvhApi::Client, ip : String, current : State, on : Bool) : Array(String)
+    done = [] of String
+    if current.game.present && current.game.enabled != on
+      client.call("PUT", game_path(ip), body: {"firewallModeEnabled" => on})
+      done << I18n.t("ovh-firewall.filter.game")
+    end
+    if current.edge.present && current.edge.enabled != on
+      client.call("PUT", edge_path(ip), body: {"enabled" => on})
+      done << I18n.t("ovh-firewall.filter.edge")
+    end
+    done
+  end
+
+  # Filtres présents qui diffèrent de l'état voulu (libellés). Pur.
+  def to_change(current : State, on : Bool) : Array(String)
+    labels = [] of String
+    labels << I18n.t("ovh-firewall.filter.game") if current.game.present && current.game.enabled != on
+    labels << I18n.t("ovh-firewall.filter.edge") if current.edge.present && current.edge.enabled != on
+    labels
+  end
+
+  # « mode pare-feu GAME actif, pare-feu réseau absent ». Pur.
+  def status_text(current : State) : String
+    [filter_text(I18n.t("ovh-firewall.filter.game"), current.game), filter_text(I18n.t("ovh-firewall.filter.edge"), current.edge)].join(", ")
+  end
+
+  private def filter_text(label : String, f : Filter) : String
+    status = if !f.present
+               I18n.t("ovh-firewall.status.absent")
+             else
+               case f.enabled
+               when true  then I18n.t("ovh-firewall.status.on")
+               when false then I18n.t("ovh-firewall.status.off")
+               else            I18n.t("ovh-firewall.status.unknown")
+               end
+             end
+    "#{label} #{status}" # i18n: format
+  end
+
+  # Liste d'IP rendue par l'API ; 404 (IP hors de ce service) = liste vide.
+  private def list(client : OvhApi::Client, path : String) : Array(String)
+    client.call("GET", path).try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
+  rescue OvhApi::NotFound
+    [] of String
+  end
+
+  def run(config_root : String, args : Array(String)) : Int32
+    dry_run = true
+    positional = [] of String
+    parser = OptionParser.new do |p|
+      p.banner = I18n.t("ovh-firewall.usage")
+      p.on("--apply", I18n.t("ovh-firewall.option.apply")) { dry_run = false }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
+      p.unknown_args { |rest, _| positional = rest }
+    end
+    Beryl::CLI.handle_option_errors(parser).parse(args)
+    scope, values = Beryl::CLI::Scope.args("ovh-firewall", positional, I18n.t("ovh-firewall.values_label")) || return EXIT_USAGE
+    unless scope
+      STDERR.puts I18n.t("ovh-firewall.missing_scope")
+      return EXIT_USAGE
+    end
+    wanted = values.first?
+    if values.size > 1 || (wanted && !STATES.includes?(wanted))
+      STDERR.puts I18n.t("ovh-firewall.bad_state", values: values.join(","))
+      return EXIT_USAGE
+    end
+
+    root = Beryl::Config::Root.load(config_root)
+    hosts = Beryl::CLI::Scope.hosts("ovh-firewall", root, scope, I18n.t("ovh-firewall.no_ovh_server")) { |h| h.provider == "ovh" && !h.ovh_ipv4.nil? } || return EXIT_USAGE
+
+    code = EXIT_OK
+    hosts.group_by(&.account_name).each do |account, group|
+      root.env_file.apply_all_to_env(account.to_s, overwrite: true) if account
+      client = Beryl::CLI::Credentials.ovh_client
+      group.each do |h|
+        ip = h.ovh_ipv4.not_nil!
+        begin
+          puts line(h.fqdn, ip, client, wanted, dry_run)
+        rescue ex : OvhApi::Error
+          STDERR.puts I18n.t("ovh-firewall.api_error", host: h.fqdn, message: ex.message)
+          STDERR.puts I18n.t("ovh-firewall.regen_hint", account: h.account_name) if ex.message.to_s.includes?("not been granted")
+          code = EXIT_API_ERROR
+        end
+      end
+    end
+    puts "\n#{I18n.t("ovh-firewall.apply_hint", scope: scope, state: wanted)}" if wanted && dry_run
+    code
+  rescue ex : Beryl::CLI::Credentials::MissingCredentials
+    STDERR.puts I18n.t("common.error", message: ex.message)
+    EXIT_USAGE
+  end
+
+  private def line(fqdn : String, ip : String, client : OvhApi::Client, wanted : String?, dry_run : Bool) : String
+    current = state(client, ip)
+    status = status_text(current)
+    return I18n.t("ovh-firewall.state", host: fqdn, ip: ip, status: status) unless wanted
+    on = wanted == "on"
+    pending = to_change(current, on)
+    return I18n.t("ovh-firewall.nothing_to_do", host: fqdn, ip: ip, status: status) if pending.empty?
+    filters = pending.join(", ")
+    if dry_run
+      return on ? I18n.t("ovh-firewall.would_enable", host: fqdn, ip: ip, status: status, filters: filters) : I18n.t("ovh-firewall.would_disable", host: fqdn, ip: ip, status: status, filters: filters)
+    end
+    done = set(client, ip, current, on).join(", ")
+    on ? I18n.t("ovh-firewall.enabled", host: fqdn, ip: ip, filters: done) : I18n.t("ovh-firewall.disabled", host: fqdn, ip: ip, filters: done)
+  end
+end

@@ -9,6 +9,20 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl ovh-firewall` : filtres réseau d'OVH (0.6.219)
+
+* Nouvelle commande `beryl ovh-firewall <portée> [on|off] [--apply]` :
+  état, coupure ou remise en service des filtres d'OVH en amont de
+  l'IPv4 publique. Ces filtres sont le mode pare-feu de la protection
+  GAME (en UDP, seul passe ce qui correspond aux règles de jeu, plus les
+  réponses : la poignée de main WireGuard du pair était bloquée) et le
+  pare-feu réseau (Edge Network Firewall), s'il existe. Le filtrage se
+  fait alors par pf ; les règles enregistrées chez OVH sont gardées,
+  inactives. Essai à blanc par défaut.
+* Clé OVH : nouveaux droits `GET /ip/*`, `PUT /ip/*/game/*` et
+  `PUT /ip/*/firewall/*`, à régénérer (`beryl add-provider ovh
+  --account=<société> --regen-credentials`).
+
 === Déverrouillage d'un serveur neuf (0.6.218)
 
 * `bootstrap --skip-recipes` déverrouille aussi le serveur : système

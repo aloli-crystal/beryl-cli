@@ -60,6 +60,7 @@ cli:
     lock: "Locks encrypted pools (unload-key + export) — inverse of unlock"
     monitoring: "OVH monitoring of servers (state; on/off — DRY-RUN by default, --apply to run)"
     os-upgrade: "Updates the FreeBSD system (patches via --apply; runbook for a release upgrade)"
+    ovh-firewall: "OVH network filters (GAME firewall mode, network firewall): state; on/off — DRY-RUN by default, --apply to run"
     pg-upgrade: "Migrates PostgreSQL to a major version (pg_upgrade) — DRY-RUN by default, --apply to run"
     prep-rescue: "Local HTTP to prepare a Debian rescue"
     reboot: "Reboots a host (--soft via SSH or --hard via API)"

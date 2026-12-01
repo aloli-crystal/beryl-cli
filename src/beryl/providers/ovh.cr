@@ -517,6 +517,11 @@ module Beryl::Providers
         # leur remplacement (domaine transféré chez OVH, outil zimbra, oct. 2026).
         {verb: "GET", path: "/domain/*"},
         {verb: "POST", path: "/domain/*/nameServers/update"},
+        # Filtres réseau d'OVH (`beryl ovh-firewall`) : mode pare-feu GAME et
+        # pare-feu réseau, lecture (listes et détails) et changement d'état.
+        {verb: "GET", path: "/ip/*"},
+        {verb: "PUT", path: "/ip/*/firewall/*"},
+        {verb: "PUT", path: "/ip/*/game/*"},
         {verb: "PUT", path: "/ip/*/reverse"},
         {verb: "POST", path: "/ip/*/reverse"},
         {verb: "GET", path: "/services/*"}, # prix/mois (billing) + infos service
