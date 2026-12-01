@@ -6,6 +6,7 @@ require "../config"
 require "./credentials"
 require "./info"
 require "./ovh_monitoring"
+require "../i18n"
 
 # Sous-commande `beryl monitoring <portée> [on|off] [--apply]` : monitoring
 # OVH des serveurs dédiés (OVH pinge le serveur, ouvre un incident et peut
@@ -33,8 +34,8 @@ module Beryl::CLI::Monitoring
       p.banner = "USAGE : beryl monitoring <portée> [on|off] [--apply]\n" \
                  "        Monitoring OVH des serveurs (ping + intervention). Sans on/off : état ; on/off : DRY-RUN, --apply pour agir.\n" \
                  "        Portée : serveur, domaine ou société. `beryl rescue` le coupe, `boot-hd`/`bootstrap` le remettent en service."
-      p.on("--apply", "Applique réellement (sinon : dry-run, affiche ce qui changerait)") { dry_run = false }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--apply", I18n.t("monitoring.option.apply")) { dry_run = false }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(args)

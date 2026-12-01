@@ -5,6 +5,7 @@ require "./fmt"
 require "../providers/ovh"
 require "../apply"
 require "./machine_kind"
+require "../i18n"
 
 module Beryl::CLI
   # `beryl vrack <host> [--attach]` : interroge l'API OVH pour savoir si le
@@ -38,15 +39,15 @@ module Beryl::CLI
       parser = OptionParser.new do |p|
         p.banner = "USAGE : beryl vrack <host> [--attach [--vrack pn-XXXX]] [--apply]   (rattachement : DRY-RUN par défaut)\n" \
                    "        beryl vrack <host> --via=BASTION | --public | --bastion [--apply]   (rôle d'accès SSH imposé, DRY-RUN par défaut)"
-        p.on("--attach", "Rattache le serveur au vRack s'il ne l'est pas (task async ; avec --apply, sinon essai à blanc)") { attach = true }
-        p.on("--vrack NAME", "Forcer le vRack cible si le compte en a plusieurs") { |v| forced_vrack = v }
-        p.on("--via=BASTION", "Rôle : joindre par ce bastion (vrack.proxy_jump, chemin vérifié) — remplace le rôle de la fiche") { |v| roles << "via"; via = v }
-        p.on("--public", "Rôle : SSH direct, pas de bastion (vrack.bastion: false) — remplace le rôle de la fiche") { roles << "public" }
-        p.on("--bastion", "Rôle : ce serveur EST un bastion (vrack.bastion: true) — remplace le rôle de la fiche") { roles << "bastion" }
-        p.on("--apply", "Applique : --attach rattache, --via/--public/--bastion écrit le rôle ; seul, consolide la fiche, monte l'IP, propose le rôle (sinon : état seul)") { apply = true }
-        p.on("-a NAME", "--account=NAME", "Forcer la société") { |v| account_hint = v }
-        p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-        p.on("-h", "--help", "Aide") { puts p; exit 0 }
+        p.on("--attach", I18n.t("vrack.option.attach")) { attach = true }
+        p.on("--vrack NAME", I18n.t("vrack.option.vrack")) { |v| forced_vrack = v }
+        p.on("--via=BASTION", I18n.t("vrack.option.via")) { |v| roles << "via"; via = v }
+        p.on("--public", I18n.t("vrack.option.public")) { roles << "public" }
+        p.on("--bastion", I18n.t("vrack.option.bastion")) { roles << "bastion" }
+        p.on("--apply", I18n.t("vrack.option.apply")) { apply = true }
+        p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+        p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+        p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
         p.unknown_args { |rest, _| positional = rest }
       end
       # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

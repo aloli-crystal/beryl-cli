@@ -53,9 +53,9 @@ module Beryl::CLI::Terminate
                  "        Arrête la facturation de serveurs OVH rendus : plus de renouvellement, serveur SUPPRIMÉ par OVH\n" \
                  "        à son échéance (rien de remboursé ; un engagement reste dû). DRY-RUN par défaut, --apply pour agir\n" \
                  "        (confirmation OUI) ; --undo rétablit le renouvellement, jusqu'à l'échéance."
-      p.on("--apply", "Applique réellement (sinon : dry-run, affiche ce qui changerait)") { dry_run = false }
-      p.on("--undo", "Rétablit le renouvellement (annule une résiliation pas encore échue)") { undo = true }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--apply", I18n.t("terminate.option.apply")) { dry_run = false }
+      p.on("--undo", I18n.t("terminate.option.undo")) { undo = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(args)

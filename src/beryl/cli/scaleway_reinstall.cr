@@ -6,6 +6,7 @@ require "../config"
 require "./account_utils"
 require "./credentials"
 require "./provider_shortcut"
+require "../i18n"
 
 # Sous-commande `beryl scaleway-reinstall <host>` : force un
 # nouvel install Scaleway Elastic Metal avec la liste à jour des
@@ -69,12 +70,12 @@ module Beryl::CLI::ScalewayReinstall
                  "SSH actuellement déclarées dans le projet. DESTRUCTIF : l'OS\n" \
                  "installé sur le disque est écrasé. À n'utiliser que sur un\n" \
                  "serveur neuf ou dont le contenu peut être perdu."
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("--os-prefix=PREFIX", "Slug OS Scaleway à installer (défaut : #{DEFAULT_OS_PREFIX})") { |v| os_prefix = v }
-      p.on("-N", "--non-interactive", "Pas de prompt de confirmation (à combiner avec --yes)") { non_interactive = true }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("--os-prefix=PREFIX", I18n.t("scaleway-reinstall.option.os-prefix", default_os_prefix: DEFAULT_OS_PREFIX)) { |v| os_prefix = v }
+      p.on("-N", "--non-interactive", I18n.t("scaleway-reinstall.option.non-interactive")) { non_interactive = true }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

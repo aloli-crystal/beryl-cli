@@ -3,6 +3,7 @@ require "./scope"
 require "./option_errors"
 require "./dns_apply"
 require "./account_utils"
+require "../i18n"
 
 module Beryl::CLI
   # `beryl dns host <host>` — pose / resynchronise les enregistrements DNS d'un
@@ -38,13 +39,13 @@ module Beryl::CLI
         p.banner = "Usage: beryl dns host <host> [options]\n\n" \
                    "Pose les records DNS d'un host : forward (A/AAAA) via le dns_provider\n" \
                    "de la zone, reverse (PTR) + rename via le compute provider."
-        p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-        p.on("-H NAME", "--hostname=NAME", "Nom court (défaut : nom du host)") { |v| hostname_flag = v }
-        p.on("-z ZONE", "--zone=ZONE", "Zone DNS (défaut : le domaine du host)") { |v| zone_flag = v }
-        p.on("-a ACCOUNT", "--account=ACCOUNT", "Société (sinon déduite du chemin host)") { |v| account_hint = v }
-        p.on("-d DOMAIN", "--domain=DOMAIN", "Domaine (sinon déduit)") { |v| domain_hint = v }
-        p.on("-N", "--non-interactive", "Refuse toute invite (suppose oui)") { non_interactive = true }
-        p.on("-h", "--help", "Affiche cette aide") { puts p; exit(0) }
+        p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+        p.on("-H NAME", "--hostname=NAME", I18n.t("dns.host.option.hostname")) { |v| hostname_flag = v }
+        p.on("-z ZONE", "--zone=ZONE", I18n.t("dns.host.option.zone")) { |v| zone_flag = v }
+        p.on("-a ACCOUNT", "--account=ACCOUNT", I18n.t("dns.host.option.account")) { |v| account_hint = v }
+        p.on("-d DOMAIN", "--domain=DOMAIN", I18n.t("dns.host.option.domain")) { |v| domain_hint = v }
+        p.on("-N", "--non-interactive", I18n.t("dns.host.option.non-interactive")) { non_interactive = true }
+        p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit(0) }
         p.unknown_args { |rest, _| positional = rest }
       end
       # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

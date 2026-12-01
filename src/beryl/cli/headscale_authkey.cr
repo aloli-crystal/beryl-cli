@@ -5,6 +5,7 @@ require "json"
 require "ssh"
 require "../config"
 require "./account_utils"
+require "../i18n"
 
 # Sous-commande `beryl headscale-authkey <serveur>` — génère une PRE-AUTH KEY
 # sur le serveur Headscale (le bastion qui héberge le control plane), à injecter
@@ -49,17 +50,17 @@ module Beryl::CLI::HeadscaleAuthkey
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl headscale-authkey <serveur> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-u NAME", "--user=NAME", "User Headscale (défaut : société du host)") { |v| user = v }
-      p.on("-e DUR", "--expiration=DUR", "Durée de validité (défaut : 1h ; ex. 720h)") { |v| expiration = v }
-      p.on("--headscale-config=PATH", "Chemin config Headscale côté serveur (défaut : #{DEFAULT_CONFIG})") { |v| config_path = v }
-      p.on("--ephemeral", "Clé éphémère (node retiré à la déconnexion — CI runners)") { ephemeral = true }
-      p.on("--reusable", "Clé réutilisable (plusieurs nodes — sinon usage unique)") { reusable = true }
-      p.on("--create-user", "Crée le user Headscale d'abord (idempotent)") { create_user = true }
-      p.on("-q", "--quiet", "N'affiche QUE la clé (pour pipe/script)") { quiet = true }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-u NAME", "--user=NAME", I18n.t("headscale-authkey.option.user")) { |v| user = v }
+      p.on("-e DUR", "--expiration=DUR", I18n.t("headscale-authkey.option.expiration")) { |v| expiration = v }
+      p.on("--headscale-config=PATH", I18n.t("headscale-authkey.option.headscale-config", default_config: DEFAULT_CONFIG)) { |v| config_path = v }
+      p.on("--ephemeral", I18n.t("headscale-authkey.option.ephemeral")) { ephemeral = true }
+      p.on("--reusable", I18n.t("headscale-authkey.option.reusable")) { reusable = true }
+      p.on("--create-user", I18n.t("headscale-authkey.option.create-user")) { create_user = true }
+      p.on("-q", "--quiet", I18n.t("headscale-authkey.option.quiet")) { quiet = true }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

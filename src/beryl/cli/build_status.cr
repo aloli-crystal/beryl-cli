@@ -7,6 +7,7 @@ require "../i18n"
 require "../bench_report"
 require "./account_utils"
 require "./ssh_probe"
+require "../i18n"
 
 # `beryl build-status <hôte>` — état LISIBLE des builds de paquets d'un
 # builder poudriere géré par la primitive `poudriere-build` : en cours /
@@ -55,16 +56,16 @@ module Beryl::CLI::BuildStatus
                  "        État des builds de paquets poudriere (primitive poudriere-build) d'un builder.\n" \
                  "        Lecture seule. Ex. : beryl build-status pkg.example.net --follow\n" \
                  "        Sortie : 0 succès / en cours, 1 dernier build en échec, 2 SSH / usage."
-      p.on("--major=N", "Majeur FreeBSD (défaut : tous ceux trouvés, .beryl-build-*)") { |v| major = v }
-      p.on("--all", "Liste complète des paquets (défaut : les #{Beryl::BuildReport::TOP} plus longs)") { all = true }
-      p.on("--sort=ORDRE", "Tri des paquets construits : duration (défaut, plus longs d'abord) ou name") { |v| sort = v }
-      p.on("--bench", Beryl::I18n.t("build_status.bench.option")) { bench = true }
-      p.on("--follow", "Rafraîchit toutes les #{FOLLOW_INTERVAL.total_seconds.to_i} s jusqu'à la fin du build, puis sort (0 succès, 1 échec)") { follow = true }
-      p.on("--json", "Sortie machine (JSON)") { json = true }
-      p.on("--pkgdir=DIR", "Répertoire des paquets (défaut : #{Beryl::Apply::PoudriereBuild::DEFAULT_PKGDIR})") { |v| pkgdir = v }
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--major=N", I18n.t("build-status.option.major")) { |v| major = v }
+      p.on("--all", I18n.t("build-status.option.all", top: Beryl::BuildReport::TOP)) { all = true }
+      p.on("--sort=ORDRE", I18n.t("build-status.option.sort")) { |v| sort = v }
+      p.on("--bench", I18n.t("build-status.option.bench")) { bench = true }
+      p.on("--follow", I18n.t("build-status.option.follow", follow_interval: FOLLOW_INTERVAL.total_seconds.to_i)) { follow = true }
+      p.on("--json", I18n.t("build-status.option.json")) { json = true }
+      p.on("--pkgdir=DIR", I18n.t("build-status.option.pkgdir", default_pkgdir: Beryl::Apply::PoudriereBuild::DEFAULT_PKGDIR)) { |v| pkgdir = v }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`
@@ -178,7 +179,7 @@ module Beryl::CLI::BuildStatus
                       io : IO) : {Int32, Array(Beryl::BenchReport::Bench)}
     res = shell.exec(Beryl::BenchReport.remote_script, raise_on_error: false)
     if !res.success? && res.stdout.strip.empty?
-      STDERR.puts Beryl::I18n.t("build_status.bench.read_failed", host: label, code: res.exit_code,
+      STDERR.puts Beryl::I18n.t("build-status.bench.read_failed", host: label, code: res.exit_code,
         message: res.stderr.strip.lines.first? || "-")
       return {EXIT_USAGE, [] of Beryl::BenchReport::Bench}
     end

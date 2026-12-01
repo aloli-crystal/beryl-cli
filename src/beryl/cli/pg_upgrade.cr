@@ -4,6 +4,7 @@ require "./option_errors"
 require "../apply"
 require "./account_utils"
 require "./ssh_probe"
+require "../i18n"
 
 # `beryl pg-upgrade <host> [--to NN] [--apply]` — migre le serveur PostgreSQL
 # d'un hôte FreeBSD d'une version MAJEURE à une autre (ex. 18 → 19). Générique :
@@ -85,19 +86,19 @@ module Beryl::CLI::PgUpgrade
       p.banner = "USAGE : beryl pg-upgrade <host> [--to NN] [--stop-services a,b] [--link] [--apply]\n" \
                  "        beryl pg-upgrade <host> --cleanup [--apply]\n" \
                  "        Migre PostgreSQL d'une version majeure à une autre (pg_upgrade). DRY-RUN par défaut."
-      p.on("--to=NN", "Majeure cible (ex. 19 ; défaut : la plus récente du dépôt)") { |v| to = v }
-      p.on("--apply", "Exécute (sinon : détection + plan, rien n'est modifié)") { apply = true }
-      p.on("--link", "pg_upgrade --link (rapide, peu d'espace) : PAS de retour arrière une fois le nouveau serveur démarré") { link = true }
-      p.on("--stop-services=LISTE", "Services clients à arrêter avant / relancer après (séparés par des virgules)") do |v|
+      p.on("--to=NN", I18n.t("pg-upgrade.option.to")) { |v| to = v }
+      p.on("--apply", I18n.t("pg-upgrade.option.apply")) { apply = true }
+      p.on("--link", I18n.t("pg-upgrade.option.link")) { link = true }
+      p.on("--stop-services=LISTE", I18n.t("pg-upgrade.option.stop-services")) do |v|
         services = v.split(',').map(&.strip).reject(&.empty?)
       end
-      p.on("--dump-dir=DIR", "Répertoire de la sauvegarde pg_dumpall et des paquets de secours (défaut : parent de postgresql_data s'il est posé, sinon #{DEFAULT_DUMP_DIR})") { |v| dump_dir = v.rchop('/') }
-      p.on("--no-dump", "Pas de sauvegarde pg_dumpall préalable (déconseillé)") { dump = false }
-      p.on("--new-data=DIR", "Data dir du nouveau cluster (seulement si postgresql_data est personnalisé)") { |v| new_data = v.rchop('/') }
-      p.on("--cleanup", "Supprime l'ancien data dir, les paquets de secours et #{WORK_DIR} (nouvelle version en service)") { cleanup = true }
-      p.on("-a NAME", "--account=NAME", "Forcer la société") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--dump-dir=DIR", I18n.t("pg-upgrade.option.dump-dir", default_dump_dir: DEFAULT_DUMP_DIR)) { |v| dump_dir = v.rchop('/') }
+      p.on("--no-dump", I18n.t("pg-upgrade.option.no-dump")) { dump = false }
+      p.on("--new-data=DIR", I18n.t("pg-upgrade.option.new-data")) { |v| new_data = v.rchop('/') }
+      p.on("--cleanup", I18n.t("pg-upgrade.option.cleanup", work_dir: WORK_DIR)) { cleanup = true }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

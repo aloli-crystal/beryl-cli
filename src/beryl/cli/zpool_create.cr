@@ -7,6 +7,7 @@ require "./account_utils"
 require "../config"
 require "../encryption"
 require "./key_store"
+require "../i18n"
 
 # Sous-commande `beryl zpool-create <host>` : crée les pools data déclarés
 # (`freebsd.zfs.<nom>`) qui n'existent pas encore sur un serveur DÉJÀ
@@ -48,11 +49,11 @@ module Beryl::CLI::ZpoolCreate
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl zpool-create <host> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("--apply", "Crée réellement les pools (sinon : dry-run, sondes en lecture seule)") { dry_run = false }
-      p.on("--no-commit", "Ne commite pas le coffre de la société après y avoir rangé la clé") { no_commit = true }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("--apply", I18n.t("zpool-create.option.apply")) { dry_run = false }
+      p.on("--no-commit", I18n.t("zpool-create.option.no-commit")) { no_commit = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(args)

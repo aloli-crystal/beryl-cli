@@ -6,6 +6,7 @@ require "../config"
 require "./credentials"
 require "./info"
 require "../apply/primitives/netif6"
+require "../i18n"
 
 # Sous-commande `beryl dns purge <portée> [--zone=a,b] [--apply]` : supprime
 # des zones DNS les enregistrements qui désignent des serveurs RENDUS (anciens
@@ -56,10 +57,10 @@ module Beryl::CLI::DnsPurge
                  "        Supprime des zones DNS les A/AAAA vers les IP des serveurs de la portée, et les CNAME vers\n" \
                  "        leurs noms (serveurs rendus), plus les noms donnés par --name. Zone : celle de leur domaine,\n" \
                  "        ou --zone. DRY-RUN par défaut."
-      p.on("-z ZONES", "--zone=ZONES", "Zones à nettoyer, séparées par des virgules (défaut : domaine des serveurs)") { |v| zones_opt = v }
-      p.on("-n NAMES", "--name=NAMES", "Noms à supprimer aussi, quelle que soit leur cible (sous-domaine ou nom complet, virgules)") { |v| names_opt = v }
-      p.on("--apply", "Applique réellement (sinon : dry-run, affiche ce qui serait supprimé)") { dry_run = false }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-z ZONES", "--zone=ZONES", I18n.t("dns.purge.option.zone")) { |v| zones_opt = v }
+      p.on("-n NAMES", "--name=NAMES", I18n.t("dns.purge.option.name")) { |v| names_opt = v }
+      p.on("--apply", I18n.t("dns.purge.option.apply")) { dry_run = false }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(args)

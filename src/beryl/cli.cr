@@ -104,7 +104,7 @@ module Beryl::CLI
       end
       # Pour l'aide seulement : `--no-log` est déjà retiré d'argv (cf. plus haut).
       p.on("--no-log", I18n.t("cli.option.no-log")) { }
-      p.on("-h", "--help", I18n.t("cli.option.help")) do
+      p.on("-h", "--help", I18n.t("common.option.help")) do
         puts p
         exit(0)
       end

@@ -5,6 +5,7 @@ require "ssh"
 require "./root_conn"
 require "../config"
 require "./account_utils"
+require "../i18n"
 
 # Sous-commande `beryl lock <host>` — symétrique INVERSE de `beryl unlock`.
 # Verrouille les pools data chiffrés : `zpool export` démonte les datasets,
@@ -44,11 +45,11 @@ module Beryl::CLI::Lock
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl lock <host> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-f", "--force", "Force l'export même si des datasets sont occupés (zpool export -f)") { force = true }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-f", "--force", I18n.t("lock.option.force")) { force = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

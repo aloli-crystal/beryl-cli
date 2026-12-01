@@ -5,6 +5,7 @@ require "ssh"
 require "./root_conn"
 require "../config"
 require "./account_utils"
+require "../i18n"
 
 # Sous-commande `beryl status <host>` (étape H5) : affiche un état
 # bref des pools ZFS et des services sshd / cron / pf sur un host.
@@ -39,10 +40,10 @@ module Beryl::CLI::Status
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl status <host> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-S NAME", "--service=NAME", "Service supplémentaire à interroger (peut être répété)") { |v| extra_services << v }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-S NAME", "--service=NAME", I18n.t("status.option.service")) { |v| extra_services << v }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

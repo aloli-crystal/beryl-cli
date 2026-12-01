@@ -17,6 +17,7 @@ require "./provider_shortcut"
 require "./config_git"
 require "./raid_controller"
 require "./machine_kind"
+require "../i18n"
 
 # Sous-commande `beryl scan <host>` : se connecte au rescue Linux,
 # détecte les disques, propose un YAML pour le fichier host.
@@ -156,24 +157,24 @@ module Beryl::CLI::Scan
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl scan <host> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-P NAME", "--provider=NAME", "Surcharge `provider:` du merge (ex: dedibox, ovh, scaleway)") { |v| provider_override = v }
-      p.on("-I ID", "--server-id=ID", "ID serveur côté hébergeur (ex: Dedibox entier, Scaleway UUID). Inutile pour OVH (le FQDN est le service_name)") { |v| server_id_flag = v }
-      p.on("--apply", "Applique : écrit le host.yml (chemin auto), puis propose le DNS (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false; write_auto = true }
-      p.on("-W PATH", "--write-to=PATH", "Écrit dans un chemin explicite (implique --apply)") { |v| write_path = File.expand_path(v, home: true); dry_run = false }
-      p.on("-k LIST", "--disks=LIST", "Disques du pool zroot (ex: sda,sdb | 'all')") { |v| disks_flag = v }
-      p.on("-r N", "--raid=N", "Niveau RAID du pool zroot (0|1|5|6|7|10)") { |v| raid_flag = v }
-      p.on("--pool=SPEC", "Pool additionnel NAME:DISKS:RAID (répétable, ex: zdata:sda,sdb:10)") { |v| pool_specs << v }
-      p.on("-H NAME", "--hostname=NAME", "Nom court à poser (défaut : nom court du FQDN)") { |v| hostname_flag = v }
-      p.on("--host=NAME", "Alias de --hostname") { |v| hostname_flag = v }
-      p.on("-z ZONE", "--zone=ZONE", "Zone DNS (défaut : le domaine)") { |v| zone_flag = v }
-      p.on("-D", "--dns", "Propose, après l'écriture, records DNS + reverse + rename (défaut)") { dns_setup = true }
-      p.on("--no-dns", "Ne propose pas le DNS") { dns_setup = false }
-      p.on("-N", "--non-interactive", "Refuse toute invite") { non_interactive = true }
-      p.on("--no-commit", "N'auto-commite pas le YAML dans le dépôt git de config") { no_commit = true }
-      p.on("--discover", "Découvre les serveurs OVH du compte et écrit un host.yml minimal par NOUVEAU serveur (société : positionnel ou --account). Sans SSH ni rescue.") { discover = true }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-P NAME", "--provider=NAME", I18n.t("common.option.provider")) { |v| provider_override = v }
+      p.on("-I ID", "--server-id=ID", I18n.t("scan.option.server-id")) { |v| server_id_flag = v }
+      p.on("--apply", I18n.t("scan.option.apply")) { dry_run = false; write_auto = true }
+      p.on("-W PATH", "--write-to=PATH", I18n.t("scan.option.write-to")) { |v| write_path = File.expand_path(v, home: true); dry_run = false }
+      p.on("-k LIST", "--disks=LIST", I18n.t("scan.option.disks")) { |v| disks_flag = v }
+      p.on("-r N", "--raid=N", I18n.t("scan.option.raid")) { |v| raid_flag = v }
+      p.on("--pool=SPEC", I18n.t("scan.option.pool")) { |v| pool_specs << v }
+      p.on("-H NAME", "--hostname=NAME", I18n.t("scan.option.hostname")) { |v| hostname_flag = v }
+      p.on("--host=NAME", I18n.t("scan.option.host")) { |v| hostname_flag = v }
+      p.on("-z ZONE", "--zone=ZONE", I18n.t("scan.option.zone")) { |v| zone_flag = v }
+      p.on("-D", "--dns", I18n.t("scan.option.dns")) { dns_setup = true }
+      p.on("--no-dns", I18n.t("scan.option.no-dns")) { dns_setup = false }
+      p.on("-N", "--non-interactive", I18n.t("scan.option.non-interactive")) { non_interactive = true }
+      p.on("--no-commit", I18n.t("scan.option.no-commit")) { no_commit = true }
+      p.on("--discover", I18n.t("scan.option.discover")) { discover = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

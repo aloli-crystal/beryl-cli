@@ -5,6 +5,7 @@ require "../config"
 require "../bootstrap/qemu_in_rescue"
 require "ssh"
 require "./account_utils"
+require "../i18n"
 
 # Sous-commande `beryl follow-install <host>` : tail en direct du log
 # `bsdinstall` dans la VM mfsBSD pendant un `beryl bootstrap` en cours.
@@ -35,9 +36,9 @@ module Beryl::CLI::FollowInstall
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl follow-install <host> [options]"
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(args)

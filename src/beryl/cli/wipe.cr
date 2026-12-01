@@ -4,6 +4,7 @@ require "./option_errors"
 require "../config"
 require "ssh"
 require "./account_utils"
+require "../i18n"
 
 # Sous-commande `beryl wipe <host> --disk PATH` : efface un disque sur
 # un hôte actuellement en rescue Linux. Commande destructrice, exige
@@ -32,12 +33,12 @@ module Beryl::CLI::Wipe
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl wipe <host> (--disk PATH... | --all-declared) [options]"
-      p.on("-k PATH", "--disk=PATH", "Disque à effacer (répétable, ex. --disk=/dev/sda --disk=/dev/sdb)") { |v| target_disks << v }
-      p.on("-A", "--all-declared", "Efface tous les disques déclarés dans freebsd.zfs.*") { all_declared = true }
-      p.on("-a NAME", "--account=NAME", "Forcer la société (si ambiguë)") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("--apply", "Applique réellement les changements (sinon : dry-run, prévisualise sans rien modifier)") { dry_run = false }
-      p.on("-p N", "--passes=N", "Effacement SÉCURISÉ : réécrit tout le disque N fois (défaut 0 = métadonnées seules, rapide)") do |v|
+      p.on("-k PATH", "--disk=PATH", I18n.t("wipe.option.disk")) { |v| target_disks << v }
+      p.on("-A", "--all-declared", I18n.t("wipe.option.all-declared")) { all_declared = true }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
+      p.on("-p N", "--passes=N", I18n.t("wipe.option.passes")) do |v|
         n = v.to_i?
         unless n && n >= 0
           STDERR.puts "beryl : --passes attend un entier >= 0 (reçu #{v.inspect})"
@@ -45,12 +46,12 @@ module Beryl::CLI::Wipe
         end
         passes = n
       end
-      p.on("-S", "--secure-erase", "Effacement MATÉRIEL adapté au support : nvme format (NVMe), blkdiscard/TRIM (SSD), shred (HDD)") { hardware = true }
-      p.on("--sanitize", "Durcit le chemin SSD : blkdiscard --secure (BLKSECDISCARD, effacement physique). Implique -S") { hardware = true; sanitize = true }
-      p.on("--verify", "Après effacement, relit 7 sondages/disque et vérifie qu'ils sont à ZÉRO (valide TRIM/format ; ignoré sur shred)") { verify = true }
-      p.on("--sequential", "Effacer les disques l'un après l'autre (défaut : en parallèle, un sous-shell par disque)") { parallel = false }
-      p.on("-f", "--force", "Pas de confirmation (DANGER, scripts uniquement)") { force = true }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("-S", "--secure-erase", I18n.t("wipe.option.secure-erase")) { hardware = true }
+      p.on("--sanitize", I18n.t("wipe.option.sanitize")) { hardware = true; sanitize = true }
+      p.on("--verify", I18n.t("wipe.option.verify")) { verify = true }
+      p.on("--sequential", I18n.t("wipe.option.sequential")) { parallel = false }
+      p.on("-f", "--force", I18n.t("wipe.option.force")) { force = true }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     # Copie AVANT l'analyse : `parse` retire les options reconnues de `args`

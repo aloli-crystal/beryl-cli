@@ -9,6 +9,7 @@ require "./unlock" # déverrouillage auto post-reboot (hosts chiffrés)
 require "./ssh_probe"
 require "./pkg_ops"   # Upgrade.base_pending (correctifs du dépôt de base)
 require "./fleet_job" # canari + parallèle + --status (portée multi-serveurs)
+require "../i18n"
 
 # `beryl os-upgrade <host> [--to X.Y] [--apply] [--reboot]` — met à jour le
 # SYSTÈME FreeBSD (≠ `upgrade` = paquets seuls). CONSCIENT DU TYPE D'INSTALL :
@@ -54,21 +55,21 @@ module Beryl::CLI::OsUpgrade
                  "        Met à jour le système FreeBSD sur toute la portée. DRY-RUN par défaut.\n" \
                  "        Plusieurs serveurs en --apply : CANARI (un serveur, arrêt s'il échoue) puis\n" \
                  "        PARALLÈLE limité ; état suivi par `--status`."
-      p.on("--to=VERSION", "Release cible X.Y (défaut : dernière de la branche courante)") { |v| to = v }
-      p.on("--apply", "Exécute (repoint + pkg upgrade). S'arrête AVANT le reboot sauf --reboot") { apply = true }
-      p.on("--reboot", "Avec --apply : reboot + attente du retour SSH (pour enchaîner une flotte)") { reboot = true }
-      p.on("--parallel=N", "Plusieurs serveurs : N à la fois après le canari (défaut : réglage `parallel:` de la configuration, sinon 4 ; `no` = un à la fois)") do |v|
+      p.on("--to=VERSION", I18n.t("os-upgrade.option.to")) { |v| to = v }
+      p.on("--apply", I18n.t("os-upgrade.option.apply")) { apply = true }
+      p.on("--reboot", I18n.t("os-upgrade.option.reboot")) { reboot = true }
+      p.on("--parallel=N", I18n.t("os-upgrade.option.parallel")) do |v|
         n = Beryl::CLI::FleetJob.parse_parallel(v)
         n == 0 ? (sequential = true) : (parallel = n)
       end
-      p.on("--no-parallel", "Plusieurs serveurs : un à la fois (après le canari)") { sequential = true }
-      p.on("--canary=HOST", "Plusieurs serveurs : canari choisi (défaut : le premier de la portée)") { |v| canary = v }
-      p.on("--detach", "Plusieurs serveurs : tâche en arrière-plan (rend la main ; suivi par --status)") { detach = true }
-      p.on("--status", "État de la dernière tâche (ou de TÂCHE)") { status = true }
-      p.on("--job=DIR", "(interne) orchestrateur d'une tâche détachée") { |v| job_dir = v }
-      p.on("-a NAME", "--account=NAME", "Forcer la société") { |v| account_hint = v }
-      p.on("-d NAME", "--domain=NAME", "Forcer le domaine") { |v| domain_hint = v }
-      p.on("-h", "--help", "Aide") { puts p; exit 0 }
+      p.on("--no-parallel", I18n.t("os-upgrade.option.no-parallel")) { sequential = true }
+      p.on("--canary=HOST", I18n.t("common.option.canary")) { |v| canary = v }
+      p.on("--detach", I18n.t("os-upgrade.option.detach")) { detach = true }
+      p.on("--status", I18n.t("os-upgrade.option.status")) { status = true }
+      p.on("--job=DIR", I18n.t("common.option.job")) { |v| job_dir = v }
+      p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
+      p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
+      p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
     Beryl::CLI.handle_option_errors(parser).parse(args)
