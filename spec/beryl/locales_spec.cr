@@ -12,7 +12,7 @@ private PLACEHOLDER = /%\{(\w+)\}/
 # Lignes de code qui affichent encore un texte écrit en dur. Le plafond ne
 # doit JAMAIS monter : un nouveau texte s'écrit dans locales/fr.yml. Quand
 # un fichier est migré, baissez-le au « reste N » qu'affiche cette spec.
-private HARD_CODED_CEILING = 1635
+private HARD_CODED_CEILING = 1606
 private HARD_CODED_LINE    = /(STDERR\.puts|\bputs|\bprint|\bp\.on|raise [A-Za-z:]+\.new)\b.*"/
 
 private def source_files : Array(String)

@@ -88,8 +88,8 @@ module Beryl::CLI
 
     global_parser = OptionParser.new do |p|
       p.banner = usage_banner
-      p.on("-c PATH", "--config=PATH", "Racine de configuration (défaut : ~/.config/beryl)") { |v| config_root = File.expand_path(v, home: true) }
-      p.on("--transport=MODE", "Transport SSH : public (défaut), overlay (via mesh Headscale) ou direct (host caché joint par son IP publique, sans bastion)") do |v|
+      p.on("-c PATH", "--config=PATH", I18n.t("cli.option.config")) { |v| config_root = File.expand_path(v, home: true) }
+      p.on("--transport=MODE", I18n.t("cli.option.transport")) do |v|
         case v
         when "public"
           Beryl.transport_mode = :public
@@ -98,13 +98,13 @@ module Beryl::CLI
         when "direct"
           Beryl.transport_mode = :direct
         else
-          STDERR.puts "beryl : --transport=#{v} invalide (attendu : public, overlay ou direct)"
+          STDERR.puts I18n.t("cli.transport_invalid", value: v)
           exit 64
         end
       end
       # Pour l'aide seulement : `--no-log` est déjà retiré d'argv (cf. plus haut).
-      p.on("--no-log", "Pas de journal de session (défaut : ~/.local/state/beryl/logs/, sauf aide, coffre et saisie de clés)") { }
-      p.on("-h", "--help", "Affiche cette aide") do
+      p.on("--no-log", I18n.t("cli.option.no-log")) { }
+      p.on("-h", "--help", I18n.t("cli.option.help")) do
         puts p
         exit(0)
       end
@@ -112,11 +112,11 @@ module Beryl::CLI
       # `-V` (majuscule) / `--version`, `-v` minuscule restant réservé
       # à « verbose ». On garde `-v` comme alias de compat (beryl
       # l'utilisait historiquement) pour ne casser personne.
-      p.on("-V", "--version", "Affiche la version de beryl") do
+      p.on("-V", "--version", I18n.t("cli.option.version")) do
         puts "beryl #{Beryl::VERSION}"
         exit(0)
       end
-      p.on("-v", "Alias de -V (version)") do
+      p.on("-v", I18n.t("cli.option.v")) do
         puts "beryl #{Beryl::VERSION}"
         exit(0)
       end
@@ -182,57 +182,57 @@ module Beryl::CLI
     when "pg-upgrade"         then Beryl::CLI::PgUpgrade.run(config_root, sub_args)
     when "version"            then puts "beryl #{Beryl::VERSION}"; 0
     else
-      STDERR.puts "beryl : sous-commande inconnue : #{subcommand}"
+      STDERR.puts I18n.t("cli.unknown_subcommand", name: subcommand)
       show_usage(global_parser)
       1
     end
   end
 
   # Source UNIQUE des sous-commandes : {nom, alias court ("" si aucun),
-  # description}. TRIÉE PAR NOM (règle par défaut : on garde l'ordre
+  # description, texte de locales/*.yml}. TRIÉE PAR NOM (on garde l'ordre
   # alphabétique en insérant). L'aide ET les alias en sont dérivés → ils
   # restent triés et cohérents automatiquement.
   SUBCOMMANDS = [
-    {"add-domain", "ad", "Ajoute un domaine à une société (zone DNS)"},
-    {"add-provider", "ap", "Ajoute un fournisseur à une société (credentials)"},
-    {"bake-seed", "bs", "cloud-init seed.img pour Ubuntu Server live"},
-    {"boot-hd", "bh", "Bascule sur le disque via l'API (inverse rescue)"},
-    {"bootstrap", "b", "Installe FreeBSD 15 (mfsBSD-in-QEMU)"},
-    {"build-status", "bst", "État des builds de paquets poudriere d'un builder (en cours, échecs, durées)"},
-    {"dns", "", "Zones DNS : enregistrements d'un host, alias, enregistrement quelconque, purge des serveurs rendus (sous-commandes)"},
-    {"env", "e", "Gère le coffre de credentials chiffré (.env.toml.age)"},
-    {"fmt", "", "Normalise les host.yml (clés triées, commentaires gardés, FQDN en tête)"},
-    {"follow-install", "fi", "Suit l'installation FreeBSD en cours"},
-    {"headscale-authkey", "hak", "Génère une pre-auth key sur le serveur Headscale (à injecter dans un node)"},
-    {"help", "h", "Aide globale ou d'une sous-commande précise"},
-    {"host-keys", "", "Inscrit les clés d'hôte des serveurs installés dans <société>/known_hosts — DRY-RUN par défaut"},
-    {"info", "nf", "Inventaire serveurs (gamme/CPU/RAM/disques ; --usage = live ; --refresh = MAJ via API OVH)"},
-    {"init", "i", "Initialise ~/.config/beryl/<société>/ + providers/domaines"},
-    {"keys", "k", "Clés ZFS des serveurs : import dans le coffre [tang], séquestre papier PDF — DRY-RUN par défaut"},
-    {"list-hosts", "ls", "Liste les hôtes de toutes les sociétés"},
-    {"lock", "l", "Verrouille les pools chiffrés (unload-key + export) — inverse d'unlock"},
-    {"monitoring", "mo", "Monitoring OVH des serveurs (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"},
-    {"os-upgrade", "", "Met à jour le système FreeBSD (correctifs via --apply ; runbook pour une montée de release)"},
-    {"pg-upgrade", "", "Migre PostgreSQL vers une version majeure (pg_upgrade) — DRY-RUN par défaut, --apply pour exécuter"},
-    {"prep-rescue", "pr", "HTTP local pour préparer un rescue Debian"},
-    {"reboot", "rb", "Reboot d'un host (--soft via SSH ou --hard via API)"},
-    {"rescue", "r", "Bascule un hôte en rescue via l'API hébergeur"},
-    {"rotate-key", "", "Rotation des clés SSH d'un host/domaine"},
-    {"scaleway-reinstall", "", "Réinstalle un serveur Scaleway via l'API"},
-    {"scan", "s", "Détecte les disques et propose un YAML host"},
-    {"show", "sh", "Détails d'un hôte (config mergée complète)"},
-    {"ssh-config", "", "Écrit ~/.ssh/beryl--<société>.conf : tous les hosts, rebond à replis, clés d'hôte — DRY-RUN par défaut"},
-    {"sync", "sy", "Synchronise packages/users/clés SSH (recettes) — ex-`apply`"},
-    {"status", "st", "État pools / services chiffrés d'un host"},
-    {"tang-enroll", "te", "Enrôle les pools chiffrés via Tang"},
-    {"terminate", "", "Arrête la facturation de serveurs OVH rendus (supprimés à l'échéance ; --undo) — DRY-RUN par défaut"},
-    {"update", "", "pkg update (rafraîchit le catalogue) sur une portée"},
-    {"upgrade", "", "pkg upgrade sur une portée — DRY-RUN par défaut, --apply pour exécuter"},
-    {"unlock", "u", "Déverrouille les pools chiffrés (clé du coffre ou du poste → SSH ; --key-file pour le séquestre)"},
-    {"version", "v", "Affiche la version"},
-    {"vrack", "", "Gère le vRack OVH (statut / rattachement)"},
-    {"wipe", "w", "Efface un disque sur un hôte en rescue"},
-    {"zpool-create", "", "Crée les pools data déclarés sur un serveur déjà installé (chiffrés : clé du poste) — DRY-RUN par défaut"},
+    {"add-domain", "ad", I18n.t("cli.subcommand.add-domain")},
+    {"add-provider", "ap", I18n.t("cli.subcommand.add-provider")},
+    {"bake-seed", "bs", I18n.t("cli.subcommand.bake-seed")},
+    {"boot-hd", "bh", I18n.t("cli.subcommand.boot-hd")},
+    {"bootstrap", "b", I18n.t("cli.subcommand.bootstrap")},
+    {"build-status", "bst", I18n.t("cli.subcommand.build-status")},
+    {"dns", "", I18n.t("cli.subcommand.dns")},
+    {"env", "e", I18n.t("cli.subcommand.env")},
+    {"fmt", "", I18n.t("cli.subcommand.fmt")},
+    {"follow-install", "fi", I18n.t("cli.subcommand.follow-install")},
+    {"headscale-authkey", "hak", I18n.t("cli.subcommand.headscale-authkey")},
+    {"help", "h", I18n.t("cli.subcommand.help")},
+    {"host-keys", "", I18n.t("cli.subcommand.host-keys")},
+    {"info", "nf", I18n.t("cli.subcommand.info")},
+    {"init", "i", I18n.t("cli.subcommand.init")},
+    {"keys", "k", I18n.t("cli.subcommand.keys")},
+    {"list-hosts", "ls", I18n.t("cli.subcommand.list-hosts")},
+    {"lock", "l", I18n.t("cli.subcommand.lock")},
+    {"monitoring", "mo", I18n.t("cli.subcommand.monitoring")},
+    {"os-upgrade", "", I18n.t("cli.subcommand.os-upgrade")},
+    {"pg-upgrade", "", I18n.t("cli.subcommand.pg-upgrade")},
+    {"prep-rescue", "pr", I18n.t("cli.subcommand.prep-rescue")},
+    {"reboot", "rb", I18n.t("cli.subcommand.reboot")},
+    {"rescue", "r", I18n.t("cli.subcommand.rescue")},
+    {"rotate-key", "", I18n.t("cli.subcommand.rotate-key")},
+    {"scaleway-reinstall", "", I18n.t("cli.subcommand.scaleway-reinstall")},
+    {"scan", "s", I18n.t("cli.subcommand.scan")},
+    {"show", "sh", I18n.t("cli.subcommand.show")},
+    {"ssh-config", "", I18n.t("cli.subcommand.ssh-config")},
+    {"status", "st", I18n.t("cli.subcommand.status")},
+    {"sync", "sy", I18n.t("cli.subcommand.sync")},
+    {"tang-enroll", "te", I18n.t("cli.subcommand.tang-enroll")},
+    {"terminate", "", I18n.t("cli.subcommand.terminate")},
+    {"unlock", "u", I18n.t("cli.subcommand.unlock")},
+    {"update", "", I18n.t("cli.subcommand.update")},
+    {"upgrade", "", I18n.t("cli.subcommand.upgrade")},
+    {"version", "v", I18n.t("cli.subcommand.version")},
+    {"vrack", "", I18n.t("cli.subcommand.vrack")},
+    {"wipe", "w", I18n.t("cli.subcommand.wipe")},
+    {"zpool-create", "", I18n.t("cli.subcommand.zpool-create")},
   ]
 
   # Sous-commande (nom long) connue ? Pur.
@@ -271,18 +271,10 @@ module Beryl::CLI
     when "add-provider" then Beryl::CLI::AddProvider.run(config_root, ["--help"])
     when "add-domain"   then Beryl::CLI::AddDomain.run(config_root, ["--help"])
     when "list-hosts"
-      puts "USAGE : beryl list-hosts"
-      puts
-      puts "Liste tous les hosts de tous les domaines configurés dans #{config_root}."
-      puts "Affiche FQDN, provider, groupe d'usage (ou -), et identifiant hébergeur"
-      puts "(service_name OVH ou server_id Scaleway)."
+      puts I18n.t("cli.help.list-hosts", root: config_root)
       0
     when "show"
-      puts "USAGE : beryl show <host> [--domain=NAME]"
-      puts
-      puts "Affiche la config effective d'un host (résultat du merge _default +"
-      puts "domaine + groupe éventuel + host) et la liste des fichiers YAML qui"
-      puts "contribuent à cette config."
+      puts I18n.t("cli.help.show")
       0
     when "rescue"         then Beryl::CLI::Rescue.run(config_root, ["--help"])
     when "boot-hd"        then Beryl::CLI::BootHd.run(config_root, ["--help"])
@@ -312,13 +304,11 @@ module Beryl::CLI
     when "os-upgrade"     then Beryl::CLI::OsUpgrade.run(config_root, ["--help"])
     when "pg-upgrade"     then Beryl::CLI::PgUpgrade.run(config_root, ["--help"])
     when "version"
-      puts "USAGE : beryl version"
-      puts
-      puts "Affiche la version courante de beryl."
+      puts I18n.t("cli.help.version")
       0
     else
-      STDERR.puts "beryl : aucune aide pour « #{topic} »."
-      STDERR.puts "        Sous-commandes connues : #{SUBCOMMANDS.map(&.first).join(", ")}"
+      STDERR.puts I18n.t("cli.help.no_topic", topic: topic)
+      STDERR.puts "        " + I18n.t("cli.help.known_subcommands", list: SUBCOMMANDS.map(&.first).join(", "))
       1
     end
   end
@@ -333,20 +323,7 @@ module Beryl::CLI
   end
 
   private def self.usage_banner : String
-    <<-BANNER
-      beryl #{Beryl::VERSION} — gestion de configuration FreeBSD (agentless SSH)
-
-      USAGE : beryl [options globales] <sous-commande> [arguments]
-
-      Sous-commandes (ordre alphabétique ; alias court entre crochets) :
-      #{subcommand_listing}
-
-      Host : FQDN (ex: rails01.example.net), nom court, ou identifiant hébergeur
-             (service_name OVH, UUID Scaleway). Ajoutez `--domain=<nom>` si le
-             domaine ne peut pas être déduit du nom.
-
-      Options globales :
-      BANNER
+    I18n.t("cli.usage", version: Beryl::VERSION, listing: subcommand_listing)
   end
 
   private def self.show_usage(parser : OptionParser) : Nil
@@ -359,7 +336,7 @@ module Beryl::CLI
     root = Beryl::Config::Root.load(config_root)
     all = root.all_hosts_by_fqdn
     if all.empty?
-      puts "(aucun host dans #{config_root})"
+      puts I18n.t("cli.list_hosts.empty", root: config_root)
       return 0
     end
 
@@ -380,7 +357,7 @@ module Beryl::CLI
     end
     0
   rescue ex : Beryl::Config::Root::HostNotFound
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("cli.error", message: ex.message)
     1
   end
 
@@ -390,12 +367,12 @@ module Beryl::CLI
     positional = args.reject(&.starts_with?("-"))
     flags = args - positional
     if positional.size > 1 || flags.any? { |f| !f.starts_with?("--domain=") && !f.starts_with?("--account=") }
-      STDERR.puts "beryl show : argument(s) non reconnu(s) : #{(positional[1..]? || [] of String).+(flags.reject { |f| f.starts_with?("--domain=") || f.starts_with?("--account=") }).join(" ")}"
+      STDERR.puts I18n.t("cli.show.bad_args", args: (positional[1..]? || [] of String).+(flags.reject { |f| f.starts_with?("--domain=") || f.starts_with?("--account=") }).join(" "))
       return 1
     end
     raw = positional.first?
     unless raw
-      STDERR.puts "USAGE : beryl show <host>  ou  beryl show <société>/<host>"
+      STDERR.puts I18n.t("cli.show.usage")
       return 1
     end
     parsed = Beryl::CLI::AccountUtils.split_host_path(raw)
@@ -422,7 +399,7 @@ module Beryl::CLI
       puts "notes:"
       notes.each_line { |l| puts "  #{l}" }
     end
-    puts "fichiers mergés depuis :"
+    puts I18n.t("cli.show.files_title")
     puts "  _default.yml"
     puts "  #{rh.domain.source_path}"
     if g = rh.group
@@ -430,7 +407,7 @@ module Beryl::CLI
     end
     puts "  #{rh.node.source_path}" unless rh.virtual
     puts
-    puts "config mergée effective :"
+    puts I18n.t("cli.show.config_title")
     puts "─" * 60
     # Sérialisation YAML du merge complet (ce que `bootstrap` / `apply`
     # consomment réellement). Permet de voir comment les ssh_keys
@@ -440,13 +417,13 @@ module Beryl::CLI
     puts "─" * 60
     0
   rescue ex : Beryl::Config::Root::HostNotFound
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("cli.error", message: ex.message)
     1
   rescue ex : Beryl::Config::Root::AmbiguousHost
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("cli.error", message: ex.message)
     1
   rescue ex : Beryl::Config::Root::UnknownDomain
-    STDERR.puts "beryl : #{ex.message}"
+    STDERR.puts I18n.t("cli.error", message: ex.message)
     1
   end
 

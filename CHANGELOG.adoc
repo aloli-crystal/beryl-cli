@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== i18n, étape 2 : aide générale hors du code (0.6.212)
+
+* `beryl --help`, `beryl help <sujet>` et les messages de `cli.cr` (options
+  globales, descriptions des 40 sous-commandes, aides de `list-hosts`,
+  `show` et `version`, sous-commande ou `--transport` inconnus, `show`,
+  `list-hosts`) lus dans `locales/fr.yml` (clés `cli.*`), traduits dans
+  `en.yml`. Affichage inchangé.
+* Table des sous-commandes remise en ordre alphabétique (`status` avant
+  `sync`, `unlock` avant `update`) : l'aide les liste dans cet ordre.
+* Plafond des textes en dur : 1 606 (était 1 635).
+
 === « Pour exécuter » garde les options données (0.6.211)
 
 * La commande proposée après un essai à blanc perdait toutes les options
