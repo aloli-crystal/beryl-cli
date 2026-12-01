@@ -9,6 +9,26 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Banc d'essai poudriere des contributions : `poudriere-testport` (0.6.208)
+
+* Primitive `poudriere-testport` : banc poudriere qui suit la branche de
+  base (`main`) d'un fork de freebsd-ports et essaie SEUL chaque
+  contribution, sans qu'aucun port soit nommé. Chaque branche du fork autre
+  que la base est une contribution ; ses ports sont ceux qu'elle modifie
+  depuis son ancêtre commun avec la base, essayés par `poudriere testport`
+  avec toutes leurs variantes (`FLAVORS`), sur chaque jail de la liste.
+* Passage planifié (`schedule`, entrée cron.d `beryl-poudriere-bench-<name>`,
+  `lockf` : un à la fois), lancé aussi par `beryl sync` quand la fiche
+  change ; une branche n'est réessayée que si sa tête a changé (ou la liste
+  des jails, ou `force`). Rien pendant un build de production. Branche de
+  plus de 30 ports ignorée (base du fork en retard, branche trimestrielle) ;
+  résultats d'une branche supprimée retirés.
+* Isolé sous le nom `bench_<name>` (clone, arbre `null`, jails, paquets,
+  journaux) ; résultats dans `/var/db/beryl/poudriere-testport/<name>/`
+  (`summary`, et par branche `summary`, `run.log`, `logs.tar.gz`).
+  `state: absent` retire tout (cron d'abord) ; poudriere reste installé.
+* Recette `poudriere-bench` (beryl-recipes 0.0.103).
+
 === `command` : aperçu en essai à blanc (0.6.207)
 
 * `command` : option `preview:`, commande en LECTURE SEULE jouée en essai à
