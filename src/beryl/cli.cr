@@ -37,6 +37,7 @@ require "./cli/build_status"
 require "./cli/pg_upgrade"
 require "./cli/session_log"
 require "./cli/monitoring"
+require "./cli/ovh_credentials"
 require "./cli/ovh_firewall"
 require "./cli/terminate"
 require "./i18n"
@@ -181,6 +182,7 @@ module Beryl::CLI
     when "update"             then Beryl::CLI::Update.run(config_root, sub_args)
     when "upgrade"            then Beryl::CLI::Upgrade.run(config_root, sub_args)
     when "os-upgrade"         then Beryl::CLI::OsUpgrade.run(config_root, sub_args)
+    when "ovh-credentials"    then Beryl::CLI::OvhCredentials.run(config_root, sub_args)
     when "ovh-firewall"       then Beryl::CLI::OvhFirewall.run(config_root, sub_args)
     when "pg-upgrade"         then Beryl::CLI::PgUpgrade.run(config_root, sub_args)
     when "version"            then puts "beryl #{Beryl::VERSION}"; 0
@@ -216,6 +218,7 @@ module Beryl::CLI
     {"lock", "l", I18n.t("cli.subcommand.lock")},
     {"monitoring", "mo", I18n.t("cli.subcommand.monitoring")},
     {"os-upgrade", "", I18n.t("cli.subcommand.os-upgrade")},
+    {"ovh-credentials", "", I18n.t("cli.subcommand.ovh-credentials")},
     {"ovh-firewall", "", I18n.t("cli.subcommand.ovh-firewall")},
     {"pg-upgrade", "", I18n.t("cli.subcommand.pg-upgrade")},
     {"prep-rescue", "pr", I18n.t("cli.subcommand.prep-rescue")},
@@ -280,34 +283,35 @@ module Beryl::CLI
     when "show"
       puts I18n.t("cli.help.show")
       0
-    when "rescue"         then Beryl::CLI::Rescue.run(config_root, ["--help"])
-    when "boot-hd"        then Beryl::CLI::BootHd.run(config_root, ["--help"])
-    when "wipe"           then Beryl::CLI::Wipe.run(config_root, ["--help"])
-    when "bootstrap"      then Beryl::CLI::Bootstrap.run(config_root, ["--help"])
-    when "build-status"   then Beryl::CLI::BuildStatus.run(config_root, ["--help"])
-    when "follow-install" then Beryl::CLI::FollowInstall.run(config_root, ["--help"])
-    when "scan"           then Beryl::CLI::Scan.run(config_root, ["--help"])
-    when "info"           then Beryl::CLI::Info.run(config_root, ["--help"])
-    when "fmt"            then Beryl::CLI::Fmt.run(config_root, ["--help"])
-    when "dns"            then Beryl::CLI::DnsCommands.run(config_root, ["--help"])
-    when "sync"           then Beryl::CLI::Apply.run(config_root, ["--help"])
-    when "prep-rescue"    then Beryl::CLI::PrepRescue.run(["--help"])
-    when "bake-seed"      then Beryl::CLI::BakeSeed.run(["--help"])
-    when "lock"           then Beryl::CLI::Lock.run(config_root, ["--help"])
-    when "unlock"         then Beryl::CLI::Unlock.run(config_root, ["--help"])
-    when "reboot"         then Beryl::CLI::Reboot.run(config_root, ["--help"])
-    when "monitoring"     then Beryl::CLI::Monitoring.run(config_root, ["--help"])
-    when "ssh-config"     then Beryl::CLI::SshConfig.run(config_root, ["--help"])
-    when "host-keys"      then Beryl::CLI::HostKeysImport.run(config_root, ["--help"])
-    when "status"         then Beryl::CLI::Status.run(config_root, ["--help"])
-    when "tang-enroll"    then Beryl::CLI::TangEnroll.run(config_root, ["--help"])
-    when "terminate"      then Beryl::CLI::Terminate.run(config_root, ["--help"])
-    when "zpool-create"   then Beryl::CLI::ZpoolCreate.run(config_root, ["--help"])
-    when "env"            then Beryl::CLI::Env.run(config_root, ["--help"])
-    when "keys"           then Beryl::CLI::Keys.run(config_root, ["--help"])
-    when "os-upgrade"     then Beryl::CLI::OsUpgrade.run(config_root, ["--help"])
-    when "ovh-firewall"   then Beryl::CLI::OvhFirewall.run(config_root, ["--help"])
-    when "pg-upgrade"     then Beryl::CLI::PgUpgrade.run(config_root, ["--help"])
+    when "rescue"          then Beryl::CLI::Rescue.run(config_root, ["--help"])
+    when "boot-hd"         then Beryl::CLI::BootHd.run(config_root, ["--help"])
+    when "wipe"            then Beryl::CLI::Wipe.run(config_root, ["--help"])
+    when "bootstrap"       then Beryl::CLI::Bootstrap.run(config_root, ["--help"])
+    when "build-status"    then Beryl::CLI::BuildStatus.run(config_root, ["--help"])
+    when "follow-install"  then Beryl::CLI::FollowInstall.run(config_root, ["--help"])
+    when "scan"            then Beryl::CLI::Scan.run(config_root, ["--help"])
+    when "info"            then Beryl::CLI::Info.run(config_root, ["--help"])
+    when "fmt"             then Beryl::CLI::Fmt.run(config_root, ["--help"])
+    when "dns"             then Beryl::CLI::DnsCommands.run(config_root, ["--help"])
+    when "sync"            then Beryl::CLI::Apply.run(config_root, ["--help"])
+    when "prep-rescue"     then Beryl::CLI::PrepRescue.run(["--help"])
+    when "bake-seed"       then Beryl::CLI::BakeSeed.run(["--help"])
+    when "lock"            then Beryl::CLI::Lock.run(config_root, ["--help"])
+    when "unlock"          then Beryl::CLI::Unlock.run(config_root, ["--help"])
+    when "reboot"          then Beryl::CLI::Reboot.run(config_root, ["--help"])
+    when "monitoring"      then Beryl::CLI::Monitoring.run(config_root, ["--help"])
+    when "ssh-config"      then Beryl::CLI::SshConfig.run(config_root, ["--help"])
+    when "host-keys"       then Beryl::CLI::HostKeysImport.run(config_root, ["--help"])
+    when "status"          then Beryl::CLI::Status.run(config_root, ["--help"])
+    when "tang-enroll"     then Beryl::CLI::TangEnroll.run(config_root, ["--help"])
+    when "terminate"       then Beryl::CLI::Terminate.run(config_root, ["--help"])
+    when "zpool-create"    then Beryl::CLI::ZpoolCreate.run(config_root, ["--help"])
+    when "env"             then Beryl::CLI::Env.run(config_root, ["--help"])
+    when "keys"            then Beryl::CLI::Keys.run(config_root, ["--help"])
+    when "os-upgrade"      then Beryl::CLI::OsUpgrade.run(config_root, ["--help"])
+    when "ovh-credentials" then Beryl::CLI::OvhCredentials.run(config_root, ["--help"])
+    when "ovh-firewall"    then Beryl::CLI::OvhFirewall.run(config_root, ["--help"])
+    when "pg-upgrade"      then Beryl::CLI::PgUpgrade.run(config_root, ["--help"])
     when "version"
       puts I18n.t("cli.help.version")
       0

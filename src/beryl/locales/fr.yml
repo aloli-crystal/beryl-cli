@@ -200,6 +200,7 @@ cli:
     lock: "Verrouille les pools chiffrés (unload-key + export) — inverse d'unlock"
     monitoring: "Monitoring OVH des serveurs (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"
     os-upgrade: "Met à jour le système FreeBSD (correctifs via --apply ; runbook pour une montée de release)"
+    ovh-credentials: "Révoque chez OVH les anciennes clés de beryl (toutes sauf celle du coffre) — DRY-RUN par défaut, --apply pour exécuter"
     ovh-firewall: "Filtres réseau d'OVH (mode pare-feu GAME, pare-feu réseau) : état ; on/off — DRY-RUN par défaut, --apply pour exécuter"
     pg-upgrade: "Migre PostgreSQL vers une version majeure (pg_upgrade) — DRY-RUN par défaut, --apply pour exécuter"
     prep-rescue: "HTTP local pour préparer un rescue Debian"
@@ -519,6 +520,27 @@ os-upgrade:
     reboot: "Avec --apply : reboot + attente du retour SSH (pour enchaîner une flotte)"
     status: "État de la dernière tâche (ou de TÂCHE)"
     to: "Release cible X.Y (défaut : dernière de la branche courante)"
+ovh-credentials:
+  api_error: "%{account} : erreur API OVH — %{message}"
+  apply_hint: "(dry-run) Pour révoquer : beryl ovh-credentials %{scope} --apply"
+  kept: "%{account} : clé du coffre %{id} gardée (application %{application})"
+  line: "%{id} : %{status}, créée le %{creation}, dernier usage %{last_use}, expiration %{expiration}"
+  missing_scope: "beryl : société non précisée. USAGE : beryl ovh-credentials <société>[,…] [--apply]"
+  never: "jamais"
+  no_key: "%{account} : pas de clé OVH dans le coffre — %{message}"
+  none: "%{account} : aucune autre clé de beryl chez OVH"
+  option:
+    apply: "Révoque réellement (sinon : dry-run, liste ce qui serait révoqué)"
+  regen_hint: "  La clé OVH de beryl n'a pas les droits /me/api/credential : beryl add-provider ovh --account=%{account} --regen-credentials --apply"
+  revoke_failed: "  NON révoquée : %{line} — %{message}"
+  revoked: "  révoquée : %{line}"
+  unknown_account: "beryl ovh-credentials : société inconnue : %{names} (connues : %{known}). Rien n'est lancé."
+  unlimited: "illimitée"
+  usage: |-
+    USAGE : beryl ovh-credentials <société>[,…] [--apply]
+            Révoque chez OVH les anciennes clés de beryl : toutes celles de son application, sauf la clé du coffre.
+            Les clés des autres applications du compte ne sont jamais touchées. DRY-RUN, --apply pour agir.
+  would_revoke: "  révoquerait : %{line}"
 ovh-firewall:
   api_error: "%{host} : erreur API OVH — %{message}"
   apply_hint: "(dry-run) Pour appliquer : beryl ovh-firewall %{scope} %{state} --apply"

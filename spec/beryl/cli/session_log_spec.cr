@@ -95,6 +95,11 @@ describe Beryl::CLI::SessionLog do
       Beryl::CLI::SessionLog.label("monitoring", ["quimeo", "off", "--apply"]).should eq("monitoring")
     end
 
+    it "ovh-credentials : dry-run sans --apply" do
+      Beryl::CLI::SessionLog.label("ovh-credentials", ["quimeo"]).should eq("ovh-credentials-dry-run")
+      Beryl::CLI::SessionLog.label("ovh-credentials", ["quimeo", "--apply"]).should eq("ovh-credentials")
+    end
+
     it "ovh-firewall : dry-run seulement avec on/off sans --apply" do
       Beryl::CLI::SessionLog.label("ovh-firewall", ["too"]).should eq("ovh-firewall")
       Beryl::CLI::SessionLog.label("ovh-firewall", ["too", "off"]).should eq("ovh-firewall-dry-run")

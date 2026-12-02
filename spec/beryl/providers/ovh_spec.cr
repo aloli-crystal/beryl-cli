@@ -145,14 +145,16 @@ describe Beryl::Providers::Ovh do
     it "liste les routes OVH à injecter dans la consumer key générée" do
       rules = Beryl::Providers::Ovh.new.required_access_rules
       paths = rules.map { |r| r[:path] }
-      paths.should contain("/services/*")          # rename displayName
-      paths.should contain("/dedicated/server/*")  # détails + sous-routes
-      paths.should contain("/domain/zone/*")       # records d'une zone
-      paths.should contain("/ip/*/reverse")        # DNS reverse
-      paths.should contain("/ip/*")                # filtres réseau (beryl ovh-firewall)
-      paths.should contain("/ip/*/game/*")         # mode pare-feu GAME
-      paths.should contain("/ip/*/firewall/*")     # pare-feu réseau
-      paths.should contain("/me/api/credential/*") # révocation de la clé remplacée
+      paths.should contain("/services/*")                               # rename displayName
+      paths.should contain("/dedicated/server/*")                       # détails + sous-routes
+      paths.should contain("/domain/zone/*")                            # records d'une zone
+      paths.should contain("/ip/*/reverse")                             # DNS reverse
+      paths.should contain("/ip/*")                                     # filtres réseau (beryl ovh-firewall)
+      paths.should contain("/ip/*/game/*")                              # mode pare-feu GAME
+      paths.should contain("/ip/*/firewall/*")                          # pare-feu réseau
+      paths.should contain("/me/api/credential/*")                      # révocation de la clé remplacée
+      rules.should contain({verb: "GET", path: "/me/api/credential"})   # liste (beryl ovh-credentials)
+      rules.should contain({verb: "GET", path: "/me/api/credential/*"}) # détail d'une clé
     end
 
     it "inclut les endpoints de LISTE en plus des wildcards (nécessaires pour GET /me/sshKey, etc.)" do

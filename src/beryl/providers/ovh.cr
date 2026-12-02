@@ -506,8 +506,11 @@ module Beryl::Providers
         {verb: "GET", path: "/dedicated/server/*"}, # détails + sous-routes
         {verb: "PUT", path: "/dedicated/server/*"},
         {verb: "POST", path: "/dedicated/server/*"},
-        # Clé précédente révoquée après une régénération (pas de clés orphelines).
+        # Clé précédente révoquée après une régénération, anciennes clés
+        # listées et révoquées (`beryl ovh-credentials`) : pas de clés orphelines.
         {verb: "DELETE", path: "/me/api/credential/*"},
+        {verb: "GET", path: "/me/api/credential"},
+        {verb: "GET", path: "/me/api/credential/*"},
         {verb: "GET", path: "/me/sshKey"},     # liste des clés SSH
         {verb: "GET", path: "/me/sshKey/*"},   # contenu d'une clé
         {verb: "GET", path: "/domain/zone"},   # liste des zones
