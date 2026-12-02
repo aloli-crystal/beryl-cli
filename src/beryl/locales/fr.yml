@@ -54,6 +54,7 @@ build-status:
     idle_no_result: "Banc %{name} — au repos, aucun résultat encore"
     idle_ok: "Banc %{name} — au repos, aucun échec"
     last_lines: "Dernières lignes du journal (%{path}) :"
+    last_pass_unfinished: "Dernier passage (%{date}) arrêté avant sa fin — journal %{path} :"
     none: "Aucun banc trouvé (recette poudriere-bench)."
     phase_preparing: "préparation"
     read_failed: "beryl : lecture impossible sur %{host} (exit %{code}) : %{message}"

@@ -138,6 +138,41 @@ describe Beryl::BenchReport do
     out.should contain("jail x : création")
   end
 
+  it "render : banc au repos dont le dernier passage a été remis → fin du journal" do
+    text = <<-OUT
+      @@NOW 10000
+      @@BENCH papilip
+      @@LOG 9000
+      banc papilip : passage (2026-12-02T09:00:00Z)
+      build de production en cours : essai remis au passage suivant
+      @@SUMMARY 7200
+      banc papilip : 2026-12-02T08:30:00Z
+      == libreoffice-nox11 @ 533b363f5
+      OK 15.1 editors/libreoffice@nox11
+      @@STATUS
+      @@END
+      OUT
+    r = Beryl::BenchReport.parse(text)
+    b = r.benches.first
+    b.log_mtime.should eq(9000)
+    b.last_pass_unfinished?.should be_true
+    out = Beryl::BenchReport.render("h", r.now, r.benches, location: Time::Location::UTC)
+    out.should contain("Banc papilip — au repos, aucun échec")
+    out.should contain("Dernier passage (1970-01-01 02:30) arrêté avant sa fin — journal /var/db/beryl/poudriere-testport/papilip/log :\n" \
+                       "    banc papilip : passage (2026-12-02T09:00:00Z)\n" \
+                       "    build de production en cours : essai remis au passage suivant\n")
+    out.should contain("Résultats du dernier passage (1970-01-01 02:00)")
+    JSON.parse(Beryl::BenchReport.to_json("h", r.now, r.benches))["benches"][0]["last_pass_unfinished"].as_bool.should be_true
+  end
+
+  it "render : banc au repos dont le dernier passage est allé au bout → rien de plus" do
+    text = "@@NOW 100\n@@BENCH p\n@@LOG 90\nbranche b @ 1234567ab : essai (x)\nbanc p : fin (2026-12-02T09:40:00Z)\n" \
+           "@@SUMMARY 90\nbanc p : x\n== b @ 1234567ab\nOK 15.1 www/y\n@@STATUS\n@@END\n"
+    r = Beryl::BenchReport.parse(text)
+    r.benches.first.last_pass_unfinished?.should be_false
+    Beryl::BenchReport.render("h", r.now, r.benches).should_not contain("arrêté avant sa fin")
+  end
+
   it "render : aucun banc" do
     Beryl::BenchReport.render("h", 0, [] of Beryl::BenchReport::Bench).should contain("Aucun banc trouvé")
   end

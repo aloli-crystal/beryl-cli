@@ -40,6 +40,7 @@ module Beryl::BenchReport
     getter name : String
     property running_since : Int64? = nil
     property log_tail = [] of String
+    property log_mtime : Int64? = nil
     property summary_mtime : Int64? = nil
     property summary = [] of String
     # Branche en essai, son commit, et le testport en cours (« origine sur jail »).
@@ -63,6 +64,16 @@ module Beryl::BenchReport
       !running_since.nil?
     end
 
+    # Dernier passage arrêté avant sa fin (banc au repos dont le journal ne
+    # se termine pas par « banc <nom> : fin ») : remis pendant un build de
+    # production, clone ou `git fetch` en échec… Le résumé affiché est alors
+    # celui d'un passage plus ancien.
+    def last_pass_unfinished? : Bool
+      return false if running?
+      return false unless last = log_tail.last?
+      !last.starts_with?("banc #{name} : fin ")
+    end
+
     # Lignes en échec du dernier résumé (portlint, testport, checkout…).
     def failures : Array(String)
       summary.select(&.starts_with?("ÉCHEC"))
@@ -84,9 +95,9 @@ module Beryl::BenchReport
       for d in #{root}/*/; do
         [ -f "$d/run.sh" ] || continue
         echo "@@BENCH $(basename "$d")"
+        [ -f "$d/log" ] && { echo "@@LOG $(mtime "$d/log")"; tail -n #{TAIL_LINES} "$d/log"; }
         if [ -f "$d/lock" ]; then
           echo "@@RUNNING $(mtime "$d/lock")"
-          [ -f "$d/log" ] && { echo "@@LOG"; tail -n #{TAIL_LINES} "$d/log"; }
           for b in "$d"/branches/*/; do
             [ -f "$b/run.log" ] && [ ! -f "$b/done" ] || continue
             echo "@@BRANCH $(cat "$b/branch" 2>/dev/null) $(cat "$b/commit" 2>/dev/null)"
@@ -120,6 +131,7 @@ module Beryl::BenchReport
         when "@@BENCH"   then benches << Bench.new(arg.strip)
         when "@@RUNNING" then b.running_since = arg.to_i64? if b
         when "@@SUMMARY" then b.summary_mtime = arg.to_i64? if b
+        when "@@LOG"     then b.log_mtime = arg.to_i64? if b
         when "@@BRANCH"
           if b
             name, _, commit = arg.strip.partition(' ')
@@ -220,6 +232,10 @@ module Beryl::BenchReport
         elsif b.running? && !b.log_tail.empty?
           io << "\n  " << I18n.t("build-status.bench.last_lines", path: "#{Beryl::Apply::PoudriereTestport.state_dir(b.name)}/log") << '\n'
           b.log_tail.each { |l| io << "    " << l << '\n' }
+        elsif b.last_pass_unfinished?
+          io << "\n  " << I18n.t("build-status.bench.last_pass_unfinished", date: h.date(b.log_mtime, location),
+            path: "#{Beryl::Apply::PoudriereTestport.state_dir(b.name)}/log") << '\n'
+          b.log_tail.each { |l| io << "    " << l << '\n' }
         end
         if b.running? && !b.branch_summary.empty?
           io << "\n  " << I18n.t("build-status.bench.branch_results") << '\n'
@@ -254,6 +270,9 @@ module Beryl::BenchReport
                 j.field "jail", b.jail
                 j.field "testport_started", b.testport_started
                 j.field "branch_summary", b.branch_summary
+                j.field "last_pass_unfinished", b.last_pass_unfinished?
+                j.field "log_mtime", b.log_mtime
+                j.field "log_tail", b.log_tail
                 j.field "summary_mtime", b.summary_mtime
                 j.field "summary", b.summary
                 j.field "failures", b.failures

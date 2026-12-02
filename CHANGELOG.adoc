@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `build-status --bench` : passage remis ou interrompu (0.6.223)
+
+* Banc au repos dont le dernier passage s'est arrêté avant sa fin (remis
+  pendant un build de production, `git fetch` en échec…) : « Dernier
+  passage (date) arrêté avant sa fin » et la fin de son journal `log`,
+  au lieu des seuls résultats d'un passage plus ancien qui laissaient
+  croire qu'une branche poussée était ignorée. Champs JSON
+  `last_pass_unfinished`, `log_mtime`, `log_tail`.
+
 === `build-status --bench` : cible du testport en construction, résultats de la branche en cours (0.6.222)
 
 * Pendant la construction de la cible même du testport (phase
