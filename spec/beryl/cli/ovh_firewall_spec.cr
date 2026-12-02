@@ -77,4 +77,27 @@ describe Beryl::CLI::OvhFirewall do
     Beryl::CLI::OvhFirewall.set(client, IP, s, true).should eq ["mode pare-feu GAME"]
     puts_of(t).should eq [%(141.94.97.138%2F32/game/141.94.97.138 {"firewallModeEnabled":true})]
   end
+
+  it "--debug : chaque requête, puis la réponse brute indentée ou l'erreur d'OVH" do
+    t = transport_with(game_mode: false, edge: nil)
+    client = build_fake_ovh_client(t)
+    io = IO::Memory.new
+    Beryl::CLI::OvhFirewall.trace = io
+    begin
+      s = Beryl::CLI::OvhFirewall.state(client, IP)
+      Beryl::CLI::OvhFirewall.set(client, IP, s, true)
+    ensure
+      Beryl::CLI::OvhFirewall.trace = nil
+    end
+    out = io.to_s
+    out.should contain "→ GET /ip/141.94.97.138%2F32/game/141.94.97.138\n{\n  \"firewallModeEnabled\": false,"
+    out.should contain "→ GET /ip/141.94.97.138%2F32/firewall\n[]\n"
+    out.should contain "→ GET /ip/141.94.97.138%2F32/mitigation\n← erreur : "
+    out.should contain %(→ PUT /ip/141.94.97.138%2F32/game/141.94.97.138 {"firewallModeEnabled":true}\nnull\n)
+  end
+
+  it "sans --debug : aucune trace" do
+    t = transport_with(game_mode: true, edge: nil)
+    Beryl::CLI::OvhFirewall.state(build_fake_ovh_client(t), IP).game.enabled.should be_true
+  end
 end

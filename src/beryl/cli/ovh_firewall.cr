@@ -7,7 +7,7 @@ require "../config"
 require "./credentials"
 require "../i18n"
 
-# Sous-commande `beryl ovh-firewall <portée> [on|off] [--apply]` : filtres
+# Sous-commande `beryl ovh-firewall <portée> [on|off] [--apply] [--debug]` : filtres
 # réseau d'OVH en amont des serveurs, sur leur IPv4 publique.
 #
 # * mode pare-feu de la protection GAME (`/ip/{ip}/game/{ip}`,
@@ -34,6 +34,14 @@ module Beryl::CLI::OvhFirewall
 
   STATES = {"on", "off"}
 
+  # `--debug` : chaque requête et sa réponse brute, écrites ici (sortie
+  # d'erreur ; nil : rien).
+  @@trace : IO? = nil
+
+  def trace=(io : IO?) : IO?
+    @@trace = io
+  end
+
   # Un filtre d'OVH sur une IP : absent (`present` faux), actif ou non
   # (`enabled` nil si la réponse ne porte pas le champ).
   record Filter, present : Bool, enabled : Bool?
@@ -59,14 +67,14 @@ module Beryl::CLI::OvhFirewall
   def game(client : OvhApi::Client, ip : String) : Filter
     listed = list(client, "/ip/#{block(ip)}/game")
     return Filter.new(false, nil) unless listed.includes?(ip)
-    Filter.new(true, client.call("GET", game_path(ip)).try(&.["firewallModeEnabled"]?.try(&.as_bool?)))
+    Filter.new(true, call(client, "GET", game_path(ip)).try(&.["firewallModeEnabled"]?.try(&.as_bool?)))
   end
 
   # Pare-feu réseau : absent s'il n'a jamais été créé pour l'IP.
   def edge(client : OvhApi::Client, ip : String) : Filter
     listed = list(client, "/ip/#{block(ip)}/firewall")
     return Filter.new(false, nil) unless listed.includes?(ip)
-    Filter.new(true, client.call("GET", edge_path(ip)).try(&.["enabled"]?.try(&.as_bool?)))
+    Filter.new(true, call(client, "GET", edge_path(ip)).try(&.["enabled"]?.try(&.as_bool?)))
   end
 
   def state(client : OvhApi::Client, ip : String) : State
@@ -78,11 +86,11 @@ module Beryl::CLI::OvhFirewall
   def set(client : OvhApi::Client, ip : String, current : State, on : Bool) : Array(String)
     done = [] of String
     if current.game.present && current.game.enabled != on
-      client.call("PUT", game_path(ip), body: {"firewallModeEnabled" => on})
+      call(client, "PUT", game_path(ip), {"firewallModeEnabled" => on})
       done << I18n.t("ovh-firewall.filter.game")
     end
     if current.edge.present && current.edge.enabled != on
-      client.call("PUT", edge_path(ip), body: {"enabled" => on})
+      call(client, "PUT", edge_path(ip), {"enabled" => on})
       done << I18n.t("ovh-firewall.filter.edge")
     end
     done
@@ -117,9 +125,25 @@ module Beryl::CLI::OvhFirewall
 
   # Liste d'IP rendue par l'API ; 404 (IP hors de ce service) = liste vide.
   private def list(client : OvhApi::Client, path : String) : Array(String)
-    client.call("GET", path).try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
+    call(client, "GET", path).try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
   rescue OvhApi::NotFound
     [] of String
+  end
+
+  # Appel à l'API ; en `--debug`, trace la requête puis la réponse (JSON
+  # indenté) ou l'erreur, telle qu'OVH l'a rendue.
+  private def call(client : OvhApi::Client, method : String, path : String, body = nil) : JSON::Any?
+    out = @@trace
+    return client.call(method, path, body: body) unless out
+    out.puts body ? I18n.t("ovh-firewall.debug.request_body", method: method, path: path, body: body.to_json) : I18n.t("ovh-firewall.debug.request", method: method, path: path)
+    begin
+      response = client.call(method, path, body: body)
+    rescue ex : OvhApi::Error
+      out.puts I18n.t("ovh-firewall.debug.error", message: ex.message)
+      raise ex
+    end
+    out.puts response ? response.to_pretty_json : I18n.t("ovh-firewall.debug.empty")
+    response
   end
 
   def run(config_root : String, args : Array(String)) : Int32
@@ -128,6 +152,7 @@ module Beryl::CLI::OvhFirewall
     parser = OptionParser.new do |p|
       p.banner = I18n.t("ovh-firewall.usage")
       p.on("--apply", I18n.t("ovh-firewall.option.apply")) { dry_run = false }
+      p.on("--debug", I18n.t("ovh-firewall.option.debug")) { self.trace = STDERR }
       p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
       p.unknown_args { |rest, _| positional = rest }
     end
