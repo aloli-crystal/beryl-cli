@@ -3,7 +3,7 @@ require "../../support/fake_ovh_transport"
 require "../../../src/beryl/cli/ovh_firewall"
 
 private IP    = "141.94.97.138"
-private BLOCK = "141\\.94\\.97\\.138%2F32"
+private BLOCK = "141.94.97.138%2F32"
 
 # IP sous protection GAME (mode pare-feu `game_mode`) ; pare-feu réseau créé
 # (`edge`, actif ou non) ou absent (`edge` nil : liste vide).
@@ -21,7 +21,7 @@ private def transport_with(game_mode : Bool?, edge : Bool?) : FakeOvhTransport
     t.stub("GET", /\/ip\/#{BLOCK}\/firewall$/, status: 200, body: %(["#{IP}"]))
     t.stub("GET", /\/ip\/#{BLOCK}\/firewall\/#{Regex.escape(IP)}$/, status: 200, body: %({"enabled":#{edge},"ipOnFirewall":"#{IP}"}))
   end
-  t.stub("GET", /\/ip\/#{BLOCK}\/mitigation$/, status: 404, body: %({"message":"not found"}))
+  t.stub("GET", /\/ip\/#{BLOCK}\/mitigation$/, status: 200, body: "[]")
   t.stub("PUT", /\/ip\/#{BLOCK}\/(game|firewall)\/#{Regex.escape(IP)}$/, status: 200, body: "null")
   t
 end
@@ -44,10 +44,18 @@ describe Beryl::CLI::OvhFirewall do
     Beryl::CLI::OvhFirewall.status_text(s).should eq "mode pare-feu GAME actif, pare-feu réseau absent, absorption anti-DDoS au repos"
   end
 
-  it "IP hors protection GAME (404) : filtre absent, pas une erreur" do
+  it "404 d'OVH : affiché tel quel, jamais lu comme « absent », rien à changer" do
     t = transport_with(game_mode: nil, edge: nil)
+    t.stub("GET", /\/ip\/#{BLOCK}\/mitigation$/, status: 404, body: %({"message":"not found"}))
     s = Beryl::CLI::OvhFirewall.state(build_fake_ovh_client(t), IP)
     s.game.present.should be_false
+    s.game.error.to_s.should contain "HTTP 404"
+    s.mitigation_error.to_s.should contain "HTTP 404"
+    text = Beryl::CLI::OvhFirewall.status_text(s)
+    text.should contain "mode pare-feu GAME non lu — OVH API GET /ip/141.94.97.138%2F32/game → HTTP 404"
+    text.should contain "pare-feu réseau absent"
+    text.should contain "absorption anti-DDoS non lue — OVH API GET /ip/141.94.97.138%2F32/mitigation → HTTP 404"
+    Beryl::CLI::OvhFirewall.to_change(s, true).should be_empty
     Beryl::CLI::OvhFirewall.to_change(s, false).should be_empty
   end
 
@@ -92,7 +100,7 @@ describe Beryl::CLI::OvhFirewall do
     out = io.to_s
     out.should contain "→ GET /ip/141.94.97.138%2F32/game/141.94.97.138\n{\n  \"firewallModeEnabled\": false,"
     out.should contain "→ GET /ip/141.94.97.138%2F32/firewall\n[]\n"
-    out.should contain "→ GET /ip/141.94.97.138%2F32/mitigation\n← erreur : "
+    out.should contain "→ GET /ip/141.94.97.138%2F32/mitigation\n[]\n"
     out.should contain %(→ PUT /ip/141.94.97.138%2F32/game/141.94.97.138 {"firewallModeEnabled":true}\nnull\n)
   end
 

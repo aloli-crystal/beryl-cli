@@ -42,13 +42,16 @@ module Beryl::CLI::OvhFirewall
     @@trace = io
   end
 
-  # Un filtre d'OVH sur une IP : absent (`present` faux), actif ou non
-  # (`enabled` nil si la réponse ne porte pas le champ).
-  record Filter, present : Bool, enabled : Bool?
+  # Un filtre d'OVH sur une IP : absent de la liste rendue par OVH (`present`
+  # faux), actif ou non (`enabled` nil si la réponse ne porte pas le champ).
+  # `error` : OVH a répondu 404 à la lecture, message tel quel ; rien n'est
+  # déduit (ni absent, ni coupé) et rien n'est changé.
+  record Filter, present : Bool, enabled : Bool?, error : String? = nil
 
   # Les deux filtres d'une IP, et l'absorption anti-DDoS (lecture seule :
-  # `mitigation` vrai si l'IP est en cours d'absorption, auto ou permanente).
-  record State, game : Filter, edge : Filter, mitigation : Bool
+  # `mitigation` vrai si l'IP est en cours d'absorption, auto ou permanente ;
+  # `mitigation_error` : réponse 404 d'OVH, telle quelle).
+  record State, game : Filter, edge : Filter, mitigation : Bool, mitigation_error : String? = nil
 
   # Bloc de l'IP dans le chemin de l'API (`141.94.97.138/32`, `/` encodé). Pur.
   def block(ip : String) : String
@@ -63,22 +66,25 @@ module Beryl::CLI::OvhFirewall
     "/ip/#{block(ip)}/firewall/#{ip}"
   end
 
-  # Mode pare-feu GAME : absent si l'IP n'est pas sous protection GAME.
+  # Mode pare-feu GAME : absent si l'IP n'est pas dans la liste d'OVH.
   def game(client : OvhApi::Client, ip : String) : Filter
-    listed = list(client, "/ip/#{block(ip)}/game")
+    listed, error = list(client, "/ip/#{block(ip)}/game")
+    return Filter.new(false, nil, error) if error
     return Filter.new(false, nil) unless listed.includes?(ip)
     Filter.new(true, call(client, "GET", game_path(ip)).try(&.["firewallModeEnabled"]?.try(&.as_bool?)))
   end
 
-  # Pare-feu réseau : absent s'il n'a jamais été créé pour l'IP.
+  # Pare-feu réseau : absent si l'IP n'est pas dans la liste d'OVH.
   def edge(client : OvhApi::Client, ip : String) : Filter
-    listed = list(client, "/ip/#{block(ip)}/firewall")
+    listed, error = list(client, "/ip/#{block(ip)}/firewall")
+    return Filter.new(false, nil, error) if error
     return Filter.new(false, nil) unless listed.includes?(ip)
     Filter.new(true, call(client, "GET", edge_path(ip)).try(&.["enabled"]?.try(&.as_bool?)))
   end
 
   def state(client : OvhApi::Client, ip : String) : State
-    State.new(game(client, ip), edge(client, ip), list(client, "/ip/#{block(ip)}/mitigation").includes?(ip))
+    mitigated, error = list(client, "/ip/#{block(ip)}/mitigation")
+    State.new(game(client, ip), edge(client, ip), mitigated.includes?(ip), error)
   end
 
   # Pose l'état voulu sur les filtres présents qui en diffèrent. Rend les
@@ -106,12 +112,18 @@ module Beryl::CLI::OvhFirewall
 
   # « mode pare-feu GAME actif, pare-feu réseau absent ». Pur.
   def status_text(current : State) : String
-    mitigation = current.mitigation ? I18n.t("ovh-firewall.mitigation.on") : I18n.t("ovh-firewall.mitigation.off")
+    mitigation = if error = current.mitigation_error
+                   I18n.t("ovh-firewall.mitigation.error", message: error)
+                 else
+                   current.mitigation ? I18n.t("ovh-firewall.mitigation.on") : I18n.t("ovh-firewall.mitigation.off")
+                 end
     [filter_text(I18n.t("ovh-firewall.filter.game"), current.game), filter_text(I18n.t("ovh-firewall.filter.edge"), current.edge), mitigation].join(", ")
   end
 
   private def filter_text(label : String, f : Filter) : String
-    status = if !f.present
+    status = if error = f.error
+               I18n.t("ovh-firewall.status.error", message: error)
+             elsif !f.present
                I18n.t("ovh-firewall.status.absent")
              else
                case f.enabled
@@ -123,11 +135,12 @@ module Beryl::CLI::OvhFirewall
     "#{label} #{status}" # i18n: format
   end
 
-  # Liste d'IP rendue par l'API ; 404 (IP hors de ce service) = liste vide.
-  private def list(client : OvhApi::Client, path : String) : Array(String)
-    call(client, "GET", path).try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
-  rescue OvhApi::NotFound
-    [] of String
+  # Liste d'IP rendue par l'API, et le message d'OVH s'il a répondu 404
+  # (liste alors vide, à ne pas lire comme « absent »).
+  private def list(client : OvhApi::Client, path : String) : {Array(String), String?}
+    {call(client, "GET", path).try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String, nil}
+  rescue ex : OvhApi::NotFound
+    {[] of String, ex.message.to_s}
   end
 
   # Appel à l'API ; en `--debug`, trace la requête puis la réponse (JSON

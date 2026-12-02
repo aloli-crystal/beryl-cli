@@ -535,6 +535,7 @@ ovh-firewall:
     game: "mode pare-feu GAME"
   missing_scope: "beryl : portée non précisée. USAGE : beryl ovh-firewall <portée> [on|off] [--apply]"
   mitigation:
+    error: "absorption anti-DDoS non lue — %{message}"
     "off": "absorption anti-DDoS au repos"
     "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
   no_ovh_server: "aucun serveur OVH avec `ovh.ipv4` (beryl info --refresh)"
@@ -546,6 +547,7 @@ ovh-firewall:
   state: "%{host} (%{ip}) : %{status}"
   status:
     absent: "absent"
+    error: "non lu — %{message}"
     "off": "coupé"
     "on": "actif"
     unknown: "illisible"
