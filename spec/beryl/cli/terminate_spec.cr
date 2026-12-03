@@ -71,6 +71,14 @@ describe Beryl::CLI::Terminate do
     Beryl::CLI::Terminate.action_text(done, true, "2026-11-30")[:change].should be_true
   end
 
+  it "plan --undo : un serveur expiré n'est plus rétabli par l'API" do
+    expired = billing(INFOS.sub(%("deleteAtExpiration":false), %("deleteAtExpiration":true)).sub(%("status":"ok"), %("status":"expired")))
+    e = Beryl::CLI::Terminate.action_text(expired, true, "2026-12-03")
+    e[:change].should be_false
+    e[:text].should contain "EXPIRÉ le 18/12/2026"
+    e[:text].should contain "espace client OVH"
+  end
+
   it "ligne d'état" do
     Beryl::CLI::Terminate.billing_text(billing(INFOS), "99.99").should eq \
       "échéance 18/12/2026, 99.99 €/mois HT, renouvellement automatique"

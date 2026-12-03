@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `terminate --undo` : serveur expiré reconnu (0.6.235)
+
+* Un serveur dont l'échéance est passée (statut `expired`) n'est plus
+  présenté comme rétablissable : OVH refuse alors la modification
+  (HTTP 460 « This service is expired »). beryl l'annonce et renvoie à
+  l'espace client OVH, sans appeler l'API.
+* Le plan d'un `--undo` dit « renouvellement à rétablir » au lieu de
+  « renouvellement rétabli », qui laissait croire l'opération déjà faite.
+
 === `os-upgrade` sur un groupe : niveau de correctif cible affiché (0.6.234)
 
 * Le tableau du parc affiche le niveau apporté par les correctifs
