@@ -330,7 +330,12 @@ module Beryl::CLI
     # modifiés ET de tous ceux qui en dépendent, de proche en proche (une
     # bibliothèque comme expat ou openssl met à jour le code de nginx, git…).
     # Un service qui tourne garde l'ancien code en mémoire tant qu'il n'est pas
-    # relancé. Lecture seule.
+    # relancé. Seuls les DÉMONS qui tournent sont relancés : un service activé
+    # dont `service <s> status` n'a pas répondu « running » avec succès
+    # (« is running as pid », « server is running » de pg_ctl…) — script
+    # sans démon comme clevis_zfs, qui redéverrouillait ses jeux de données en
+    # interrogeant Tang à chaque relance, upgrade du 3 déc. 2026 ; ou démon
+    # arrêté — sort préfixé de « ! » : signalé, jamais relancé. Lecture seule.
     def self.services_cmd(pkgs : Array(String)) : String
       <<-SH
         seen=" "
@@ -343,13 +348,29 @@ module Beryl::CLI
         done
         for p in $seen; do pkg query %Fp "$p" 2>/dev/null; done |
           sed -n 's|^/usr/local/etc/rc.d/||p' | sort -u |
-          while read -r s; do service "$s" enabled >/dev/null 2>&1 && echo "$s"; done
+          while read -r s; do
+            service "$s" enabled >/dev/null 2>&1 || continue
+            st=$(service "$s" status </dev/null 2>&1) || { echo "! $s"; continue; }
+            case "$st" in
+              *[Nn][Oo][Tt]" running"*) echo "! $s" ;;
+              *[Rr]unning*) echo "$s" ;;
+              *) echo "! $s" ;;
+            esac
+          done
         SH
     end
 
-    def self.affected_services(shell : Beryl::Apply::Shell, pkgs : Array(String)) : Array(String)
-      return [] of String if pkgs.empty?
-      shell.exec(services_cmd(pkgs), raise_on_error: false).stdout.lines.map(&.strip).reject(&.empty?)
+    # Sortie de `services_cmd` → {démons à relancer, services sans démon en
+    # cours (« ! s »)}. Pur.
+    def self.split_services(output : String) : {Array(String), Array(String)}
+      lines = output.lines.map(&.strip).reject(&.empty?)
+      idle = lines.select(&.starts_with?("! ")).map { |l| l[2..].strip }
+      {lines.reject(&.starts_with?("! ")), idle}
+    end
+
+    def self.affected_services(shell : Beryl::Apply::Shell, pkgs : Array(String)) : {Array(String), Array(String)}
+      return {[] of String, [] of String} if pkgs.empty?
+      split_services(shell.exec(services_cmd(pkgs), raise_on_error: false).stdout)
     end
 
     # « Number of packages to be upgraded: 7 » (+ installed/reinstalled) → 7.
@@ -819,7 +840,10 @@ module Beryl::CLI
     private def self.restart_services(h, shell, changed : Array(String), apply : Bool, restart : Bool) : NamedTuple(failed: Array(String), note: String)
       none = {failed: [] of String, note: ""}
       return none if changed.empty?
-      services = affected_services(shell, changed)
+      services, idle = affected_services(shell, changed)
+      unless idle.empty?
+        PkgOps.log("upgrade", "#{h.short_name} : non relancé(s), aucun démon en cours : #{idle.join(", ")}")
+      end
       return none if services.empty?
       unless apply && restart
         why = apply ? "--no-restart" : "dry-run"

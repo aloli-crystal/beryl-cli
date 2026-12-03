@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `upgrade` : seuls les démons qui tournent sont relancés (0.6.229)
+
+* Un service activé touché par une mise à jour n'est relancé que si
+  `service <s> status` répond « running » avec succès (« is running as
+  pid », « server is running » de pg_ctl). Les autres sont signalés
+  (« non relancé(s), aucun démon en cours : … »), jamais relancés :
+  scripts sans démon comme `clevis_zfs`, qui redéverrouillait ses jeux
+  de données en interrogeant Tang à chaque upgrade (han, hoth, kamino,
+  scarif le 3 déc. 2026), et démons arrêtés, que l'upgrade ne démarre
+  plus.
+
 === `service-restart` : socat relancé par `stop` puis `start` (0.6.228)
 
 * La primitive `service-restart` suit la même règle que la relance de

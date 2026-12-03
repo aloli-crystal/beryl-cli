@@ -174,14 +174,18 @@ describe Beryl::CLI::Upgrade do
 end
 
 # Joue `services_cmd` avec de faux `pkg` (dépendances inverses, fichiers) et
-# `service` (activés). `rdeps` : paquet → paquets qui en dépendent ;
-# `files` : paquet → fichiers installés ; `enabled` : services activés.
+# `service` (activés, état). `rdeps` : paquet → paquets qui en dépendent ;
+# `files` : paquet → fichiers installés ; `enabled` : services activés ;
+# `status` : service → {code, réponse} de `service <s> status` (absent : un
+# démon qui tourne).
 private def services_with_fakes(pkgs : Array(String), rdeps : Hash(String, Array(String)),
-                                files : Hash(String, Array(String)), enabled : Array(String)) : Array(String)
+                                files : Hash(String, Array(String)), enabled : Array(String),
+                                status : Hash(String, {Int32, String}) = {} of String => {Int32, String}) : Array(String)
   dir = File.tempname("beryl-fake-svc")
   Dir.mkdir_p(dir)
   rdeps.each { |p, l| File.write(File.join(dir, "rdeps-#{p}"), l.join("\n") + "\n") }
   files.each { |p, l| File.write(File.join(dir, "files-#{p}"), l.join("\n") + "\n") }
+  status.each { |svc, (code, text)| File.write(File.join(dir, "status-#{svc}"), "#{code}\n#{text}\n") }
   File.write(File.join(dir, "pkg"), <<-SH)
     #!/bin/sh
     # pkg query %rn <p> | pkg query %Fp <p>
@@ -192,6 +196,11 @@ private def services_with_fakes(pkgs : Array(String), rdeps : Hash(String, Array
     SH
   File.write(File.join(dir, "service"), <<-SH)
     #!/bin/sh
+    if [ "$2" = status ]; then
+      f="#{dir}/status-$1"
+      [ -f "$f" ] || { echo "$1 is running as pid 42."; exit 0; }
+      tail -n +2 "$f"; exit "$(head -1 "$f")"
+    fi
     case " #{enabled.join(" ")} " in *" $1 "*) exit 0 ;; esac
     exit 1
     SH
@@ -246,6 +255,26 @@ describe "Beryl::CLI::Upgrade, services touchés" do
       files: {"a" => %w[/usr/local/etc/rc.d/monit], "b" => %w[/usr/local/etc/rc.d/postgresql]},
       enabled: %w[postgresql],
     ).should eq(%w[postgresql])
+  end
+
+  it "marque « ! » les services sans démon en cours (clevis_zfs, démon arrêté), garde pg_ctl" do
+    services_with_fakes(
+      %w[lib],
+      rdeps: {"lib" => %w[clevis-zfs postgresql18-server nginx]},
+      files: {"clevis-zfs"          => %w[/usr/local/etc/rc.d/clevis_zfs],
+              "postgresql18-server" => %w[/usr/local/etc/rc.d/postgresql],
+              "nginx"               => %w[/usr/local/etc/rc.d/nginx]},
+      enabled: %w[clevis_zfs nginx postgresql],
+      status: {"clevis_zfs" => {0, "clevis_zfs: zdata keystatus=available"},
+               "nginx"      => {1, "nginx is not running."},
+               "postgresql" => {0, "pg_ctl: server is running (PID: 7)"}},
+    ).should eq(["! clevis_zfs", "! nginx", "postgresql"])
+  end
+
+  it "split_services : démons à relancer, puis services signalés" do
+    daemons, idle = Beryl::CLI::Upgrade.split_services("monit\n! clevis_zfs\nnginx\n\n")
+    daemons.should eq(["monit", "nginx"])
+    idle.should eq(["clevis_zfs"])
   end
 end
 
