@@ -9,6 +9,13 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `os-install` : clé publique en `nom.pub` (0.7.1)
+
+* La clé publique est aussi cherchée en `nom.pub` pour une clé privée
+  `nom.key` (convention des clés de beryl, `ovh.ssh_key_name`), et plus
+  seulement en `nom.key.pub` : sans cela, `--os` s'arrêtait sur « clé
+  publique introuvable ».
+
 === Hôte porteur Linux installé par beryl ; Debian et Ubuntu (0.7.0)
 
 * Nouvelle commande `beryl os-install <host>` : installe un système

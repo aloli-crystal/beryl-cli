@@ -164,9 +164,18 @@ module Beryl::CLI::OsInstall
 
   # Clé publique associée à la clé privée de la fiche, nil si absente.
   def self.public_key(identity_file : String?) : String?
-    path = identity_file.try { |f| "#{f}.pub" }
-    return unless path && File.exists?(path)
-    File.read(path).strip.presence
+    return unless f = identity_file
+    path = public_key_paths(f).find { |p| File.exists?(p) }
+    path.try { |p| File.read(p).strip.presence }
+  end
+
+  # Chemins possibles de la clé publique : `<clé>.pub` (ssh-keygen), puis
+  # `.key` remplacé par `.pub` (convention du KeyStore de beryl :
+  # `nom.key` + `nom.pub`). Pur.
+  def self.public_key_paths(identity_file : String) : Array(String)
+    paths = ["#{identity_file}.pub"]
+    paths << identity_file.rchop(".key") + ".pub" if identity_file.ends_with?(".key")
+    paths
   end
 
   # Étapes de `install/status` (`progress`) → {libellé, état}. Pur.

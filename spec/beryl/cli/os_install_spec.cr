@@ -44,13 +44,15 @@ describe Beryl::CLI::OsInstall do
       %({"customizations":{"hostname":"ren.example.net","sshKey":"ssh-ed25519 AAAA admin"},"operatingSystem":"debian13_64"}))
   end
 
-  it "clé publique : <identity_file>.pub, nil si absente" do
+  it "clé publique : <identity_file>.pub, sinon nom.key → nom.pub, nil si absente" do
     dir = File.tempname("os-install")
     Dir.mkdir(dir)
     File.write(File.join(dir, "id.pub"), "ssh-ed25519 AAAA admin\n")
     Beryl::CLI::OsInstall.public_key(File.join(dir, "id")).should eq("ssh-ed25519 AAAA admin")
     Beryl::CLI::OsInstall.public_key(File.join(dir, "absente")).should be_nil
     Beryl::CLI::OsInstall.public_key(nil).should be_nil
+    File.write(File.join(dir, "pne.pub"), "ssh-ed25519 BBBB pne\n")
+    Beryl::CLI::OsInstall.public_key(File.join(dir, "pne.key")).should eq("ssh-ed25519 BBBB pne")
   ensure
     FileUtils.rm_rf(dir) if dir
   end
