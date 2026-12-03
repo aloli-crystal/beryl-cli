@@ -926,12 +926,14 @@ module Beryl::CLI
           io << "====\n\n"
         end
 
-        net_hosts = hosts.select { |h| h.ovh_ipv4 || h.ovh_ipv6 || h.vrack_ip }
+        net_hosts = hosts.select { |h| h.ovh_service_name || h.ovh_ipv4 || h.ovh_ipv6 || h.vrack_ip }
         unless net_hosts.empty?
-          io << "== Réseau\n\n[options=\"header\",cols=\"2,2,3,2,2\"]\n|===\n"
-          io << "| Host | IPv4 publique | IPv6 publique | vRack | Accès SSH\n\n"
+          # « Nom OVH » : `ovh.service_name` (ns….eu), le nom du serveur dans le
+          # manager et les tickets OVH, distinct du FQDN.
+          io << "== Réseau\n\n[options=\"header\",cols=\"2,3,2,3,2,2\"]\n|===\n"
+          io << "| Host | Nom OVH | IPv4 publique | IPv6 publique | vRack | Accès SSH\n\n"
           net_hosts.each do |h|
-            io << "| #{h.short_name} | #{h.ovh_ipv4 || "—"} | #{h.ovh_ipv6 || "—"} "
+            io << "| #{h.short_name} | #{esc.call(h.ovh_service_name || "—")} | #{h.ovh_ipv4 || "—"} | #{h.ovh_ipv6 || "—"} "
             io << "| #{h.vrack_ip || "—"} | #{esc.call(adoc_role(h))}\n"
           end
           io << "|===\n\n"

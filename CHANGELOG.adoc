@@ -9,6 +9,13 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `info --adoc` : nom OVH des serveurs dans le tableau Réseau (0.6.230)
+
+* Colonne « Nom OVH » (`ovh.service_name`, ex. `ns1234.ip-51-83-6.eu`)
+  en deuxième position du tableau Réseau de l'inventaire AsciiDoc/PDF :
+  le nom du serveur dans le manager et les tickets d'OVH, à côté du
+  nom court.
+
 === `upgrade` : seuls les démons qui tournent sont relancés (0.6.229)
 
 * Un service activé touché par une mise à jour n'est relancé que si

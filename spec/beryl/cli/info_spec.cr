@@ -31,7 +31,8 @@ describe Beryl::CLI::Info do
       out.should contain("| infohw | apps-crystal |") # rôle fonctionnel
       out.should contain("16RA09")                    # rack
       out.should contain("== Réseau")
-      out.should contain("| Host | IPv4 publique | IPv6 publique | vRack | Accès SSH")
+      out.should contain("| Host | Nom OVH | IPv4 publique | IPv6 publique | vRack | Accès SSH")
+      out.should contain("| infohw | ns999.eu | 1.2.3.4 |") # nom OVH (ovh.service_name) en colonne 2
       out.should contain("1.2.3.4")
       out.should contain("2001:db8::1")
       out.should contain("89.99 €")                   # prix lu depuis un NOMBRE YAML (pas une chaîne)
