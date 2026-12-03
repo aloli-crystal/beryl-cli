@@ -9,6 +9,19 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `upgrade` : socat relancé par `stop` puis `start` (0.6.227)
+
+* Le script rc de socat refuse `restart` sans nom d'instance dès que
+  `/usr/local/etc/socat-instances.conf` existe : le canari de
+  `beryl upgrade` échouait et annulait tout le reste du parc. socat est
+  désormais relancé par `stop` puis `start`, qui passent sur toutes ses
+  instances (`STOP_THEN_START`) ; l'échec d'un `stop` (service déjà
+  arrêté) n'est pas compté.
+* Journaux de session lisibles : shard `session-log` 0.1.2, qui retire en
+  fin de session les `\r` de fin de ligne laissés par `script(1)`, réduit
+  les lignes réécrites sur place à leur dernier état et applique les
+  retours arrière.
+
 === `build-status --bench` : passage remis ou interrompu (0.6.223)
 
 * Banc au repos dont le dernier passage s'est arrêté avant sa fin (remis

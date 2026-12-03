@@ -108,6 +108,16 @@ describe Beryl::CLI::Upgrade do
     end
   end
 
+  describe ".restart_actions" do
+    it "socat : stop puis start (restart refusé sans nom d'instance)" do
+      Beryl::CLI::Upgrade.restart_actions("socat").should eq(["stop", "start"])
+    end
+
+    it "les autres services : restart" do
+      Beryl::CLI::Upgrade.restart_actions("monit").should eq(["restart"])
+    end
+  end
+
   describe ".new_packages" do
     it "seulement la section des nouveaux paquets" do
       output = <<-OUT

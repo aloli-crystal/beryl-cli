@@ -38,7 +38,7 @@ shards:
 
   session-log:
     git: https://github.com/aloli-crystal/session-log.git
-    version: 0.1.0+git.commit.a7f55b81d8a680f4d16cdfb51df245e6883e6f01
+    version: 0.1.2+git.commit.e3a84cf3833039b5de6939ca1bf340e3f33c9b7e
 
   silex:
     git: https://github.com/aloli-crystal/silex.git
