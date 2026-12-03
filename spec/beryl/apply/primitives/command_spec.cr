@@ -198,6 +198,20 @@ LOGIN_SHELLS.each do |login|
   end
 end
 
+describe "Beryl::Apply::Primitive.broken_probe?, messages de tcsh" do
+  it "reconnaît les erreurs de csh en anglais comme en français (locale)" do
+    {"Unmatched '''.\n", "''' sans correspondance.\nNom de variable incorrect.\n",
+     "foo: Commande introuvable.\n", "Il manque un nom pour rediriger.\n"}.each do |err|
+      Beryl::Apply::Primitive.broken_probe?(1, err).should be_true
+    end
+  end
+
+  it "une réponse « non » ordinaire n'est pas une erreur du shell" do
+    Beryl::Apply::Primitive.broken_probe?(1, "").should be_false
+    Beryl::Apply::Primitive.broken_probe?(1, "Pas de correspondance\n").should be_false
+  end
+end
+
 describe "Beryl::Apply::Command, ancienne ligne sous csh" do
   if Process.find_executable("csh")
     it "l'ancienne ligne (`sudo sh -c '<multi-ligne>'`) casse bien sous csh" do

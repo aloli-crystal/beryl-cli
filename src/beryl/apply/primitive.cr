@@ -294,7 +294,11 @@ module Beryl::Apply
     # Messages d'erreur du shell lui-même (sh FreeBSD, et csh quand il lit la
     # ligne — cas réel sur qwerty, 14 oct. 2026). Une sonde ou une garde
     # légitime ne les produit pas en répondant « non ».
-    SHELL_ERROR_RE = /Unmatched ['"`]|Illegal variable name|Command not found|Syntax error|Bad substitution|Missing name for redirect|Undefined variable|parameter (null or )?not set/i
+    #
+    # tcsh traduit les siens selon la locale : messages français repris de
+    # `contrib/tcsh/nls/french/set1` de FreeBSD (CI FreeBSD, 3 déc. 2026 :
+    # « ''' sans correspondance. », « Nom de variable incorrect. »).
+    SHELL_ERROR_RE = /Unmatched ['"`]|Illegal variable name|Command not found|Syntax error|Bad substitution|Missing name for redirect|Undefined variable|parameter (null or )?not set|['"`] sans correspondance|Nom de variable incorrect|Commande introuvable|Erreur de syntaxe|Il manque un nom pour rediriger|Variable pas définie/i
 
     # Vrai si la commande ne s'est pas exécutée correctement (≠ « non ») :
     # l'étape doit alors être FAILED, jamais un « would apply » muet.

@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Erreurs de csh reconnues en français ; CI rétablie (0.6.233)
+
+* Une ligne cassée par csh est reconnue aussi quand tcsh parle français
+  (« `''' sans correspondance.` », « `Nom de variable incorrect.` »,
+  « `Commande introuvable.` »…, d'après le catalogue français de tcsh) :
+  l'étape échoue au lieu de passer pour une réponse « non ».
+* Deux remarques d'Ameba corrigées (`return nil`, `%w(…)`) : elles
+  bloquaient la CI Linux depuis le 1ᵉʳ décembre.
+
 === VM FreeBSD installée en pkgbase ; ssh et `os-upgrade` plus robustes (0.6.232)
 
 * Nouvelle primitive `freebsd-vm-disk` (Linux) : installe le disque

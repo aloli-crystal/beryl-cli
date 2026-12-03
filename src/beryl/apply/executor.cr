@@ -355,7 +355,7 @@ module Beryl::Apply
 
     # Liste `[valeur, admise…]` d'une option ; au moins deux éléments.
     private def self.eq_list(params : Hash(String, YAML::Any), key : String) : Array(String)?
-      return nil unless raw = params[key]?
+      return unless raw = params[key]?
       list = raw.as_a?.try(&.map { |v| v.as_s? || v.raw.to_s })
       raise Recipe::InvalidRecipe.new(I18n.t("sync.bad_eq_list", option: key, value: raw.to_json)) unless list && list.size >= 2
       list

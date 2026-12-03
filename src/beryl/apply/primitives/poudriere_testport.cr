@@ -354,7 +354,7 @@ module Beryl::Apply
       changed = files.keys.select do |path|
         shell.exec("cat #{Process.quote(path)} 2>/dev/null", raise_on_error: false).stdout != files[path][0]
       end
-      force = params["force"]?.try { |v| v.as_bool? || %w(true 1 yes oui).includes?(v.as_s?.try(&.strip.downcase) || "") } || false
+      force = params["force"]?.try { |v| v.as_bool? || %w[true 1 yes oui].includes?(v.as_s?.try(&.strip.downcase) || "") } || false
       stale = stale_jails(shell, b)
       if changed.empty? && stale.empty? && !force
         return StepResult.skipped("banc #{b.name} en place (passage « #{b.schedule} ») — résultats : #{dir}/summary")
