@@ -793,7 +793,7 @@ terminate:
   plan:
     already_renewed: "déjà renouvelé, rien à rétablir"
     already_terminated: "déjà résilié, supprimé le %{date}"
-    expired: "EXPIRÉ le %{date} : l'API ne rétablit plus rien — renouvellement par l'espace client OVH, tant que le serveur n'est pas supprimé"
+    expired: "EXPIRÉ le %{date} : l'API ne rétablit plus rien — à repayer dans l'espace client OVH (renouvellement), tant que le serveur n'est pas supprimé"
     refused: "REFUSÉ par OVH (canDeleteAtExpiration : false) — résiliation par le manager"
     would_restore: "renouvellement à rétablir (plus de suppression le %{date})"
     would_terminate: "ne serait plus renouvelé : supprimé le %{date}"

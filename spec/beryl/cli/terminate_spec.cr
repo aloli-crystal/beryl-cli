@@ -76,7 +76,7 @@ describe Beryl::CLI::Terminate do
     e = Beryl::CLI::Terminate.action_text(expired, true, "2026-12-03")
     e[:change].should be_false
     e[:text].should contain "EXPIRÉ le 18/12/2026"
-    e[:text].should contain "espace client OVH"
+    e[:text].should contain "à repayer dans l'espace client OVH"
   end
 
   it "ligne d'état" do

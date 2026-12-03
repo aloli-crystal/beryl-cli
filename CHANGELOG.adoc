@@ -9,6 +9,12 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `terminate --undo` : un serveur expiré est à repayer (0.6.236)
+
+* Le message d'un serveur expiré précise qu'il faut le repayer dans
+  l'espace client OVH : le renouvellement d'un serveur échu n'est pas
+  gratuit (constaté le 3 déc. 2026).
+
 === `terminate --undo` : serveur expiré reconnu (0.6.235)
 
 * Un serveur dont l'échéance est passée (statut `expired`) n'est plus

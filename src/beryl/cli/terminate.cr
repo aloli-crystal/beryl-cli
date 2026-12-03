@@ -190,7 +190,8 @@ module Beryl::CLI::Terminate
     if undo
       return {text: I18n.t("terminate.plan.already_renewed"), change: false} unless b.delete_at_expiration
       # Échéance passée : OVH refuse le PUT (HTTP 460 « This service is
-      # expired », qui et ren, 3 déc. 2026) ; seul le manager renouvelle.
+      # expired », qui et ren, 3 déc. 2026) ; seul le manager renouvelle,
+      # contre un nouveau paiement.
       return {text: I18n.t("terminate.plan.expired", date: I18n.date(b.expiration)), change: false} if b.status == "expired"
       return {text: I18n.t("terminate.plan.would_restore", date: I18n.date(b.expiration)), change: true}
     end
