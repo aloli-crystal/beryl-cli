@@ -61,7 +61,7 @@ module Beryl::CLI::SessionLog
 
   # Sous-commandes en essai à blanc par défaut (`--apply` pour agir).
   DRY_RUN_BY_DEFAULT = {"sync", "boot-hd", "bootstrap", "dns", "headscale-authkey",
-                        "lock", "monitoring", "os-upgrade", "ovh-credentials", "ovh-firewall", "pg-upgrade", "reboot", "rescue", "scaleway-reinstall", "scan", "ssh-config",
+                        "lock", "monitoring", "os-install", "os-upgrade", "ovh-credentials", "ovh-firewall", "pg-upgrade", "reboot", "rescue", "scaleway-reinstall", "scan", "ssh-config",
                         "tang-enroll", "terminate", "unlock", "upgrade", "vrack", "wipe"}
 
   # Libellé de la commande dans le nom du journal : `upgrade-dry-run` pour un

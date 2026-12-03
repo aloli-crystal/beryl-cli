@@ -199,6 +199,7 @@ cli:
     list-hosts: "Liste les hôtes de toutes les sociétés"
     lock: "Verrouille les pools chiffrés (unload-key + export) — inverse d'unlock"
     monitoring: "Monitoring OVH des serveurs (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"
+    os-install: "Installe un Linux du catalogue OVH sur un serveur dédié en os: linux (--list ; DRY-RUN par défaut, --apply EFFACE le disque)"
     os-upgrade: "Met à jour le système FreeBSD (correctifs via --apply ; runbook pour une montée de release)"
     ovh-credentials: "Révoque chez OVH les anciennes clés de beryl (toutes sauf celle du coffre) — DRY-RUN par défaut, --apply pour exécuter"
     ovh-firewall: "Filtres réseau d'OVH (mode pare-feu GAME, pare-feu réseau) : état ; on/off — DRY-RUN par défaut, --apply pour exécuter"
@@ -511,6 +512,44 @@ monitoring:
   values_label: "états"
   would_disable: "%{host} : %{status} → serait coupé"
   would_enable: "%{host} : %{status} → serait activé"
+os-install:
+  api_error: "beryl os-install : erreur API OVH — %{message}"
+  cancelled: "beryl os-install : annulé (réponse %{answer})."
+  confirm:
+    prompt: "Tapez OUI ou YES en toutes lettres pour confirmer :"
+    warning: "TOUT LE DISQUE de %{host} (%{sn}) sera EFFACÉ."
+  done: "%{host} : installation terminée — `beryl sync %{short}` (à blanc d'abord)."
+  dry_run_hint: "(dry-run) Pour installer (le disque est EFFACÉ) : beryl os-install %{short} --os %{template} --apply"
+  failed: "beryl os-install : %{host} — tâche %{task} en échec (%{status})."
+  list:
+    one: "%{host} (%{sn}) : %{count} modèle compatible"
+    other: "%{host} (%{sn}) : %{count} modèles compatibles"
+  missing_key: "beryl os-install : %{host} — clé publique introuvable (`identity_file` de la fiche + `.pub`)."
+  missing_os: "beryl os-install : --os MODÈLE manquant (`beryl os-install %{short} --list` pour les connaître)."
+  missing_scope: "beryl : serveur non précisé. USAGE : beryl os-install <host> [--list] [--os MODÈLE] [--apply]"
+  no_task: "beryl os-install : réponse d'OVH sans taskId : %{response}"
+  not_ovh: "pas un serveur OVH"
+  one_host: "beryl os-install : un seul serveur à la fois (%{count} dans « %{scope} »). Rien n'est lancé."
+  option:
+    apply: "Installe réellement (sinon : dry-run, affiche la requête)"
+    list: "Modèles compatibles avec le serveur (lecture seule)"
+    os: "Modèle à installer (ex. debian13_64, voir --list)"
+  plan:
+    details: "  nom d'hôte %{host}, clé %{ssh_key}, partitionnement du modèle"
+    title: "%{host} (%{sn}) : installation de %{template}"
+  refusal:
+    not_linux: "la fiche déclare os: %{os} (os-install n'efface qu'un serveur en `os: linux`)"
+    protected: "serveur protégé (protected: true)"
+    template: "modèle %{template} absent des modèles compatibles (voir --list)"
+  refused: "beryl os-install : %{host} — %{reason}. Rien n'est lancé."
+  started: "%{host} : installation lancée (tâche %{task}), suivi toutes les %{seconds} s…"
+  step: "%{host} : %{label} — %{status}"
+  timeout: "beryl os-install : %{host} — toujours en cours après %{minutes} min (tâche %{task}, %{status}) ; suivi abandonné, l'installation continue chez OVH."
+  usage: |-
+    USAGE : beryl os-install <host> [--list] [--os MODÈLE] [--apply]
+
+    Installe un système Linux du catalogue OVH sur un serveur dédié
+    (fiche en `os: linux`). DESTRUCTIF avec --apply : le disque est effacé.
 os-upgrade:
   option:
     apply: "Exécute (repoint + pkg upgrade). S'arrête AVANT le reboot sauf --reboot"
@@ -591,6 +630,10 @@ pg-upgrade:
     no-dump: "Pas de sauvegarde pg_dumpall préalable (déconseillé)"
     stop-services: "Services clients à arrêter avant / relancer après (séparés par des virgules)"
     to: "Majeure cible (ex. 19 ; défaut : la plus récente du dépôt)"
+pkg-install:
+  no_list: "pkg-install : aucune liste pour %{manager} (listes données : %{given})"
+  no_manager: "pkg-install : ni zypper ni apt-get (Linux : SUSE, Debian ou Ubuntu seulement)"
+  unknown_managers: "pkg-install : gestionnaire(s) inconnu(s) %{unknown} (attendus : %{expected})"
 prep-rescue:
   option:
     bind: "Adresse d'écoute (défaut : %{default_bind})"

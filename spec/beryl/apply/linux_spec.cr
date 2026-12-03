@@ -70,10 +70,10 @@ describe "beryl sync sous Linux" do
       shell.ran?(/pkg install/).should be_false
     end
 
-    it "refuse une distribution sans zypper" do
+    it "refuse une distribution sans zypper ni apt-get" do
       shell = FakeShell.new
-      shell.stub(/command -v zypper/, exit_code: 1)
-      expect_raises(Beryl::Apply::Primitive::PrimitiveError, /zypper/) do
+      shell.stub(/command -v (zypper|apt-get)/, exit_code: 1)
+      expect_raises(Beryl::Apply::Primitive::PrimitiveError, /ni zypper ni apt-get/) do
         prim("pkg-install").apply(shell, apply_params("packages: [podman]"), dry_run: false, context: linux_ctx)
       end
     end

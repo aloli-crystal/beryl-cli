@@ -9,6 +9,29 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Hôte porteur Linux installé par beryl ; Debian et Ubuntu (0.7.0)
+
+* Nouvelle commande `beryl os-install <host>` : installe un système
+  Linux du catalogue OVH sur un serveur dédié, par l'API
+  (`POST /dedicated/server/{sn}/reinstall`), pour l'hôte porteur d'une
+  VM FreeBSD (recette `kvm-freebsd-guest`).
+** `--list` : modèles compatibles avec le serveur (lecture seule) ;
+** `--os MODÈLE` : requête qui serait envoyée (essai à blanc) ;
+** `--apply` : demande de taper OUI (le disque est effacé), lance
+   l'installation et la suit étape par étape jusqu'au bout.
+** Nom d'hôte et clé SSH (`<identity_file>.pub`) tirés de la fiche ;
+   partitionnement du modèle.
+** Refusée sur une fiche qui n'est pas en `os: linux` et sur un
+   serveur `protected: true` : un serveur FreeBSD n'est jamais effacé
+   par erreur.
+* `pkg-install` sous Linux : apt (Debian, Ubuntu) à côté de zypper
+  (SUSE), choisi selon le serveur. Catalogue rafraîchi avant
+  l'installation, paquets installés lus par `dpkg-query`.
+* `pkg-install` accepte une liste de paquets par gestionnaire
+  (`packages: { apt: […], zypper: […] }`) quand les noms diffèrent ;
+  une liste absente pour le gestionnaire du serveur fait échouer
+  l'étape.
+
 === `terminate --undo` : un serveur expiré est à repayer (0.6.236)
 
 * Le message d'un serveur expiré précise qu'il faut le repayer dans

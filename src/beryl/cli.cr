@@ -32,6 +32,7 @@ require "./cli/headscale_authkey"
 require "./cli/ssh_config"
 require "./cli/host_keys_import"
 require "./cli/pkg_ops"
+require "./cli/os_install"
 require "./cli/os_upgrade"
 require "./cli/build_status"
 require "./cli/pg_upgrade"
@@ -181,6 +182,7 @@ module Beryl::CLI
     when "headscale-authkey"  then Beryl::CLI::HeadscaleAuthkey.run(config_root, sub_args)
     when "update"             then Beryl::CLI::Update.run(config_root, sub_args)
     when "upgrade"            then Beryl::CLI::Upgrade.run(config_root, sub_args)
+    when "os-install"         then Beryl::CLI::OsInstall.run(config_root, sub_args)
     when "os-upgrade"         then Beryl::CLI::OsUpgrade.run(config_root, sub_args)
     when "ovh-credentials"    then Beryl::CLI::OvhCredentials.run(config_root, sub_args)
     when "ovh-firewall"       then Beryl::CLI::OvhFirewall.run(config_root, sub_args)
@@ -217,6 +219,7 @@ module Beryl::CLI
     {"list-hosts", "ls", I18n.t("cli.subcommand.list-hosts")},
     {"lock", "l", I18n.t("cli.subcommand.lock")},
     {"monitoring", "mo", I18n.t("cli.subcommand.monitoring")},
+    {"os-install", "", I18n.t("cli.subcommand.os-install")},
     {"os-upgrade", "", I18n.t("cli.subcommand.os-upgrade")},
     {"ovh-credentials", "", I18n.t("cli.subcommand.ovh-credentials")},
     {"ovh-firewall", "", I18n.t("cli.subcommand.ovh-firewall")},
