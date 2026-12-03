@@ -262,7 +262,7 @@ module Beryl::CLI::OsUpgrade
     states.map do |st|
       next "  #{st.fqdn} : #{st.note}" if st.note == NOTE_SKIPPED
       ver = st.current ? (st.target ? "#{st.current} → #{st.target}" : st.current.not_nil!) : "—"
-      "  #{st.fqdn.ljust(w)}  #{ver.ljust(26)}  #{st.note}"
+      "  #{st.fqdn.ljust(w)}  #{ver.ljust(36)}  #{st.note}"
     end.join("\n")
   end
 
@@ -304,15 +304,19 @@ module Beryl::CLI::OsUpgrade
     up_needed = Beryl::FreebsdRelease.version_key(target) > {cur_major, cur_minor} || !to.nil?
     return HostState.new(host.fqdn, true, cur_raw, target, "#{NOTE_UP}#{via}") if up_needed
     shell = Beryl::Apply.root_shell(host.connection(user), user)
-    case n = Beryl::CLI::Upgrade.base_pending(shell)
-    when nil then HostState.new(host.fqdn, true, cur_raw, target, "#{NOTE_OK} (release ; correctifs non vérifiés, pas en pkgbase)#{via}")
+    # Sans montée, la cible n'est affichée que pour des correctifs, au niveau
+    # qu'ils apportent (« p7 → 15.1-RELEASE-p8 ») : « → 15.1 » laissait croire
+    # à un retour en arrière (production, 3 déc. 2026).
+    plan = Beryl::CLI::Upgrade.base_plan(shell)
+    case n = plan.try { |p| Beryl::CLI::Upgrade.pending_count(p) }
+    when nil then HostState.new(host.fqdn, true, cur_raw, nil, "#{NOTE_OK} (release ; correctifs non vérifiés, pas en pkgbase)#{via}")
     when 0
       if (k = pending_kernel(shell))
-        HostState.new(host.fqdn, true, cur_raw, target, "noyau #{k[:installed]} installé — #{NOTE_REBOOT}#{via}")
+        HostState.new(host.fqdn, true, cur_raw, nil, "noyau #{k[:installed]} installé — #{NOTE_REBOOT}#{via}")
       else
-        HostState.new(host.fqdn, true, cur_raw, target, "#{NOTE_OK}#{via}")
+        HostState.new(host.fqdn, true, cur_raw, nil, "#{NOTE_OK}#{via}")
       end
-    else HostState.new(host.fqdn, true, cur_raw, target, "#{n} paquet(s) de base — #{NOTE_PATCH}#{via}")
+    else HostState.new(host.fqdn, true, cur_raw, plan.try { |p| patch_target(p) } || target, "#{n} paquet(s) de base — #{NOTE_PATCH}#{via}")
     end
   rescue ex
     HostState.new(host.fqdn, false, nil, nil, "erreur : #{ex.message}")
@@ -676,6 +680,18 @@ module Beryl::CLI::OsUpgrade
     m = s.match(/(\d+)\.(\d+)(?:-RELEASE)?(?:-p(\d+))?/)
     return unless m
     {m[1].to_i, m[2].to_i, m[3]?.try(&.to_i)}
+  end
+
+  # Niveau de correctif apporté par un plan `pkg upgrade -n` du dépôt de base :
+  # la plus haute version d'arrivée des paquets FreeBSD-* (« 15.1p8 » →
+  # « 15.1-RELEASE-p8 », « 15.2 » → « 15.2-RELEASE »). Un correctif ne
+  # touche pas tous les paquets, d'où le maximum. nil si aucun. Pur.
+  def self.patch_target(plan : String) : String?
+    best = plan.scan(/^\s+FreeBSD-\S+: \S+ -> (\d+)\.(\d+)(?:p(\d+))?/m)
+      .max_of? { |m| {m[1].to_i, m[2].to_i, (m[3]? || "0").to_i} }
+    return unless best
+    major, minor, patch = best
+    patch > 0 ? "#{major}.#{minor}-RELEASE-p#{patch}" : "#{major}.#{minor}-RELEASE"
   end
 
   # Nom de branche pkgbase pour une release X.Y (« 15.1 » → « base_release_1 »).

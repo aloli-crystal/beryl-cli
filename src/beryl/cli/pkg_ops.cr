@@ -295,11 +295,16 @@ module Beryl::CLI
     # Nombre de paquets du système de base en attente (lecture seule), nil si
     # le serveur n'est pas en pkgbase ou si la sonde échoue.
     def self.base_pending(shell : Beryl::Apply::Shell) : Int32?
+      base_plan(shell).try { |plan| pending_count(plan) }
+    end
+
+    # Plan de `pkg upgrade -n` sur le dépôt de base (lecture seule), nil si le
+    # serveur n'est pas en pkgbase ou si la sonde échoue.
+    def self.base_plan(shell : Beryl::Apply::Shell) : String?
       return unless shell.exec("pkg query %n FreeBSD-runtime", raise_on_error: false).stdout.strip == "FreeBSD-runtime"
       # Catalogue du dépôt de base rafraîchi d'abord : sinon le décompte vient d'un
       # catalogue périmé (cas du résumé de flotte d'`os-upgrade`).
-      res = shell.exec("IGNORE_OSVERSION=yes pkg update -q -r #{BASE_REPO} >/dev/null 2>&1; IGNORE_OSVERSION=yes pkg upgrade -n -r #{BASE_REPO}", raise_on_error: false)
-      pending_count(res.stdout)
+      shell.exec("IGNORE_OSVERSION=yes pkg update -q -r #{BASE_REPO} >/dev/null 2>&1; IGNORE_OSVERSION=yes pkg upgrade -n -r #{BASE_REPO}", raise_on_error: false).stdout
     rescue
       nil
     end

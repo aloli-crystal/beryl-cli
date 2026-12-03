@@ -73,11 +73,38 @@ describe Beryl::CLI::OsUpgrade do
     it "une ligne par hôte, le non installé réduit à sa note" do
       states = [
         Beryl::CLI::OsUpgrade::HostState.new("shingouz.example.net", true, nil, nil, "pas encore installé"),
-        Beryl::CLI::OsUpgrade::HostState.new("loulou.example.net", true, "15.1-RELEASE-p5", "15.1", "à jour"),
+        Beryl::CLI::OsUpgrade::HostState.new("kodos.example.net", true, "15.1-RELEASE-p7", "15.1-RELEASE-p8", "18 paquet(s) de base — correctifs en attente"),
+        Beryl::CLI::OsUpgrade::HostState.new("loulou.example.net", true, "15.1-RELEASE-p5", nil, "à jour"),
       ]
       Beryl::CLI::OsUpgrade.fleet_table(states).should eq(
         "  shingouz.example.net : pas encore installé\n" \
-        "  loulou.example.net    15.1-RELEASE-p5 → 15.1      à jour")
+        "  kodos.example.net     15.1-RELEASE-p7 → 15.1-RELEASE-p8#{" " * 5}18 paquet(s) de base — correctifs en attente\n" \
+        "  loulou.example.net    15.1-RELEASE-p5#{" " * 23}à jour")
+    end
+  end
+
+  describe ".patch_target" do
+    # Plan du dépôt de base au format réel de pkg ; un paquet reste en retard
+    # d'un correctif (tous ne changent pas à chaque fois).
+    plan = <<-TXT
+      Installed packages to be UPGRADED:
+      \tFreeBSD-kernel-generic: 15.1p7 -> 15.1p8 [FreeBSD-base]
+      \tFreeBSD-runtime: 15.1p7 -> 15.1p8 [FreeBSD-base]
+      \tFreeBSD-utilities: 15.1p6 -> 15.1p7 [FreeBSD-base]
+
+      Number of packages to be upgraded: 3
+      TXT
+
+    it "le plus haut niveau de correctif apporté, au format de freebsd-version" do
+      Beryl::CLI::OsUpgrade.patch_target(plan).should eq("15.1-RELEASE-p8")
+    end
+
+    it "release sans correctif (p0) → X.Y-RELEASE" do
+      Beryl::CLI::OsUpgrade.patch_target("\tFreeBSD-runtime: 15.1p8 -> 15.2 [FreeBSD-base]\n").should eq("15.2-RELEASE")
+    end
+
+    it "nil sans paquet de base à mettre à jour" do
+      Beryl::CLI::OsUpgrade.patch_target("Your packages are up to date.\n").should be_nil
     end
   end
 
