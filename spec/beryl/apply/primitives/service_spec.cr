@@ -115,4 +115,22 @@ describe Beryl::Apply::ServiceRestart do
     r.outcome.should eq(Beryl::Apply::Outcome::Applied)
     shell.ran?(%r{service app restart </dev/null}).should be_true
   end
+
+  it "socat : stop puis start (restart refusé sans nom d'instance)" do
+    shell = FakeShell.new
+    shell.stub(/onestatus/, exit_code: 0)
+    r = prim("service-restart").apply(shell, apply_params("name: socat\n"), dry_run: false, context: ctx)
+    r.outcome.should eq(Beryl::Apply::Outcome::Applied)
+    r.message.should contain("stop puis start")
+    shell.ran?(%r{service socat stop </dev/null}).should be_true
+    shell.ran?(%r{service socat start </dev/null}).should be_true
+    shell.ran?(/service socat restart/).should be_false
+  end
+end
+
+describe "Beryl::Apply::Primitive.restart_actions" do
+  it "socat : stop puis start ; les autres : restart" do
+    Beryl::Apply::Primitive.restart_actions("socat").should eq(["stop", "start"])
+    Beryl::Apply::Primitive.restart_actions("monit").should eq(["restart"])
+  end
 end

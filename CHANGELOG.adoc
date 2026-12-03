@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `service-restart` : socat relancé par `stop` puis `start` (0.6.228)
+
+* La primitive `service-restart` suit la même règle que la relance de
+  `beryl upgrade` (0.6.227) : socat, dont le script rc refuse `restart`
+  sans nom d'instance, est relancé par `stop` puis `start`. La règle est
+  désormais partagée (`Primitive::STOP_THEN_START`,
+  `Primitive.restart_actions`) ; l'étape affiche « socat : stop puis
+  start ».
+
 === `upgrade` : socat relancé par `stop` puis `start` (0.6.227)
 
 * Le script rc de socat refuse `restart` sans nom d'instance dès que

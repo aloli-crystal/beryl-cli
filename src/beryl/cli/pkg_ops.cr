@@ -832,7 +832,7 @@ module Beryl::CLI
         if cut = DISRUPTIVE_RESTARTS[svc]?
           PkgOps.log("upgrade", "#{h.short_name} : ⚠ relancer #{svc} #{cut}")
         end
-        restart_actions(svc).each do |action|
+        Beryl::Apply::Primitive.restart_actions(svc).each do |action|
           # Détachée de la session ssh (sinon un démon relancé la retient sans
           # fin : strongswan sur pkg, 26 oct. 2026) et bornée dans le temps.
           r = shell.exec(Beryl::Apply::Primitive.service_command(svc, action, timeout: RESTART_TIMEOUT), raise_on_error: false)
@@ -849,17 +849,6 @@ module Beryl::CLI
         end
       end
       {failed: failed, note: " ; relancé(s) : #{(services - failed).join(", ")}"}
-    end
-
-    # Services dont le script rc refuse `restart` sans nom d'instance dès que
-    # son fichier d'instances existe (socat : /usr/local/etc/socat-instances.conf,
-    # canari loulou du 2 déc. 2026), alors que `stop` puis `start` passent sur
-    # toutes les instances.
-    STOP_THEN_START = {"socat"}
-
-    # Actions `service <svc> …` d'une relance, dans l'ordre. Pur.
-    def self.restart_actions(svc : String) : Array(String)
-      STOP_THEN_START.includes?(svc) ? ["stop", "start"] : ["restart"]
     end
 
     # Relances qui coupent un accès réseau le temps de redémarrer : annoncées

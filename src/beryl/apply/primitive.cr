@@ -274,6 +274,18 @@ module Beryl::Apply
       "cat \"$out\"; rm -f \"$out\"; exit $rc; }"
     end
 
+    # Services dont le script rc refuse `restart` sans nom d'instance dès
+    # que son fichier d'instances existe (socat :
+    # /usr/local/etc/socat-instances.conf, canari loulou du 2 déc. 2026),
+    # alors que `stop` puis `start` passent sur toutes les instances.
+    # Partagé par `service-restart` et la relance de `beryl upgrade`.
+    STOP_THEN_START = {"socat"}
+
+    # Actions `service <svc> …` d'une relance (FreeBSD), dans l'ordre. Pur.
+    def self.restart_actions(svc : String) : Array(String)
+      STOP_THEN_START.includes?(svc) ? ["stop", "start"] : ["restart"]
+    end
+
     # Codes qui disent que le SHELL n'a pas pu jouer une commande, pas qu'elle
     # répond « non » : décodage impossible (cf. `Apply.sh_line`), commande non
     # exécutable, commande introuvable.

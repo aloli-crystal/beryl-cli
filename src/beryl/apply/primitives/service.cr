@@ -210,9 +210,14 @@ module Beryl::Apply
       unless running?(shell, svc, context.os)
         return StepResult.skipped("#{svc} non démarré → rien à redémarrer")
       end
-      return StepResult.applied("#{svc} : restart (dry-run)") if dry_run
-      shell.exec(action_command(svc, "restart", context.os))
-      StepResult.applied("#{svc} : restart")
+      actions = context.os == LINUX ? ["restart"] : Primitive.restart_actions(svc)
+      label = actions.join(" puis ")
+      return StepResult.applied("#{svc} : #{label} (dry-run)") if dry_run
+      actions.each do |action|
+        # `stop` en échec (service arrêté entre-temps) : seul `start` compte.
+        shell.exec(action_command(svc, action, context.os), raise_on_error: action != "stop")
+      end
+      StepResult.applied("#{svc} : #{label}")
     end
   end
 
