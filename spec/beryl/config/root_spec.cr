@@ -374,9 +374,11 @@ describe Beryl::Config::ResolvedHost do
     args.should contain("ServerAliveInterval=5")
   end
 
-  it "sans `proxy_command:`, pas de keepalive" do
+  it "sans `proxy_command:`, keepalive aussi (connexion coupée → échec en 30 s)" do
     rh = Beryl::Config::Root.load(fixture("ssh-host-override")).resolve("clientvm")
-    rh.connection.ssh_args("true").join(" ").should_not contain("ServerAliveInterval")
+    args = rh.connection.ssh_args("true")
+    args.should contain("ServerAliveInterval=5")
+    args.should contain("ServerAliveCountMax=6")
   end
 
   it "expose les accesseurs freebsd (hostname, disks, timezone)" do

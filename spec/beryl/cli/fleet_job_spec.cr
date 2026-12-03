@@ -219,3 +219,28 @@ describe "Beryl::CLI::FleetJob, résultat du courriel enregistré" do
     end
   end
 end
+
+describe Beryl::CLI::FleetJob::Follower do
+  it "recopie les lignes d'étape de l'enfant, pas la sortie brute des commandes" do
+    dir = File.tempname("beryl-follower")
+    Dir.mkdir_p(dir)
+    path = File.join(dir, "srv.log")
+    File.write(path, "[03/12/2026 15h00m00] [beryl os-upgrade srv] ancienne ligne\n")
+    io = IO::Memory.new
+    f = Beryl::CLI::FleetJob::Follower.new(path, File.size(path), "srv", io) { }
+    File.open(path, "a") do |log|
+      log << "[03/12/2026 15h39m00] [beryl os-upgrade srv] srv : correctifs → pkg upgrade…\n"
+      log << "[18/18] Extracting FreeBSD-utilities-dev-15.1p8: .......... done\n"
+      log << "[03/12/2026 15h39m03] [beryl os-upgrade srv] srv : local_unbound activé"
+    end
+    f.poll
+    io.to_s.should eq("[03/12/2026 15h39m00] [beryl os-upgrade srv] srv : correctifs → pkg upgrade…\n")
+    File.open(path, "a", &.<< " → setup\n")
+    f.stop
+    io.to_s.lines.last.should eq("[03/12/2026 15h39m03] [beryl os-upgrade srv] srv : local_unbound activé → setup")
+    io.to_s.should_not contain("Extracting")
+    io.to_s.should_not contain("ancienne ligne")
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+end

@@ -406,11 +406,17 @@ module Beryl::CLI::OsUpgrade
     end
     plan = shell.exec("#{IGNORE_OSV} pkg upgrade -n -r #{BASE_REPO}", raise_on_error: false)
     unless pending_upgrades?(plan.stdout)
-      # Correctifs déjà INSTALLÉS (apply précédent sans --reboot) mais noyau
-      # pas encore chargé : seul le redémarrage reste à faire.
+      # Correctifs déjà INSTALLÉS (apply précédent sans --reboot, ou passage
+      # interrompu juste après `pkg upgrade`) mais noyau pas encore chargé :
+      # reste le redémarrage. Les étapes d'après `pkg upgrade` sont rejouées
+      # (sans effet si elles ont déjà tourné) : une connexion coupée après
+      # l'installation les avait sautées (han, 3 déc. 2026).
       if (k = pending_kernel(shell))
         log "#{host.fqdn} : correctifs installés, noyau #{k[:installed]} en attente (en service : #{k[:running]}) — REDÉMARRAGE requis."
-        return finish(config_root, shell, host, "noyau #{k[:installed]} installé", reboot) if apply
+        if apply
+          after_base_upgrade(shell, host)
+          return finish(config_root, shell, host, "noyau #{k[:installed]} installé", reboot)
+        end
         puts "→ `beryl os-upgrade #{host.short_name} --apply --reboot` (ou `beryl reboot #{host.short_name}`) le charge."
         return EXIT_OK
       end
@@ -484,10 +490,23 @@ module Beryl::CLI::OsUpgrade
   # action à faire. On lance donc le script de FreeBSD lui-même juste après
   # la mise à jour : il écrit l'écart ici et remet sa référence à jour.
   # `PERIODIC` sélectionne la période, comme `periodic security` le fait.
-  SETUID_CHECK = "PERIODIC='security daily' /etc/periodic/security/100.chksetuid"
+  #
+  # Borné par `timeout(1)` (qui arrête aussi le `find` lancé par le script) :
+  # le script parcourt TOUS les systèmes de fichiers locaux, sauvegardes
+  # comprises, ce qui retardait le redémarrage de plus d'un quart d'heure
+  # sur un serveur de sauvegarde (scarif, 3 déc. 2026). Au-delà, seul le
+  # rapport du lendemain s'en ressent.
+  SETUID_TIMEOUT = 5.minutes
+  SETUID_CHECK   = "timeout #{SETUID_TIMEOUT.total_seconds.to_i} env PERIODIC='security daily' /etc/periodic/security/100.chksetuid"
+  # Code de sortie de `timeout(1)` quand le délai est dépassé.
+  TIMEOUT_EXPIRED = 124
 
   private def self.refresh_setuid_baseline(shell, host) : Nil
     res = shell.exec(SETUID_CHECK, raise_on_error: false)
+    if res.exit_code == TIMEOUT_EXPIRED
+      log "#{host.fqdn} : contrôle setuid arrêté après #{SETUID_TIMEOUT.total_minutes.to_i} min (gros volume de fichiers) — le rapport de sécurité de demain listera les programmes remplacés."
+      return
+    end
     # 0 = rien de changé, 1 = écart affiché (référence mise à jour), 3 = erreur.
     unless res.exit_code.in?(0, 1)
       log "#{host.fqdn} : ⚠ contrôle setuid en échec (#{res.stderr.strip.lines.last?}) — le rapport de sécurité de demain signalera les programmes remplacés."
@@ -572,8 +591,10 @@ module Beryl::CLI::OsUpgrade
     # (avertissement « session interrompue », sans conséquence : code ignoré).
     shell.exec("shutdown -r now", raise_on_error: false)
     if wait_back(host)
-      new = Beryl::Apply.root_shell(host.connection, host.connect_user, persistent: false)
-        .exec("freebsd-version -r", raise_on_error: false).stdout.strip
+      # Sans sudo : sur un serveur chiffré, encore VERROUILLÉ à ce stade,
+      # sudo et sa conf (/usr/local) manquent et la version revenait vide
+      # (« revenu en », 3 déc. 2026). `freebsd-version` est dans /bin.
+      new = host.connection.exec("freebsd-version -r", raise_on_error: false).stdout.strip
       log "#{host.fqdn} : revenu — #{new}"
       # Host chiffré : il revient VERROUILLÉ (datasets non montés) → déverrouille
       # pour qu'il soit opérationnel (sinon /home, /usr/local/etc absents).

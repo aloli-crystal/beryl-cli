@@ -275,9 +275,13 @@ module Beryl::CLI::FleetJob
     path = state_path(dir, fqdn)
     write_state(path, HostState.new(RUNNING, "lancement", started_at: Time.utc))
     args = child_cmd[1..] + [job.kind, fqdn] + job.child_args
-    status = File.open(log_path(dir, fqdn), "a") do |log|
+    log_file = log_path(dir, fqdn)
+    follower = Follower.new(log_file, (File.exists?(log_file) ? File.size(log_file).to_i64 : 0_i64), fqdn.split('.').first) { |msg| say job, msg }
+    spawn { follower.run }
+    status = File.open(log_file, "a") do |log|
       Process.run(child_cmd[0], args, env: {ENV_STATE => path}, input: Process::Redirect::Close, output: log, error: log)
     end
+    follower.stop
     st = read_state(path) || HostState.new(RUNNING, "")
     if !FINAL.includes?(st.state)
       st = if status.success?
@@ -295,6 +299,83 @@ module Beryl::CLI::FleetJob
     st = HostState.new(FAILED, "lancement impossible : #{ex.message}")
     write_state(state_path(dir, fqdn), st)
     st
+  end
+
+  # Suivi en direct du journal d'UN enfant, pour qu'une tâche de flotte ne
+  # reste jamais muette :
+  # - chaque ligne d'ÉTAPE de l'enfant (ses lignes horodatées, ex.
+  #   « [03/12/2026 15h39m03] [beryl os-upgrade scarif] … ») est recopiée
+  #   telle quelle sur la sortie de l'orchestrateur ; la sortie brute des
+  #   commandes (pkg…) reste dans le journal du serveur ;
+  # - sans nouvelle étape depuis `HEARTBEAT`, un signe de vie donne la durée
+  #   et la dernière ligne du journal (ex. « Extracting … »).
+  # Fibre lancée par `run_host` ; `stop` relit une dernière fois le journal
+  # (lecture de fichier sans changement de fibre : pas d'entrelacement).
+  class Follower
+    POLL      = 2.seconds
+    HEARTBEAT = 2.minutes
+    STEP_LINE = /\A\[\d{2}\/\d{2}\/\d{4} \d{2}h\d{2}m\d{2}\] /
+    # Longueur maximale de la dernière ligne citée par le signe de vie.
+    LAST_MAX = 120
+
+    @stopped = false
+    @partial = ""
+    @last_line = ""
+
+    def initialize(@path : String, @pos : Int64, @name : String, @io : IO = STDOUT, &@emit : String -> Nil)
+      @started = Time.instant
+      @last_emit = Time.instant
+    end
+
+    def run : Nil
+      until @stopped
+        sleep POLL
+        break if @stopped
+        poll
+        heartbeat
+      end
+    rescue
+      # Le suivi ne doit jamais faire échouer la tâche.
+    end
+
+    def stop : Nil
+      @stopped = true
+      poll
+    rescue
+    end
+
+    # Lignes complètes ajoutées au journal depuis la dernière lecture.
+    def poll : Nil
+      return unless File.exists?(@path)
+      size = File.size(@path).to_i64
+      return if size <= @pos
+      chunk = File.open(@path) do |f|
+        f.seek(@pos)
+        f.read_string((size - @pos).to_i)
+      end
+      @pos = size
+      text = @partial + chunk
+      lines = text.split('\n')
+      @partial = lines.pop
+      lines.each do |line|
+        line = line.rstrip
+        next if line.empty?
+        @last_line = line
+        if line.matches?(STEP_LINE)
+          @io.puts line
+          @io.flush
+          @last_emit = Time.instant
+        end
+      end
+    end
+
+    private def heartbeat : Nil
+      return if Time.instant - @last_emit < HEARTBEAT
+      minutes = (Time.instant - @started).total_minutes.to_i
+      last = @last_line.size > LAST_MAX ? "#{@last_line[0, LAST_MAX]}…" : @last_line
+      @emit.call("#{@name} : toujours en cours (#{minutes} min)#{last.empty? ? "" : " — dernière ligne : #{last}"}")
+      @last_emit = Time.instant
+    end
   end
 
   private def log_tail(dir : String, fqdn : String) : String

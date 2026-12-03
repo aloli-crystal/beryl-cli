@@ -239,6 +239,18 @@ describe Beryl::Bootstrap::QemuInRescue do
       sh.should contain("install-pkgbase.sh")
     end
 
+    it "pkgbase : le driver attend la fin de QEMU après poweroff avant de rendre la main" do
+      sh = make_bootstrap(install_type: "packages").render_rescue_run_vm
+      branch = sh[sh.index!(%(if [ "$INSTALL_TYPE" = "packages" ]))..]
+      branch = branch[0, branch.index!("\nfi\n")]
+      branch.index!("poweroff").should be < branch.index!("wait_qemu_end")
+    end
+
+    it "pkgbase serveur : aucune ligne ajoutée à loader.conf" do
+      sh = make_bootstrap(install_type: "packages").render_install_pkgbase
+      sh.should contain(%(LOADER_EXTRA_B64=""))
+    end
+
     it "tarball sans profil Option I : root COUPÉ (clés root vides, drop-in posé)" do
       # NB : "prohibit-password" est TOUJOURS dans le texte (les deux branches du
       # `if` shell sont présentes ; seul $PERMIT_ROOT est résolu au RUN). La preuve

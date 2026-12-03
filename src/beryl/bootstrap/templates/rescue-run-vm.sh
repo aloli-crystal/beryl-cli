@@ -96,6 +96,23 @@ scp_to_vm() {
   timeout 60 sshpass -p "$VM_PASSWORD" scp $SSH_OPTS -P "$VM_PORT" "$1" "root@$VM_HOST:$2"
 }
 
+# Attend la fin de QEMU après le poweroff de la VM : tant que QEMU tourne,
+# ses écritures sur les disques ne sont pas garanties terminées, et le
+# serveur ne doit pas encore quitter le rescue.
+wait_qemu_end() {
+  echo "[rescue-run-vm] attente fin QEMU (timeout ${QEMU_MAX_SEC}s)"
+  start=$(date +%s)
+  while systemctl is-active --quiet qemu-vm.service; do
+    if [ $(($(date +%s) - start)) -ge "$QEMU_MAX_SEC" ]; then
+      echo "[rescue-run-vm] TIMEOUT QEMU, kill service" >&2
+      systemctl stop qemu-vm.service 2>/dev/null || true
+      exit 2
+    fi
+    sleep 5
+  done
+  echo "[rescue-run-vm] QEMU terminé proprement, install FreeBSD écrite sur le disque."
+}
+
 # ----------------------------------------------------------------------
 # Étape 0 — lance QEMU via systemd-run (détaché de la session ssh)
 # ----------------------------------------------------------------------
@@ -163,6 +180,7 @@ if [ "$INSTALL_TYPE" = "packages" ]; then
   ssh_vm_long "sh /tmp/install-pkgbase.sh"
   echo "[rescue-run-vm] pkgbase : install terminée, poweroff de la VM"
   ssh_vm "poweroff" >/dev/null 2>&1 || true
+  wait_qemu_end
   exit 0
 fi
 
@@ -395,16 +413,5 @@ fi
 echo "[rescue-run-vm] unmount ZFS + poweroff VM"
 ssh_vm "cd / && zfs unmount -a 2>/dev/null ; zpool export -a 2>/dev/null ; sync ; poweroff" || true
 
-echo "[rescue-run-vm] attente fin QEMU (timeout ${QEMU_MAX_SEC}s)"
-start=$(date +%s)
-while systemctl is-active --quiet qemu-vm.service; do
-  if [ $(($(date +%s) - start)) -ge "$QEMU_MAX_SEC" ]; then
-    echo "[rescue-run-vm] TIMEOUT QEMU, kill service" >&2
-    systemctl stop qemu-vm.service 2>/dev/null || true
-    exit 2
-  fi
-  sleep 5
-done
-
-echo "[rescue-run-vm] QEMU terminé proprement, install FreeBSD écrite sur le disque."
+wait_qemu_end
 exit 0

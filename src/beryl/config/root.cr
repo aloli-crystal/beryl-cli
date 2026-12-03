@@ -1255,8 +1255,9 @@ module Beryl::Config
     end
 
     # Construit une `SSH::Connection` prête à l'emploi.
-    # Intervalle des keepalive SSH (s) d'une connexion par `proxy_command`.
-    SERVER_ALIVE_INTERVAL = "5"
+    # Intervalle des keepalive SSH (s), repris dans `~/.ssh/config` généré
+    # pour une connexion par `proxy_command`.
+    SERVER_ALIVE_INTERVAL = Beryl::SSH_OPTIONS["ServerAliveInterval"]
 
     def connection(user_override : String? = nil) : SSH::Connection
       warn_ssh_key_once
@@ -1268,15 +1269,12 @@ module Beryl::Config
       # Fail-fast : un hôte injoignable ne doit pas bloquer ~1 min (défaut
       # SSH), surtout en boucle de flotte. BatchMode : jamais de prompt de
       # mot de passe (beryl est non-interactif, auth par clé).
+      # Keepalive : posé pour toutes les connexions par `Beryl.ssh_connection`
+      # (`SSH_OPTIONS`).
       opts = {"ConnectTimeout" => "10", "BatchMode" => "yes"}
       jumps = [] of String
       if pc = proxy_command
         opts["ProxyCommand"] = pc
-        # Keepalive toutes les 5 s : un rebond `nc -w <n>` ferme le tunnel
-        # après n s sans trafic, ce qui coupait une commande muette plus
-        # longue (zypper install de ~19 s sous `nc -w 15`, quimeo-twin,
-        # 28 oct. 2026 → exit 255).
-        opts["ServerAliveInterval"] = SERVER_ALIVE_INTERVAL
       elsif Beryl.use_direct_transport? && hidden? && public_address
         # Transport `direct` : adresse publique, aucun rebond.
       elsif !(jumps = proxy_jumps(eff_user)).empty?

@@ -13,7 +13,8 @@ require "../i18n"
 # (`freebsd.zfs.<nom>`) qui n'existent pas encore sur un serveur DÉJÀ
 # installé. `bootstrap` ne les crée qu'à l'installation ; ici, cas d'un
 # disque ajouté après coup ou d'une VM FreeBSD invitée (recette
-# `kvm-freebsd-guest`), installée depuis une image et jamais bootstrapée.
+# `kvm-freebsd-guest`), installée par la primitive `freebsd-vm-disk` et jamais
+# bootstrapée.
 #
 # Mêmes règles que bootstrap : une partition GPT alignée 1 Mio par disque,
 # labellisée `<pool><i>` (pool sur /dev/gpt/…), ashift 12, chiffrement ZFS

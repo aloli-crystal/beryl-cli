@@ -44,6 +44,8 @@ UNLOCK_GATE_B64="__UNLOCK_GATE_B64__"
 # = clés créées par sshd au premier démarrage.
 HOST_KEY_B64="__HOST_KEY_B64__"
 HOST_KEY_PUB_B64="__HOST_KEY_PUB_B64__"
+# Lignes ajoutées à /boot/loader.conf (base64), vide pour un serveur.
+LOADER_EXTRA_B64="__LOADER_EXTRA_B64__"
 
 echo "==> [beryl] Disques boot : ${BOOT_DISKS} (RAID ${BOOT_RAID})"
 
@@ -195,6 +197,12 @@ echo "==> [beryl] Configuration /boot/loader.conf"
 cat > /mnt/boot/loader.conf <<'LOADER'
 zfs_load="YES"
 LOADER
+# Lignes propres à la cible (ex. console série d'une machine virtuelle).
+# Vide pour un serveur.
+LOADER_EXTRA=$(printf '%s' "${LOADER_EXTRA_B64}" | b64decode -r)
+if [ -n "${LOADER_EXTRA}" ]; then
+  printf '%s\n' "${LOADER_EXTRA}" >> /mnt/boot/loader.conf
+fi
 
 echo "==> [beryl] Configuration /etc/fstab (swaps uniquement, PAS /boot/efi)"
 # On NE met PAS /boot/efi dans la fstab. CAUSE RACINE du non-boot pkgbase

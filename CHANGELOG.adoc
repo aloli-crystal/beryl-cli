@@ -9,6 +9,48 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== VM FreeBSD installée en pkgbase ; ssh et `os-upgrade` plus robustes (0.6.232)
+
+* Nouvelle primitive `freebsd-vm-disk` (Linux) : installe le disque
+  d'une VM FreeBSD comme un serveur, avec le même `install-pkgbase.sh`
+  (base, noyau et pkg, sans `-dbg`, `lib32` ni tests). mfsBSD
+  (`mfsbsd_url`, vérifiée par `mfsbsd_sha256`) démarre dans un QEMU
+  provisoire ; installation par SSH sur 127.0.0.1:2224 (mot de passe par
+  `SSH_ASKPASS`, OpenSSH ≥ 8.4). Pool `zroot` sur un disque, compte
+  d'administration dans `wheel` avec sa clé et sudo, console série.
+  Le disque n'apparaît à son chemin qu'une fois l'installation finie ;
+  présent, il n'est jamais touché. Remplace l'image cloud-init dans la
+  recette `kvm-freebsd-guest` (beryl-recipes 0.0.109).
+* `beryl sync` : `mfsbsd_url` et `mfsbsd_sha256` de la fiche deviennent
+  des variables intégrées.
+* `install-pkgbase.sh` : lignes optionnelles ajoutées à `loader.conf`
+  (vide pour un serveur).
+* Installation pkgbase d'un serveur (`rescue-run-vm.sh`) : le pilote
+  attend la fin de QEMU après le `poweroff`, au lieu de rendre la main
+  aussitôt.
+* ssh : keepalive sur toutes les connexions de beryl (5 s × 6). Une
+  connexion coupée sans bruit (poste en veille) échoue en 30 s au lieu
+  de bloquer la tâche ; jusqu'ici, seules les connexions par
+  `proxy_command` en avaient un.
+* `os-upgrade` : quand les correctifs sont déjà installés et que le
+  noyau attend un redémarrage, les étapes d'après `pkg upgrade`
+  (`local_unbound setup`, orphelins, référence setuid) sont rejouées
+  avant le redémarrage ; un passage interrompu juste après l'installation
+  les avait sautées.
+* Tâches de flotte (`os-upgrade`, `upgrade` sur un groupe) : les étapes
+  de chaque serveur s'affichent au fur et à mesure, et non plus seulement
+  son résultat final. Sans nouvelle étape depuis 2 minutes, un signe de
+  vie donne la durée et la dernière ligne de son journal. La sortie brute
+  des commandes (pkg…) reste dans le journal du serveur.
+* `os-upgrade` : le contrôle setuid d'après mise à jour est borné à
+  5 minutes. Il parcourt tous les systèmes de fichiers locaux, sauvegardes
+  comprises, et retardait le redémarrage de plus d'un quart d'heure sur
+  un serveur de sauvegarde ; au-delà, seul le rapport de sécurité du
+  lendemain liste les programmes remplacés.
+* `os-upgrade` : la version de retour est lue sans sudo. Sur un serveur
+  chiffré, encore verrouillé après le redémarrage, elle s'affichait vide
+  (« revenu en »).
+
 === `info --html` : nom OVH des serveurs dans le tableau Réseau (0.6.231)
 
 * Même colonne « Nom OVH » (`ovh.service_name`) que l'inventaire PDF
