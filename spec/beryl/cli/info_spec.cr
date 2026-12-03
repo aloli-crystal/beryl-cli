@@ -159,6 +159,8 @@ describe Beryl::CLI::Info do
       out.should contain("FreeBSD 15.0-RELEASE-p10")          # valeur OS live
       out.should contain("SOUS 10 %")                         # alerte saturation
       out.should contain(%(class="low"))                      # ligne saturée surlignée
+      out.should contain("<th>Nom OVH</th>")                  # tableau Réseau
+      out.should contain("<td>ns999.eu</td>")                 # ovh.service_name
     end
   end
 

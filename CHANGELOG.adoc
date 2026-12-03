@@ -9,6 +9,12 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `info --html` : nom OVH des serveurs dans le tableau Réseau (0.6.231)
+
+* Même colonne « Nom OVH » (`ovh.service_name`) que l'inventaire PDF
+  (0.6.230), en deuxième position du tableau Réseau de l'index HTML ;
+  la page de chaque serveur l'affichait déjà (« Service OVH »).
+
 === `info --adoc` : nom OVH des serveurs dans le tableau Réseau (0.6.230)
 
 * Colonne « Nom OVH » (`ovh.service_name`, ex. `ns1234.ip-51-83-6.eu`)

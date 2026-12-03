@@ -1163,13 +1163,14 @@ module Beryl::CLI
         end
         io << "</tbody></table>\n"
 
-        net_hosts = hosts.select { |h| h.ovh_ipv4 || h.ovh_ipv6 || h.vrack_ip }
+        net_hosts = hosts.select { |h| h.ovh_service_name || h.ovh_ipv4 || h.ovh_ipv6 || h.vrack_ip }
         unless net_hosts.empty?
           io << "<h2>Réseau</h2>\n<table class=\"sortable\">\n<thead><tr>"
-          ["Host", "IPv4 publique", "IPv6 publique", "vRack", "Accès SSH"].each { |th| io << "<th>#{hesc(th)}</th>" }
+          ["Host", "Nom OVH", "IPv4 publique", "IPv6 publique", "vRack", "Accès SSH"].each { |th| io << "<th>#{hesc(th)}</th>" }
           io << "</tr></thead>\n<tbody>\n"
           net_hosts.each do |h|
             io << "<tr><td><a href=\"#{hesc(h.short_name)}.html\">#{hesc(h.short_name)}</a></td>"
+            io << "<td>#{hesc(h.ovh_service_name || "—")}</td>"
             io << "<td data-sort=\"#{ipv4_sort_key(h.ovh_ipv4)}\">#{hesc(h.ovh_ipv4 || "—")}</td>"
             io << "<td data-sort=\"#{ipv6_sort_key(h.ovh_ipv6)}\">#{hesc(h.ovh_ipv6 || "—")}</td>"
             io << "<td data-sort=\"#{ipv4_sort_key(h.vrack_ip)}\">#{hesc(h.vrack_ip || "—")}</td><td>#{hesc(adoc_role(h))}</td></tr>\n"
