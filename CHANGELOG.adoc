@@ -9,6 +9,21 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `os-install` : disques décrits dans la fiche (0.7.2)
+
+* Nouvelle section de fiche `linux:`, calquée sur `freebsd:` :
+  `zfs.<pool>` (`boot`, `disks`, `raid`, `mountpoint`) et `swap_gb`.
+  beryl la traduit dans le champ `storage` de l'API OVH : `/boot` en
+  ext4 sur RAID 1 logiciel (GRUB), swap sur chaque disque (`swap_gb`,
+  4 par défaut comme pour FreeBSD), puis le pool ZFS de démarrage sur
+  le reste (`/` par défaut).
+* Refus avant tout appel : plusieurs pools, pool sans `boot: true` ou
+  sans disques, raid 10 (OVH ne le fait pas en ZFS : 0, 1, 5, 6, 7).
+  OVH choisit les disques : les noms de la fiche n'en donnent que le
+  nombre.
+* Sans `linux.zfs`, partitionnement par défaut du modèle, annoncé dans
+  l'essai à blanc, qui résume sinon les partitions demandées.
+
 === `os-install` : clé publique en `nom.pub` (0.7.1)
 
 * La clé publique est aussi cherchée en `nom.pub` pour une clé privée

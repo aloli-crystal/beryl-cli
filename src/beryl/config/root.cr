@@ -1152,6 +1152,11 @@ module Beryl::Config
           disks: (zp[YAML::Any.new("disks")]?.try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String),
         )]
       end
+      pools_from(zfs)
+    end
+
+    # Pools d'une section `zfs:` (multi-pool), FreeBSD ou Linux.
+    private def pools_from(zfs : Hash(YAML::Any, YAML::Any)) : Array(Beryl::Config::Pool)
       zfs.map do |name_any, value_any|
         name = name_any.as_s
         h = value_any.as_h? || {} of YAML::Any => YAML::Any
@@ -1165,6 +1170,21 @@ module Beryl::Config
           profile: h[YAML::Any.new("profile")]?.try(&.as_s?),
         )
       end
+    end
+
+    # Section `linux:` d'un hôte Linux installé par `beryl os-install`,
+    # calquée sur `freebsd:` (`zfs:`, `swap_gb:`).
+    def linux_hash : Hash(YAML::Any, YAML::Any)
+      @merged[YAML::Any.new("linux")]?.try(&.as_h?) || {} of YAML::Any => YAML::Any
+    end
+
+    def linux_int(field : String) : Int32?
+      linux_hash[YAML::Any.new(field)]?.try(&.as_i?)
+    end
+
+    # Pools ZFS déclarés dans `linux.zfs` (même syntaxe que `freebsd.zfs`).
+    def linux_zpools : Array(Beryl::Config::Pool)
+      pools_from(linux_hash[YAML::Any.new("zfs")]?.try(&.as_h?) || {} of YAML::Any => YAML::Any)
     end
 
     # Délégation à la factory `EncryptionConfig.from_yaml` —

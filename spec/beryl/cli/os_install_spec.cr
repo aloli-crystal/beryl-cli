@@ -44,6 +44,59 @@ describe Beryl::CLI::OsInstall do
       %({"customizations":{"hostname":"ren.example.net","sshKey":"ssh-ed25519 AAAA admin"},"operatingSystem":"debian13_64"}))
   end
 
+  describe ".storage_from (linux.zfs → storage d'OVH)" do
+    two = ["/dev/nvme0n1", "/dev/nvme1n1"]
+
+    it "zroot en miroir : /boot ext4 RAID 1, swap, / en ZFS sur le reste" do
+      pool = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 1, disks: two)
+      storage, problem = Beryl::CLI::OsInstall.storage_from([pool], 4)
+      problem.should be_nil
+      storage.should eq JSON.parse(%([{"partitioning":{"disks":2,"layout":[) +
+                                   %({"fileSystem":"ext4","mountPoint":"/boot","raidLevel":1,"size":1024},) +
+                                   %({"fileSystem":"swap","mountPoint":"swap","size":4096},) +
+                                   %({"extras":{"zp":{"name":"zroot"}},"fileSystem":"zfs","mountPoint":"/","raidLevel":1,"size":0}]}}]))
+      Beryl::CLI::OsInstall.storage_lines(storage.not_nil!).last.should eq "/ : zfs zroot, le reste du disque, RAID 1 sur 2 disque(s)"
+    end
+
+    it "un seul disque : /boot sans RAID ; swap_gb 0 : pas de swap" do
+      pool = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 0, disks: ["/dev/sda"])
+      storage, _ = Beryl::CLI::OsInstall.storage_from([pool], 0)
+      layout = storage.not_nil![0]["partitioning"]["layout"].as_a
+      layout.map(&.["mountPoint"].as_s).should eq ["/boot", "/"]
+      layout[0]["raidLevel"].as_i.should eq 0
+    end
+
+    it "refus : pas de démarrage, plusieurs pools, sans disques, raid 10" do
+      boot = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 1, disks: two)
+      data = Beryl::Config::Pool.new(name: "zdata", boot: false, raid: 1, disks: two)
+      Beryl::CLI::OsInstall.storage_from([data], 4)[1].not_nil!.should contain("boot: true")
+      Beryl::CLI::OsInstall.storage_from([boot, data], 4)[1].not_nil!.should contain("un seul pool")
+      empty = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 1, disks: [] of String)
+      Beryl::CLI::OsInstall.storage_from([empty], 4)[1].not_nil!.should contain("sans disques")
+      r10 = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 10, disks: two + two)
+      Beryl::CLI::OsInstall.storage_from([r10], 4)[1].not_nil!.should contain("raid 10")
+    end
+
+    it "requête : storage ajouté au corps" do
+      pool = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 1, disks: two)
+      storage, _ = Beryl::CLI::OsInstall.storage_from([pool], 4)
+      body = Beryl::CLI::OsInstall.request_body("debian13_64", "ren.example.net", "ssh-ed25519 AAAA admin", storage)
+      body["storage"].should eq storage
+    end
+  end
+
+  it "disques : une ligne par partition" do
+    storage = JSON.parse(%([{"partitioning":{"disks":2,"layout":[) +
+                         %({"fileSystem":"ext4","mountPoint":"/boot","raidLevel":1,"size":1024},) +
+                         %({"fileSystem":"swap","mountPoint":"swap","size":4096},) +
+                         %({"fileSystem":"ext4","mountPoint":"/","raidLevel":"1","size":0}]}}]))
+    Beryl::CLI::OsInstall.storage_lines(storage).should eq([
+      "/boot : ext4, 1024 Mio, RAID 1 sur 2 disque(s)",
+      "swap : swap, 4096 Mio, RAID 1 sur 2 disque(s)",
+      "/ : ext4, le reste du disque, RAID 1 sur 2 disque(s)",
+    ])
+  end
+
   it "clé publique : <identity_file>.pub, sinon nom.key → nom.pub, nil si absente" do
     dir = File.tempname("os-install")
     Dir.mkdir(dir)

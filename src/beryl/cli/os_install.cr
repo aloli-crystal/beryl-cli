@@ -39,6 +39,11 @@ module Beryl::CLI::OsInstall
   # États finaux d'une tâche OVH (`dedicated.TaskStatusEnum`).
   TASK_DONE   = "done"
   TASK_FAILED = %w[cancelled customerError error ovhError]
+  # Disques (`linux.zfs`) : taille de /boot (Mio), swap par défaut (Gio,
+  # comme `freebsd.swap_gb`), niveaux de RAID ZFS acceptés par OVH.
+  BOOT_MIB        = 1024
+  DEFAULT_SWAP_GB =    4
+  ZFS_RAID_LEVELS = [0, 1, 5, 6, 7]
 
   def self.run(config_root : String, args : Array(String), confirm_io : IO = STDIN) : Int32
     list = false
@@ -94,9 +99,24 @@ module Beryl::CLI::OsInstall
       return EXIT_USAGE
     end
 
-    body = request_body(t, host.fqdn, key)
+    pools = host.linux_zpools
+    storage = nil
+    unless pools.empty?
+      storage, problem = storage_from(pools, host.linux_int("swap_gb") || DEFAULT_SWAP_GB)
+      if problem
+        STDERR.puts I18n.t("os-install.refused", host: host.fqdn, reason: problem)
+        return EXIT_USAGE
+      end
+    end
+
+    body = request_body(t, host.fqdn, key, storage)
     puts I18n.t("os-install.plan.title", host: host.fqdn, sn: sn, template: t)
     puts I18n.t("os-install.plan.details", host: host.fqdn, ssh_key: key.split.last)
+    if storage
+      storage_lines(storage).each { |l| puts "  #{l}" } # i18n: format
+    else
+      puts I18n.t("os-install.plan.default_storage")
+    end
     puts "  POST /dedicated/server/#{sn}/reinstall" # i18n: format
     if dry_run
       puts
@@ -151,15 +171,95 @@ module Beryl::CLI::OsInstall
     nil
   end
 
-  # Corps de `POST …/reinstall` : modèle, nom d'hôte et clé SSH. Pur.
-  def self.request_body(template : String, hostname : String, key : String) : Hash(String, JSON::Any)
-    {
+  # Corps de `POST …/reinstall` : modèle, nom d'hôte et clé SSH, plus les
+  # disques (`linux.storage` de la fiche) s'ils sont décrits ; sinon le
+  # partitionnement par défaut du modèle. Pur.
+  def self.request_body(template : String, hostname : String, key : String, storage : JSON::Any? = nil) : Hash(String, JSON::Any)
+    body = {
       "customizations" => JSON::Any.new({
         "hostname" => JSON::Any.new(hostname),
         "sshKey"   => JSON::Any.new(key),
       }),
       "operatingSystem" => JSON::Any.new(template),
     }
+    body["storage"] = storage if storage
+    body
+  end
+
+  # Disques de la fiche (`linux.zfs`, syntaxe de `freebsd.zfs`) → champ
+  # `storage` de l'API OVH, ou motif de refus. Un seul pool, celui de
+  # démarrage (`boot: true`), monté sur `mountpoint` (défaut `/`) ;
+  # `/boot` en ext4 sur RAID 1 logiciel (GRUB) et `swap_gb` de swap sur
+  # chaque disque, devant lui. Niveaux de RAID d'OVH pour ZFS : 0 (bandes),
+  # 1 (miroir), 5/6/7 (raidz1/2/3) ; pas de 10. OVH choisit les disques
+  # du groupe : les noms de la fiche n'en donnent que le nombre. Pur.
+  def self.storage_from(pools : Array(Beryl::Config::Pool), swap_gb : Int32) : {JSON::Any?, String?}
+    return {nil, I18n.t("os-install.refusal.pools", count: pools.size)} unless pools.size == 1
+    pool = pools.first
+    return {nil, I18n.t("os-install.refusal.boot", pool: pool.name)} unless pool.boot
+    return {nil, I18n.t("os-install.refusal.no_disks", pool: pool.name)} if pool.disks.empty?
+    unless ZFS_RAID_LEVELS.includes?(pool.raid)
+      return {nil, I18n.t("os-install.refusal.raid", pool: pool.name, raid: pool.raid)}
+    end
+    n = pool.disks.size
+    json = JSON.build do |j|
+      j.array do
+        j.object do
+          j.field "partitioning" do
+            j.object do
+              j.field "disks", n
+              j.field "layout" do
+                j.array do
+                  j.object do
+                    j.field "fileSystem", "ext4"
+                    j.field "mountPoint", "/boot"
+                    j.field "raidLevel", (n > 1 ? 1 : 0)
+                    j.field "size", BOOT_MIB
+                  end
+                  if swap_gb > 0
+                    j.object do
+                      j.field "fileSystem", "swap"
+                      j.field "mountPoint", "swap"
+                      j.field "size", swap_gb * 1024
+                    end
+                  end
+                  j.object do
+                    j.field "extras" { j.object { j.field "zp" { j.object { j.field "name", pool.name } } } }
+                    j.field "fileSystem", "zfs"
+                    j.field "mountPoint", pool.mountpoint || "/"
+                    j.field "raidLevel", pool.raid
+                    j.field "size", 0
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    {JSON.parse(json), nil}
+  end
+
+  # Résumé lisible des disques demandés : une ligne par partition (point de
+  # montage, système de fichiers, taille, RAID). Pur.
+  def self.storage_lines(storage : JSON::Any) : Array(String)
+    (storage.as_a? || [] of JSON::Any).flat_map do |group|
+      parts = group["partitioning"]?.try(&.["layout"]?).try(&.as_a?) || [] of JSON::Any
+      disks = group["partitioning"]?.try(&.["disks"]?).try(&.as_i?)
+      parts.map do |p|
+        size = p["size"]?.try(&.as_i?) || 0
+        fs = p["fileSystem"]?.try(&.as_s?) || "?"
+        if zp = p["extras"]?.try(&.["zp"]?).try(&.["name"]?).try(&.as_s?)
+          fs = "#{fs} #{zp}"
+        end
+        I18n.t("os-install.plan.partition",
+          mount: p["mountPoint"]?.try(&.as_s?) || "?",
+          fs: fs,
+          size: size == 0 ? I18n.t("os-install.plan.rest") : "#{size} Mio",
+          raid: p["raidLevel"]?.try { |r| r.as_i?.try(&.to_s) || r.as_s? } || "1",
+          disks: disks.try(&.to_s) || I18n.t("os-install.plan.all_disks"))
+      end
+    end
   end
 
   # Clé publique associée à la clé privée de la fiche, nil si absente.
