@@ -540,6 +540,7 @@ os-install:
     details: "  nom d'hôte %{host}, clé %{ssh_key}"
     partition: "%{mount} : %{fs}, %{size}, RAID %{raid} sur %{disks} disque(s)"
     rest: "le reste du disque"
+    swap: "swap : %{size} sur chaque disque (sans RAID)"
     title: "%{host} (%{sn}) : installation de %{template}"
   refusal:
     boot: "`linux.zfs.%{pool}` doit être le pool de démarrage (`boot: true`)"

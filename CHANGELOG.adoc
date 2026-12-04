@@ -9,6 +9,14 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `os-install` : RAID de la fiche partout ; swap sans RAID (0.7.3)
+
+* `/boot` prend le RAID de la fiche (`raid: 0` → RAID 0), au lieu d'un
+  RAID 1 imposé ; raidz3 (7), inconnu de l'ext4, y devient du RAID 6.
+* L'essai à blanc annonce la swap « sur chaque disque (sans RAID) » :
+  OVH pose une partition de swap par disque, jamais en RAID ; la ligne
+  « RAID 1 sur 2 disque(s) » était fausse.
+
 === `os-install` : disques décrits dans la fiche (0.7.2)
 
 * Nouvelle section de fiche `linux:`, calquée sur `freebsd:` :

@@ -189,10 +189,10 @@ module Beryl::CLI::OsInstall
   # Disques de la fiche (`linux.zfs`, syntaxe de `freebsd.zfs`) → champ
   # `storage` de l'API OVH, ou motif de refus. Un seul pool, celui de
   # démarrage (`boot: true`), monté sur `mountpoint` (défaut `/`) ;
-  # `/boot` en ext4 sur RAID 1 logiciel (GRUB) et `swap_gb` de swap sur
-  # chaque disque, devant lui. Niveaux de RAID d'OVH pour ZFS : 0 (bandes),
-  # 1 (miroir), 5/6/7 (raidz1/2/3) ; pas de 10. OVH choisit les disques
-  # du groupe : les noms de la fiche n'en donnent que le nombre. Pur.
+  # `/boot` en ext4 sur RAID logiciel (`boot_raid`) et `swap_gb` de swap
+  # sur chaque disque, devant lui. Niveaux de RAID d'OVH pour ZFS : 0
+  # (bandes), 1 (miroir), 5/6/7 (raidz1/2/3) ; pas de 10. OVH choisit les
+  # disques du groupe : les noms de la fiche n'en donnent que le nombre. Pur.
   def self.storage_from(pools : Array(Beryl::Config::Pool), swap_gb : Int32) : {JSON::Any?, String?}
     return {nil, I18n.t("os-install.refusal.pools", count: pools.size)} unless pools.size == 1
     pool = pools.first
@@ -213,7 +213,7 @@ module Beryl::CLI::OsInstall
                   j.object do
                     j.field "fileSystem", "ext4"
                     j.field "mountPoint", "/boot"
-                    j.field "raidLevel", (n > 1 ? 1 : 0)
+                    j.field "raidLevel", boot_raid(pool.raid, n)
                     j.field "size", BOOT_MIB
                   end
                   if swap_gb > 0
@@ -240,6 +240,14 @@ module Beryl::CLI::OsInstall
     {JSON.parse(json), nil}
   end
 
+  # RAID logiciel de `/boot` (ext4) : celui de la fiche, sauf raidz3 (7),
+  # que l'ext4 ne connaît pas (raidz2 → 6 au plus) ; aucun sur un seul
+  # disque. Pur.
+  def self.boot_raid(raid : Int32, disks : Int32) : Int32
+    return 0 if disks < 2
+    raid == 7 ? 6 : raid
+  end
+
   # Résumé lisible des disques demandés : une ligne par partition (point de
   # montage, système de fichiers, taille, RAID). Pur.
   def self.storage_lines(storage : JSON::Any) : Array(String)
@@ -249,6 +257,8 @@ module Beryl::CLI::OsInstall
       parts.map do |p|
         size = p["size"]?.try(&.as_i?) || 0
         fs = p["fileSystem"]?.try(&.as_s?) || "?"
+        # Swap jamais en RAID chez OVH : une partition sur chaque disque.
+        next I18n.t("os-install.plan.swap", size: "#{size} Mio") if fs == "swap"
         if zp = p["extras"]?.try(&.["zp"]?).try(&.["name"]?).try(&.as_s?)
           fs = "#{fs} #{zp}"
         end

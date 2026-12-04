@@ -58,6 +58,15 @@ describe Beryl::CLI::OsInstall do
       Beryl::CLI::OsInstall.storage_lines(storage.not_nil!).last.should eq "/ : zfs zroot, le reste du disque, RAID 1 sur 2 disque(s)"
     end
 
+    it "/boot suit le RAID de la fiche (RAID 0 demandé → RAID 0)" do
+      pool = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 0, disks: two)
+      storage, _ = Beryl::CLI::OsInstall.storage_from([pool], 4)
+      layout = storage.not_nil![0]["partitioning"]["layout"].as_a
+      layout.first["raidLevel"].as_i.should eq 0
+      layout.last["raidLevel"].as_i.should eq 0
+      Beryl::CLI::OsInstall.boot_raid(7, 4).should eq 6
+    end
+
     it "un seul disque : /boot sans RAID ; swap_gb 0 : pas de swap" do
       pool = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 0, disks: ["/dev/sda"])
       storage, _ = Beryl::CLI::OsInstall.storage_from([pool], 0)
@@ -92,7 +101,7 @@ describe Beryl::CLI::OsInstall do
                          %({"fileSystem":"ext4","mountPoint":"/","raidLevel":"1","size":0}]}}]))
     Beryl::CLI::OsInstall.storage_lines(storage).should eq([
       "/boot : ext4, 1024 Mio, RAID 1 sur 2 disque(s)",
-      "swap : swap, 4096 Mio, RAID 1 sur 2 disque(s)",
+      "swap : 4096 Mio sur chaque disque (sans RAID)",
       "/ : ext4, le reste du disque, RAID 1 sur 2 disque(s)",
     ])
   end
