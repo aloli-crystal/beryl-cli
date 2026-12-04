@@ -1,3 +1,4 @@
+require "./dns_check"
 require "option_parser"
 require "./scope"
 require "./option_errors"
@@ -105,6 +106,8 @@ module Beryl::CLI::Bootstrap
     hostname = host.fqdn
     Beryl.log_host = host.short_name
     host.apply_all_credentials_to_env!
+    # Le nom du serveur doit déjà pointer sur lui (beryl sync, ssh ensuite).
+    return EXIT_USAGE unless Beryl::CLI::DnsCheck.ok?(host, dry_run, "bootstrap")
 
     # Résolution de la version FreeBSD + URL mfsBSD. Règle « pas de
     # version en dur » : par défaut on interroge les releases GitHub

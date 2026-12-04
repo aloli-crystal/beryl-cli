@@ -2,10 +2,12 @@ require "../primitive"
 require "../../bootstrap/vm_disk"
 
 module Beryl::Apply
-  # Primitive `freebsd-vm-disk` (hôte Linux) : crée le disque d'une machine
-  # virtuelle FreeBSD installée comme un serveur beryl, en pkgbase (sets
-  # `minimal` + `base` + noyau, sans `-dbg`, `lib32` ni `tests`). Voir
-  # `Beryl::Bootstrap::VmDisk` pour le déroulé.
+  # Primitive `freebsd-vm-disk` : crée le disque d'une machine virtuelle
+  # FreeBSD installée comme un serveur beryl, en pkgbase (sets `minimal` +
+  # `base` + noyau, sans `-dbg`, `lib32` ni `tests`). Hôte Linux : QEMU/KVM
+  # (disque qcow2) ; hôte FreeBSD : bhyve (disque brut), avec en plus le
+  # réseau fixe de l'invité (`bridge`, `address`, `gateway`, `nameservers`).
+  # Voir `Beryl::Bootstrap::VmDisk` pour le déroulé.
   #
   # Idempotence : un disque déjà présent n'est jamais touché (`skipped`),
   # même si les paramètres ont changé ; le système de l'invité se met
@@ -25,16 +27,22 @@ module Beryl::Apply
   #         owner: freebsdvm:kvm
   #         memory: 4G
   #         cpus: "2"
+  #         # hôte FreeBSD (bhyve) seulement :
+  #         bridge: bridge0
+  #         address: 10.100.0.2/24
+  #         gateway: 10.100.0.1
+  #         nameservers: "213.186.33.99"
   class FreebsdVmDisk < Primitive
     def name : String
       "freebsd-vm-disk"
     end
 
     def systems : Array(String)
-      [LINUX]
+      [FREEBSD, LINUX]
     end
 
     def apply(shell : Shell, params : Hash(String, YAML::Any), dry_run : Bool, context : Context) : StepResult
+      bhyve = context.os == FREEBSD
       disk = Beryl::Bootstrap::VmDisk.new(
         path: required_string(params, "path"),
         size: required_string(params, "size"),
@@ -47,6 +55,10 @@ module Beryl::Apply
         owner: required_string(params, "owner"),
         memory: required_string(params, "memory"),
         cpus: required_string(params, "cpus"),
+        bridge: bhyve ? required_string(params, "bridge") : nil,
+        address: bhyve ? required_string(params, "address") : nil,
+        gateway: bhyve ? required_string(params, "gateway") : nil,
+        nameservers: bhyve ? required_string(params, "nameservers") : nil,
       )
       errors = disk.errors
       return StepResult.failed("freebsd-vm-disk : #{errors.join(" ; ")}") unless errors.empty?
@@ -64,7 +76,7 @@ module Beryl::Apply
       shell.write_file(install, disk.render_install, "0600")
       shell.write_file(driver, disk.render_driver(install), "0700")
       result = shell.exec(
-        "bash #{Process.quote(driver)}; rc=$?; rm -f #{Process.quote(driver)} #{Process.quote(install)}; exit $rc",
+        "#{bhyve ? "sh" : "bash"} #{Process.quote(driver)}; rc=$?; rm -f #{Process.quote(driver)} #{Process.quote(install)}; exit $rc",
         raise_on_error: false,
       )
       return StepResult.applied(msg) if result.success?

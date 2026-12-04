@@ -279,6 +279,13 @@ dns:
 
       Pose un alias DNS A/AAAA `<label>.<zone>` → IP du host (forward seul,
       sans reverse ni rename). Ex. failover Headscale : --name headscale.
+  check:
+    fix: "beryl dns host %{short} --apply"
+    mismatch: "%{host} pointe sur %{found}, la fiche dit %{ip} (ovh.ipv4)"
+    missing: "%{host} est inconnu du DNS (attendu : %{ip}, ovh.ipv4)"
+    no_ip: "%{host} : pas d'adresse publique dans la fiche (ovh.ipv4), DNS non vérifié"
+    refused: "beryl %{command} : refusé — %{issue}. Posez d'abord le DNS : %{fix}"
+    warning: "⚠ beryl %{command} : %{issue}. Avant --apply : %{fix}"
   host:
     error: "beryl dns host : %{message}"
     missing_host: "beryl dns host : hôte non précisé. USAGE : beryl dns host <société>/<host> [-n]"

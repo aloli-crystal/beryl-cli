@@ -79,6 +79,43 @@ describe Beryl::Bootstrap::VmDisk do
     end
   end
 
+  describe "hôte bhyve" do
+    bhyve = {bridge: "bridge0", address: "10.100.0.2/24", gateway: "10.100.0.1", nameservers: "213.186.33.99 213.186.33.98"}
+
+    it "pilote bhyve : placeholders substitués, mfsBSD en adresse fixe" do
+      disk = make_disk(**bhyve.merge(path: "/vm/bsd1/disk.img", owner: "root:wheel"))
+      disk.bhyve?.should be_true
+      sh = disk.render_driver("/vm/bsd1/disk.img.install-pkgbase.sh")
+      sh.scan(/__[A-Z0-9_]+__/).should be_empty
+      sh.should contain(%(BRIDGE="bridge0"))
+      sh.should contain(%(ADDRESS="10.100.0.2/24"))
+      sh.should contain(%(VM="beryl-install"))
+      sh.should contain(%("mfsbsd.ifconfig_vtnet0=inet ${ADDRESS}"))
+      sh.index!(%(sha256 -q)).should be < sh.index!("bhyveload -m")
+      sh.index!("while bhyve_alive").should be < sh.index!(%(mv "${WORK}/disk.img" "$DISK"))
+    end
+
+    it "fin d'installation : réseau fixe et DNS écrits dans l'invité" do
+      sh = make_disk(**bhyve).render_install
+      post = Base64.decode_string(sh.match!(/POST_INSTALL_B64="([^"]*)"/)[1])
+      post.should contain(%(ifconfig_vtnet0="inet 10.100.0.2/24"))
+      post.should contain(%(defaultrouter="10.100.0.1"))
+      post.should contain("nameserver 213.186.33.99\nnameserver 213.186.33.98\n")
+    end
+
+    it "QEMU : aucune fin d'installation" do
+      make_disk.render_install.should contain(%(POST_INSTALL_B64=""))
+    end
+
+    it "refuse un réseau mal formé" do
+      make_disk(**bhyve.merge(address: "10.100.0.2")).errors.should_not be_empty
+      make_disk(**bhyve.merge(gateway: "x; reboot")).errors.should_not be_empty
+      make_disk(**bhyve.merge(nameservers: "1.1.1.1;id")).errors.should_not be_empty
+      make_disk(**bhyve.merge(bridge: "em0")).errors.should_not be_empty
+      make_disk(**bhyve).errors.should be_empty
+    end
+  end
+
   describe "#errors" do
     it "accepte des paramètres valides" do
       make_disk.errors.should be_empty

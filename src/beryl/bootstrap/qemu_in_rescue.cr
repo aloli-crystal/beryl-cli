@@ -466,6 +466,7 @@ module Beryl::Bootstrap
         .gsub("__HOST_KEY_B64__", host_key_b64)
         .gsub("__HOST_KEY_PUB_B64__", host_key_pub_b64)
         .gsub("__LOADER_EXTRA_B64__", "")
+        .gsub("__POST_INSTALL_B64__", "")
     end
 
     # Users encodés en TSV (name|pgroup|sgroups|shell|key1,key2 par ligne),

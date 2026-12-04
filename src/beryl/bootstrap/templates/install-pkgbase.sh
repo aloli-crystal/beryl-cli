@@ -46,6 +46,10 @@ HOST_KEY_B64="__HOST_KEY_B64__"
 HOST_KEY_PUB_B64="__HOST_KEY_PUB_B64__"
 # Lignes ajoutées à /boot/loader.conf (base64), vide pour un serveur.
 LOADER_EXTRA_B64="__LOADER_EXTRA_B64__"
+# Fin d'installation propre à la cible (base64), exécutée juste avant
+# l'export du pool, système monté sur /mnt (ex. réseau fixe d'une machine
+# virtuelle bhyve). Vide pour un serveur.
+POST_INSTALL_B64="__POST_INSTALL_B64__"
 
 echo "==> [beryl] Disques boot : ${BOOT_DISKS} (RAID ${BOOT_RAID})"
 
@@ -451,6 +455,13 @@ if [ -n "${DATA_POOLS_SCRIPT}" ]; then
   echo "==> [beryl] Création des pools data"
   # shellcheck disable=SC1090
   eval "${DATA_POOLS_SCRIPT}"
+fi
+
+POST_INSTALL=$(printf '%s' "${POST_INSTALL_B64}" | b64decode -r)
+if [ -n "${POST_INSTALL}" ]; then
+  echo "==> [beryl] Fin d'installation propre à la cible"
+  # shellcheck disable=SC1090
+  eval "${POST_INSTALL}"
 fi
 
 echo "==> [beryl] Démontage et export du pool boot"

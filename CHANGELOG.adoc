@@ -9,6 +9,35 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `bootstrap`, `os-install` : DNS vérifié avant l'installation (0.7.4)
+
+* Le nom complet du serveur doit pointer sur `ovh.ipv4` de la fiche
+  (résolveur du poste, celui de ssh et de `beryl sync`). Essai à blanc :
+  avertissement ; `--apply` : refus, avec la commande à lancer
+  (`beryl dns host <serveur> --apply`). Fiche sans adresse publique :
+  contrôle impossible, signalé, non bloquant. Constaté le 4 déc. 2026 :
+  ren réinstallé sans son DNS, purgé avec les anciens serveurs.
+
+=== `freebsd-vm-disk` : hôte FreeBSD, sous bhyve (0.7.4)
+
+* La primitive vaut aussi sur un hôte FreeBSD (recette
+  `bhyve-freebsd-guest`) : mfsBSD démarre dans une VM bhyve provisoire
+  (`bhyveload` puis `bhyve`, nom `beryl-install`), branchée par une
+  interface tap sur le pont des VM. bhyve n'ayant pas de réseau
+  « utilisateur » comme QEMU, l'adresse fixe de l'invité, sa passerelle
+  et ses DNS passent à mfsBSD par les variables `mfsbsd.*` du chargeur
+  (`bhyveload -e`). Disque brut creux (`truncate`), image vérifiée par
+  `sha256 -q`. Refus si la VM provisoire tourne déjà ou si l'adresse
+  répond au ping.
+* Nouveaux paramètres, sur hôte FreeBSD seulement (obligatoires) :
+  `bridge`, `address` (CIDR), `gateway`, `nameservers`.
+* `install-pkgbase.sh` : point d'accroche `POST_INSTALL_B64`, exécuté
+  avant l'export du pool (vide pour les serveurs et sous QEMU) ; sous
+  bhyve, il écrit le réseau fixe de l'invité (`ifconfig_vtnet0`,
+  `defaultrouter`, `/etc/resolv.conf`).
+* À valider in vivo (qui) : démarrage de mfsBSD par `bhyveload` depuis
+  l'ISO, console `com1,stdio` sans terminal.
+
 === `os-install` : RAID de la fiche partout ; swap sans RAID (0.7.3)
 
 * `/boot` prend le RAID de la fiche (`raid: 0` → RAID 0), au lieu d'un

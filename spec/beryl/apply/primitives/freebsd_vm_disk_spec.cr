@@ -17,8 +17,27 @@ private PARAMS = <<-YAML
   YAML
 
 describe Beryl::Apply::FreebsdVmDisk do
-  it "ne vaut que pour Linux" do
-    prim("freebsd-vm-disk").systems.should eq([Beryl::Apply::LINUX])
+  it "vaut pour Linux (QEMU) et FreeBSD (bhyve)" do
+    prim("freebsd-vm-disk").systems.should eq([Beryl::Apply::FREEBSD, Beryl::Apply::LINUX])
+  end
+
+  it "hôte FreeBSD : pilote bhyve lancé par sh, réseau fixe requis" do
+    shell = FakeShell.new
+    shell.stub(/test -e/, exit_code: 1)
+    params = apply_params(PARAMS.sub("/var/lib/freebsd-vm/disk.qcow2", "/vm/bsd1/disk.img").sub("freebsdvm:kvm", "root:wheel") +
+                          %(\nbridge: bridge0\naddress: 10.100.0.2/24\ngateway: 10.100.0.1\nnameservers: "213.186.33.99"\n))
+    r = prim("freebsd-vm-disk").apply(shell, params, dry_run: false, context: ctx)
+    r.outcome.should eq(Beryl::Apply::Outcome::Applied)
+    shell.writes.last.content.should contain("bhyveload")
+    shell.ran?(%r{\Ash /vm/bsd1/disk.img.install-driver.sh; rc=\$\?}).should be_true
+  end
+
+  it "hôte FreeBSD sans address : failed" do
+    shell = FakeShell.new
+    shell.stub(/test -e/, exit_code: 1)
+    expect_raises(Exception, /address/) do
+      prim("freebsd-vm-disk").apply(shell, apply_params(PARAMS + "\nbridge: bridge0\n"), dry_run: false, context: ctx)
+    end
   end
 
   it "skip si le disque existe déjà, sans rien écrire" do

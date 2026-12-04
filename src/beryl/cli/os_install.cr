@@ -1,3 +1,4 @@
+require "./dns_check"
 require "option_parser"
 require "./scope"
 require "./option_errors"
@@ -98,6 +99,9 @@ module Beryl::CLI::OsInstall
       STDERR.puts I18n.t("os-install.missing_key", host: host.fqdn)
       return EXIT_USAGE
     end
+
+    # Le nom du serveur doit déjà pointer sur lui (beryl sync, ssh ensuite).
+    return EXIT_USAGE unless Beryl::CLI::DnsCheck.ok?(host, dry_run, "os-install")
 
     pools = host.linux_zpools
     storage = nil
