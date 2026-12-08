@@ -17,6 +17,11 @@ module Beryl::Apply
       "user-ssh-key"
     end
 
+    # Commandes portables (getent, ssh-keygen, chown, chmod).
+    def systems : Array(String)
+      [FREEBSD, LINUX]
+    end
+
     def apply(shell : Shell, params : Hash(String, YAML::Any), dry_run : Bool, context : Context) : StepResult
       user = required_string(params, "name")
       line = shell.exec("getent passwd #{Process.quote(user)} 2>/dev/null", raise_on_error: false).stdout.strip

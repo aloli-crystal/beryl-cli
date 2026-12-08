@@ -525,9 +525,12 @@ os-install:
   confirm:
     prompt: "Tapez OUI ou YES en toutes lettres pour confirmer :"
     warning: "TOUT LE DISQUE de %{host} (%{sn}) sera EFFACÉ."
-  done: "%{host} : installation terminée — `beryl sync %{short}` (à blanc d'abord)."
+  done: "%{host} : installation terminée — clé d'hôte neuve à inscrire (`beryl host-keys %{short} --apply`), puis `beryl sync %{short}` (à blanc d'abord)."
   dry_run_hint: "(dry-run) Pour installer (le disque est EFFACÉ) : beryl os-install %{short} --os %{template} --apply"
   failed: "beryl os-install : %{host} — tâche %{task} en échec (%{status})."
+  host_key_commit: "os-install : ancienne clé d'hôte de %{host} retirée"
+  host_key_drop_failed: "beryl os-install : ⚠ ancienne clé d'hôte de %{host} non retirée de %{path} (%{error}) — retirez sa ligne à la main."
+  host_key_dropped: "%{host} : ancienne clé d'hôte retirée de %{path}"
   list:
     one: "%{host} (%{sn}) : %{count} modèle compatible"
     other: "%{host} (%{sn}) : %{count} modèles compatibles"
@@ -878,6 +881,8 @@ upgrade:
     parallel: "Plusieurs serveurs : N à la fois après le canari (défaut : réglage `parallel:` de la configuration, sinon 4 ; `no` = un à la fois)"
     recipes: "Ne met à jour QUE les paquets gérés par les recettes (défaut : tous)"
     status: "État de la dernière tâche (ou de TÂCHE)"
+user-sync:
+  connect_user: "%{user} : suppression refusée, beryl se connecte par ce compte (changez `user:` de la fiche d'abord)"
 vrack:
   option:
     apply: "Applique : --attach rattache, --via/--public/--bastion écrit le rôle ; seul, consolide la fiche, monte l'IP, propose le rôle (sinon : état seul)"

@@ -737,6 +737,11 @@ module Beryl::CLI::Apply
       keys = root_unlock_keys(host).map { |k| YAML::Any.new(k) }
       steps << Beryl::Apply::Step.new(name: "root-unlock-keys", params: {"keys" => YAML::Any.new(keys)})
     end
+    # Hôte Linux : pas de bootstrap beryl, donc règles `freebsd.sudoers`
+    # (`%wheel …`) posées ici, sinon `admin` n'aurait pas sudo.
+    if host.os == Beryl::Apply::LINUX && (step = linux_sudoers_step(freebsd))
+      steps << step
+    end
     return if steps.empty?
 
     Beryl::Apply::Recipe.new(
@@ -748,6 +753,30 @@ module Beryl::CLI::Apply
       steps: steps,
       source_path: "<built-in>",
     )
+  end
+
+  LINUX_SUDOERS = "/etc/sudoers.d/beryl"
+
+  # Étape `command` qui écrit `freebsd.sudoers` dans /etc/sudoers.d/beryl
+  # (Linux), validé par `visudo -cf` AVANT d'être mis en place (un fichier
+  # invalide couperait sudo à tous). nil si aucune règle. Public pour test.
+  def self.linux_sudoers_step(freebsd : Hash(YAML::Any, YAML::Any)) : Beryl::Apply::Step?
+    rules = freebsd[YAML::Any.new("sudoers")]?.try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
+    return if rules.empty?
+    lines = ["# Géré par beryl (freebsd.sudoers de la fiche)."] + rules # i18n: format
+    emit = "printf '%s\\n' #{lines.map { |l| Process.quote(l) }.join(" ")}"
+    run = <<-SH
+      set -e
+      tmp=$(mktemp)
+      #{emit} > "$tmp"
+      visudo -cf "$tmp" >/dev/null
+      install -m 0440 -o root -g root "$tmp" #{LINUX_SUDOERS}
+      rm -f "$tmp"
+      SH
+    Beryl::Apply::Step.new(name: "command", params: {
+      "run"    => YAML::Any.new(run),
+      "unless" => YAML::Any.new("#{emit} | cmp -s - #{LINUX_SUDOERS}"),
+    })
   end
 
   # Recettes dérivées du champ `shell` des users quand c'est un NOM DE RECETTE

@@ -1,4 +1,7 @@
 require "./dns_check"
+require "./host_keys"
+require "./config_git"
+require "../host_key"
 require "option_parser"
 require "./scope"
 require "./option_errors"
@@ -147,7 +150,7 @@ module Beryl::CLI::OsInstall
       return EXIT_API_ERROR
     end
     log I18n.t("os-install.started", host: host.fqdn, task: task_id, seconds: POLL.total_seconds.to_i)
-    follow(client, sn, task_id, host)
+    follow(client, sn, task_id, host, config_root)
   rescue ex : Beryl::CLI::Credentials::MissingCredentials
     STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
@@ -299,8 +302,24 @@ module Beryl::CLI::OsInstall
     end
   end
 
+  # Ancienne clé du serveur retirée du `known_hosts` de la société (commité) :
+  # sans cela, le premier `ssh` serait refusé (clé changée). La nouvelle s'y
+  # inscrit par `beryl host-keys <serveur> --apply`. Un échec n'invalide pas
+  # l'installation.
+  private def self.drop_company_host_key(host) : Nil
+    path = Beryl::HostKey.path(host.account.path)
+    return unless File.exists?(path)
+    content = Beryl::HostKey.without_entry(File.read(path), host.fqdn)
+    return unless content
+    File.write(path, content)
+    log I18n.t("os-install.host_key_dropped", host: host.fqdn, path: path)
+    Beryl::CLI::ConfigGit.commit([path], I18n.t("os-install.host_key_commit", host: host.fqdn), false)
+  rescue ex
+    STDERR.puts I18n.t("os-install.host_key_drop_failed", host: host.fqdn, path: path, error: ex.message)
+  end
+
   # Suit la tâche jusqu'à son état final ; affiche chaque étape qui change.
-  private def self.follow(client : OvhApi::Client, sn : String, task_id : Int64, host) : Int32
+  private def self.follow(client : OvhApi::Client, sn : String, task_id : Int64, host, config_root : String) : Int32
     seen = {} of String => String
     deadline = Time.instant + TIMEOUT
     loop do
@@ -318,6 +337,10 @@ module Beryl::CLI::OsInstall
       task = client.call("GET", "/dedicated/server/#{sn}/task/#{task_id}")
       status = task.try(&.["status"]?).try(&.as_s?) || "?"
       if status == TASK_DONE
+        # Nouveau système, nouvelles clés d'hôte (créées par l'installeur
+        # d'OVH, inconnues d'avance) : les anciennes sont oubliées partout.
+        Beryl::CLI::HostKeys.forget(host, "os-install")
+        drop_company_host_key(host)
         log I18n.t("os-install.done", host: host.fqdn, short: host.short_name)
         return EXIT_OK
       end

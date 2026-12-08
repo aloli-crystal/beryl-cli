@@ -29,4 +29,10 @@ describe Beryl::CLI::HostKeysImport do
     Beryl::CLI::HostKeysImport.entry(content, "b.example").should eq "BBB"
     Beryl::CLI::HostKeysImport.entry(content, "c.example").should be_nil
   end
+
+  it "without_entry : retire la ligne du serveur, nil s'il n'y est pas" do
+    content = "# en-tête\nren.example.net ssh-ed25519 AAAA\nqui.example.net ssh-ed25519 BBBB\n"
+    Beryl::HostKey.without_entry(content, "ren.example.net").should eq("# en-tête\nqui.example.net ssh-ed25519 BBBB\n")
+    Beryl::HostKey.without_entry(content, "absent.example.net").should be_nil
+  end
 end

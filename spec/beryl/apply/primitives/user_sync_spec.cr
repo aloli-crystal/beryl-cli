@@ -111,4 +111,43 @@ describe Beryl::Apply::UserSync do
     result.outcome.should eq(Beryl::Apply::Outcome::Skipped)
     shell.ran?(/pw userdel/).should be_false
   end
+
+  describe "hôte Linux" do
+    it "vaut pour FreeBSD et Linux" do
+      prim("user-sync").systems.should eq([Beryl::Apply::FREEBSD, Beryl::Apply::LINUX])
+    end
+
+    it "création : groupes manquants créés, puis useradd" do
+      shell = FakeShell.new
+      shell.stub(/getent passwd admin/, stdout: "")
+      r = prim("user-sync").apply(shell, apply_params("{name: admin, primary_group: www, secondary_groups: [wheel]}"),
+        dry_run: false, context: linux_ctx)
+      r.outcome.should eq(Beryl::Apply::Outcome::Applied)
+      shell.ran?(/getent group www >\/dev\/null \|\| groupadd www; } && { getent group wheel >\/dev\/null \|\| groupadd wheel; } && useradd -m -g www -G wheel admin/).should be_true
+      shell.ran?(/\bpw /).should be_false
+    end
+
+    it "groupes : gpasswd -a / -d" do
+      shell = FakeShell.new
+      shell.stub(/getent passwd admin/, stdout: "admin:x:1001:1001::/home/admin:/bin/sh")
+      shell.stub(/id -Gn admin/, stdout: "www adm")
+      prim("user-sync").apply(shell, apply_params("{name: admin, primary_group: www, secondary_groups: [wheel]}"),
+        dry_run: false, context: linux_ctx)
+      shell.ran?(/gpasswd -a admin wheel/).should be_true
+      shell.ran?(/gpasswd -d admin adm/).should be_true
+    end
+
+    it "suppression : userdel, jamais le compte de connexion" do
+      shell = FakeShell.new
+      shell.stub(/getent passwd debian/, stdout: "debian:x:1000:1000::/home/debian:/bin/bash")
+      prim("user-sync").apply(shell, apply_params("{name: debian, state: absent}"), dry_run: false, context: linux_ctx)
+      shell.ran?(/^userdel debian$/).should be_true
+      connected = Beryl::Apply::Context.new(os: Beryl::Apply::LINUX, vars: {"connect_user" => "debian"})
+      shell2 = FakeShell.new
+      shell2.stub(/getent passwd debian/, stdout: "debian:x:1000:1000::/home/debian:/bin/bash")
+      r = prim("user-sync").apply(shell2, apply_params("{name: debian, state: absent}"), dry_run: false, context: connected)
+      r.outcome.should eq(Beryl::Apply::Outcome::Failed)
+      shell2.ran?(/userdel/).should be_false
+    end
+  end
 end

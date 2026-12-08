@@ -53,4 +53,14 @@ module Beryl::HostKey
     entries << "#{fqdn} #{type} #{b64}"
     ([HEADER] + entries.sort).join("\n") + "\n"
   end
+
+  # Contenu sans l'entrée de `fqdn`, nil si elle n'y est pas (rien à
+  # réécrire). Serveur réinstallé hors bootstrap (`beryl os-install`) : sa
+  # nouvelle clé n'est pas connue d'avance, l'ancienne ferait refuser le
+  # premier `ssh`. Pur.
+  def without_entry(content : String, fqdn : String) : String?
+    lines = content.each_line.to_a
+    kept = lines.reject { |l| l.split.first? == fqdn }
+    kept.size == lines.size ? nil : kept.map { |l| l + "\n" }.join
+  end
 end

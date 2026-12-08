@@ -1,4 +1,5 @@
 require "../primitive"
+require "../../i18n"
 
 module Beryl::Apply
   # Primitive `user-sync` : réconcilie UN compte depuis sa déclaration
@@ -21,10 +22,57 @@ module Beryl::Apply
   # n'est posé ici qu'à la CRÉATION : sur un user existant, le changement de
   # shell passe par `user-shell` (chemin déclaré) ou par sa recette
   # (`oh-my-zsh`) — sinon les deux se contrediraient (flap csh↔zsh). La suppression
-  # exige `state: absent` EXPLICITE (jamais par absence) et garde le /home.
+  # exige `state: absent` EXPLICITE (jamais par absence), garde le /home et
+  # refuse le compte par lequel beryl se connecte.
+  #
+  # Linux (hôte porteur) : `useradd`/`usermod`/`gpasswd`/`userdel`, et les
+  # groupes déclarés absents de la distribution (`www`, `wheel` sous Debian)
+  # sont créés : même norme de comptes que sur FreeBSD.
   class UserSync < Primitive
     def name : String
       "user-sync"
+    end
+
+    def systems : Array(String)
+      [FREEBSD, LINUX]
+    end
+
+    # Commandes par système. Purs, exposés pour test.
+    def self.create_command(os : String, user : String, primary : String?, groups : Array(String), shell_path : String?) : String
+      q = ->(a : String) { Process.quote(a) }
+      if os == LINUX
+        missing = ([primary].compact + groups).uniq.map { |g| "{ getent group #{q.call(g)} >/dev/null || groupadd #{q.call(g)}; }" }
+        args = ["useradd", "-m"]
+        args.concat(["-g", primary]) if primary
+        args.concat(["-G", groups.join(",")]) unless groups.empty?
+        args.concat(["-s", shell_path]) if shell_path
+        args << user
+        return (missing + [args.map { |a| q.call(a) }.join(" ")]).join(" && ")
+      end
+      args = ["useradd", "-n", user, "-m"]
+      args.concat(["-g", primary]) if primary
+      args.concat(["-G", groups.join(",")]) unless groups.empty?
+      args.concat(["-s", shell_path]) if shell_path
+      "pw #{args.map { |a| q.call(a) }.join(" ")}"
+    end
+
+    def self.primary_command(os : String, user : String, group : String) : String
+      return "{ getent group #{Process.quote(group)} >/dev/null || groupadd #{Process.quote(group)}; } && usermod -g #{Process.quote(group)} #{Process.quote(user)}" if os == LINUX
+      "pw usermod #{Process.quote(user)} -g #{Process.quote(group)}"
+    end
+
+    def self.add_command(os : String, user : String, group : String) : String
+      return "{ getent group #{Process.quote(group)} >/dev/null || groupadd #{Process.quote(group)}; } && gpasswd -a #{Process.quote(user)} #{Process.quote(group)} >/dev/null" if os == LINUX
+      "pw groupmod #{Process.quote(group)} -m #{Process.quote(user)}"
+    end
+
+    def self.remove_command(os : String, user : String, group : String) : String
+      return "gpasswd -d #{Process.quote(user)} #{Process.quote(group)} >/dev/null" if os == LINUX
+      "pw groupmod #{Process.quote(group)} -d #{Process.quote(user)}"
+    end
+
+    def self.delete_command(os : String, user : String) : String
+      os == LINUX ? "userdel #{Process.quote(user)}" : "pw userdel #{Process.quote(user)}"
     end
 
     def apply(shell : Shell, params : Hash(String, YAML::Any), dry_run : Bool, context : Context) : StepResult
@@ -33,10 +81,14 @@ module Beryl::Apply
       line = shell.exec("getent passwd #{Process.quote(user)} 2>/dev/null", raise_on_error: false).stdout.strip
       exists = !line.empty?
 
+      os = context.os
       if state == "absent"
         return StepResult.skipped("#{user} déjà absent") unless exists
+        if user == context.vars["connect_user"]?
+          return StepResult.failed(I18n.t("user-sync.connect_user", user: user))
+        end
         return StepResult.applied("#{user} : compte supprimé (dry-run)") if dry_run
-        shell.exec("pw userdel #{Process.quote(user)}") # /home conservé (pas de -r)
+        shell.exec(UserSync.delete_command(os, user)) # /home conservé (pas de -r)
         return StepResult.applied("#{user} : compte supprimé (home conservé)")
       end
 
@@ -47,11 +99,7 @@ module Beryl::Apply
 
       unless exists
         return StepResult.applied("#{user} : à créer (dry-run)") if dry_run
-        args = ["useradd", "-n", user, "-m"]
-        args.concat(["-g", primary]) if primary
-        args.concat(["-G", groups.join(",")]) unless groups.empty?
-        args.concat(["-s", shell_path]) if shell_path
-        shell.exec("pw #{args.map { |a| Process.quote(a) }.join(" ")}")
+        shell.exec(UserSync.create_command(os, user, primary, groups, shell_path))
         return StepResult.applied("#{user} : créé")
       end
 
@@ -61,13 +109,13 @@ module Beryl::Apply
       # `id -Gn` : le groupe principal d'abord.
       current_primary = current_groups.first?
       if primary && current_primary && primary != current_primary
-        shell.exec("pw usermod #{Process.quote(user)} -g #{Process.quote(primary)}") unless dry_run
+        shell.exec(UserSync.primary_command(os, user, primary)) unless dry_run
         changes << "groupe principal #{current_primary} → #{primary}"
         current_primary = primary
       end
       groups.each do |g|
         next if current_groups.includes?(g)
-        shell.exec("pw groupmod #{Process.quote(g)} -m #{Process.quote(user)}") unless dry_run
+        shell.exec(UserSync.add_command(os, user, g)) unless dry_run
         changes << "+#{g}"
       end
       kept = nil
@@ -79,7 +127,7 @@ module Beryl::Apply
             kept = "wheel conservé : compte de connexion de beryl"
             next
           end
-          shell.exec("pw groupmod #{Process.quote(g)} -d #{Process.quote(user)}") unless dry_run
+          shell.exec(UserSync.remove_command(os, user, g)) unless dry_run
           changes << "-#{g}"
         end
       end

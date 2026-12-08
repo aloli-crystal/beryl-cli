@@ -9,6 +9,27 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Hôtes Linux : comptes de la norme par `beryl sync` (0.7.5)
+
+* `user-sync` vaut aussi sous Linux (`useradd`, `usermod`, `gpasswd`,
+  `userdel`) ; les groupes déclarés absents de la distribution (`www`,
+  `wheel` sous Debian) sont créés. Les comptes de `freebsd.users` (admin,
+  deploy) sont donc posés sur un hôte Linux comme sur FreeBSD, au lieu
+  du seul `debian` de l'installeur d'OVH.
+* `user-ssh-key` vaut aussi sous Linux (commandes portables).
+* Hôte Linux : `freebsd.sudoers` écrit dans `/etc/sudoers.d/beryl`
+  (0440), validé par `visudo -cf` avant sa mise en place.
+* `user-sync` refuse de supprimer (`state: absent`) le compte par lequel
+  beryl se connecte.
+
+=== `os-install` : anciennes clés d'hôte oubliées (0.7.5)
+
+* Fin d'installation : clés du serveur retirées de `~/.ssh/known_hosts`
+  (comme `rescue`, `boot-hd` et `bootstrap`) et de
+  `<société>/known_hosts` (commité) ; la nouvelle clé, créée par
+  l'installeur d'OVH, s'inscrit par `beryl host-keys <serveur> --apply`,
+  rappelé dans le message de fin.
+
 === `bootstrap`, `os-install` : DNS vérifié avant l'installation (0.7.4)
 
 * Le nom complet du serveur doit pointer sur `ovh.ipv4` de la fiche
