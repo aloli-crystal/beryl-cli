@@ -1,6 +1,15 @@
 # Textes de beryl en anglais. EN COURS : pas encore proposé à l'utilisateur
 # (I18n::ACTIVE_LANGUAGES) tant qu'il n'a pas toutes les clés de fr.yml.
 # Mêmes clés, même ordre, mêmes paramètres %{nom} que fr.yml.
+adapter:
+  api_error: "%{adapter}: hosting provider API error — %{detail}"
+  auth_error: "%{adapter}: missing credential (%{variable}) — run `beryl init`"
+  missing_ref: "%{fqdn}: field `%{field}` missing from the host file, cannot identify the server at the hosting provider"
+  not_declared: "%{fqdn}: no `provider:` in the host file (nor in its group or domain)"
+  task_failed: "%{adapter}: task %{id} failed at the hosting provider (server %{ref})"
+  task_timeout: "%{adapter}: task %{id} not finished after %{minutes} min"
+  unknown: "unknown hosting provider adapter \"%{name}\" (known: %{known})"
+  unsupported: "%{adapter}: \"%{verb}\" not available at this hosting provider"
 build-status:
   bench:
     read_failed: "beryl: cannot read %{host} (exit %{code}): %{message}"

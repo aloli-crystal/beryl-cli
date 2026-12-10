@@ -1,0 +1,71 @@
+module Beryl::Adapter
+  # Ancêtre commun : une commande peut tout attraper d'une seule branche.
+  class Error < Exception
+  end
+
+  # Erreur d'API de l'hébergeur, enveloppée par `Abstract#guard`. L'erreur
+  # d'origine reste dans `cause`, pour le journal.
+  class ApiError < Error
+    getter adapter : String
+
+    def initialize(@adapter : String, detail : String?, cause : Exception? = nil)
+      super(I18n.t("adapter.api_error", adapter: @adapter, detail: detail || "?"), cause)
+    end
+  end
+
+  # Identifiants absents ou refusés.
+  class AuthError < Error
+    def initialize(adapter : String, variable : String)
+      super(I18n.t("adapter.auth_error", adapter: adapter, variable: variable))
+    end
+  end
+
+  # La fiche ne donne pas la référence du serveur chez l'hébergeur.
+  class MissingRef < Error
+    def initialize(adapter : String, field : String, fqdn : String)
+      super(I18n.t("adapter.missing_ref", adapter: adapter, field: "#{adapter}.#{field}", fqdn: fqdn))
+    end
+  end
+
+  # La fiche ne déclare pas `provider:`.
+  class NotDeclared < Error
+    def initialize(fqdn : String)
+      super(I18n.t("adapter.not_declared", fqdn: fqdn))
+    end
+  end
+
+  # Tâche déclarée en échec par l'hébergeur.
+  class TaskFailed < Error
+    getter task : Task
+
+    def initialize(@task : Task)
+      super(I18n.t("adapter.task_failed", adapter: @task.adapter.name, id: @task.id, ref: @task.ref.value))
+    end
+  end
+
+  # Tâche toujours en cours au bout du délai.
+  class TaskTimeout < Error
+    getter task : Task
+
+    def initialize(@task : Task, timeout : Time::Span)
+      super(I18n.t("adapter.task_timeout", adapter: @task.adapter.name, id: @task.id, minutes: timeout.total_minutes.to_i))
+    end
+  end
+
+  # `provider:` nomme un adaptateur que ce build de beryl ne connaît pas.
+  class UnknownAdapter < Error
+    def initialize(name : String, known : Array(String))
+      super(I18n.t("adapter.unknown", name: name, known: known.join(", ")))
+    end
+  end
+
+  # Verbe absent de l'adaptateur.
+  class Unsupported < Error
+    getter adapter : String
+    getter verb : String
+
+    def initialize(@adapter : String, @verb : String)
+      super(I18n.t("adapter.unsupported", adapter: @adapter, verb: @verb))
+    end
+  end
+end

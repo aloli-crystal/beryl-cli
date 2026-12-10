@@ -1,0 +1,122 @@
+require "./adapter"
+
+module Beryl
+  # Modèle neutre d'un serveur : la fiche résolue et l'adaptateur de son
+  # hébergeur, choisi par `provider:` (adoc/provider-adapters-architecture.adoc).
+  #
+  # Les commandes ne parlent qu'à ce modèle. Chaque verbe vérifie d'abord
+  # que l'adaptateur le sait faire (`Unsupported` sinon, avant tout appel),
+  # puis traduit les erreurs de l'API en `Adapter::ApiError`.
+  class Server
+    getter adapter : Adapter::Abstract
+    getter host : Config::ResolvedHost
+
+    def initialize(@host : Config::ResolvedHost, @adapter : Adapter::Abstract)
+    end
+
+    # Serveur d'une fiche résolue, avec l'adaptateur nommé par `provider:`.
+    def self.for(host : Config::ResolvedHost) : Server
+      name = host.provider || raise Adapter::NotDeclared.new(host.fqdn)
+      adapter = Adapter.find(name) || raise Adapter::UnknownAdapter.new(name, Adapter.names)
+      new(host, adapter)
+    end
+
+    # Serveur nommé, résolu dans la configuration.
+    def self.find(root : Config::Root, name : String, account_hint : String? = nil) : Server
+      self.for(root.resolve(name, account_hint: account_hint))
+    end
+
+    def fqdn : String
+      @host.fqdn
+    end
+
+    def supports?(verb : String | Symbol) : Bool
+      @adapter.supports?(verb)
+    end
+
+    # Référence du serveur chez l'hébergeur ; `MissingRef` si la fiche ne
+    # la donne pas.
+    def ref : Adapter::ServerRef
+      c = compute("server_ref")
+      c.server_ref(@host) || raise Adapter::MissingRef.new(@adapter.name, c.ref_field, fqdn)
+    end
+
+    # Clé SSH du rescue déclarée dans la fiche ; nil si absente.
+    def rescue_key : Adapter::SshKeyRef?
+      compute("rescue!").rescue_key(@host)
+    end
+
+    # Adaptateur typé, pour une fonction propre à un hébergeur. Le code qui
+    # s'en sert n'est pas portable : c'est voulu, et visible.
+    def adapter_as(klass : T.class) : T forall T
+      @adapter.as?(T) || raise Adapter::Unsupported.new(@adapter.name, klass.name)
+    end
+
+    # --- Socle ---
+
+    def boot_disk! : Adapter::Task
+      call("boot_disk!") { |c| c.boot_disk!(ref) }
+    end
+
+    def inventory : Adapter::Inventory
+      call("inventory") { |c| c.inventory(ref) }
+    end
+
+    def reboot!(hard : Bool = false) : Adapter::Task
+      call("reboot!") { |c| c.reboot!(ref, hard) }
+    end
+
+    # Rescue avec la clé donnée, ou à défaut celle de la fiche.
+    def rescue!(ssh_key : Adapter::SshKeyRef? = nil) : Adapter::Task
+      call("rescue!") do |c|
+        key = ssh_key || c.rescue_key(@host) ||
+              raise Adapter::MissingRef.new(@adapter.name, "ssh_key_name", fqdn) # i18n: nom de champ
+        c.rescue!(ref, key)
+      end
+    end
+
+    # --- Facultatifs ---
+
+    def edge_firewall(ip : String) : Adapter::FirewallState
+      call("edge_firewall") { |c| c.edge_firewall(ip) }
+    end
+
+    def edge_firewall!(ip : String, enabled : Bool) : Nil
+      call("edge_firewall!") { |c| c.edge_firewall!(ip, enabled) }
+    end
+
+    def os_install!(image : String) : Adapter::Task
+      call("os_install!") { |c| c.os_install!(ref, image) }
+    end
+
+    def pending_task : Adapter::Task?
+      call("pending_task") { |c| c.pending_task(ref) }
+    end
+
+    def private_network_attach!(network : String) : Adapter::Task
+      call("private_network_attach!") { |c| c.private_network_attach!(ref, network) }
+    end
+
+    def provider_monitoring!(enabled : Bool) : Nil
+      call("provider_monitoring!") { |c| c.provider_monitoring!(ref, enabled) }
+    end
+
+    def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
+      call("reverse_dns!") { |c| c.reverse_dns!(ip, fqdn, block) }
+    end
+
+    def terminate! : Nil
+      call("terminate!") { |c| c.terminate!(ref) }
+    end
+
+    private def compute(verb : String) : Adapter::Compute
+      @adapter.as?(Adapter::Compute) || raise Adapter::Unsupported.new(@adapter.name, verb)
+    end
+
+    private def call(verb : String, &)
+      raise Adapter::Unsupported.new(@adapter.name, verb) unless supports?(verb)
+      c = compute(verb)
+      @adapter.guard { yield c }
+    end
+  end
+end

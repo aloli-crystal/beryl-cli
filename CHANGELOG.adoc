@@ -9,6 +9,23 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Adaptateurs d'hébergeurs : contrat et modèle `Beryl::Server` (0.7.6)
+
+* Étape 1 du chantier « changer d'hébergeur sans changer de code », sur
+  le modèle des adaptateurs d'ActiveRecord. Rien n'est encore branché :
+  les commandes passent toujours par `Beryl::Providers`.
+* `Beryl::Adapter::Abstract` et ses macros (`adapter`, `api_error`,
+  `client`, `credential`, `help_url`, `server_ref`) ; capacités
+  `Compute` (socle obligatoire : un adaptateur incomplet ne compile pas)
+  et `Dns`. Les verbes facultatifs définis sont relevés à la compilation.
+* Types neutres (`Inventory`, `ServerRef`, `Task`, `TaskState`…) et
+  erreurs (`ApiError`, `MissingRef`, `Unsupported`…), messages dans
+  `locales/`.
+* `Beryl::Server` : la fiche et son adaptateur ; chaque verbe refuse
+  avant tout appel ce que l'hébergeur ne sait pas faire.
+* Spec de conformité commune (`it_behaves_like_an_adapter`), éprouvée
+  sur un faux hébergeur.
+
 === Hôtes Linux : comptes de la norme par `beryl sync` (0.7.5)
 
 * `user-sync` vaut aussi sous Linux (`useradd`, `usermod`, `gpasswd`,
