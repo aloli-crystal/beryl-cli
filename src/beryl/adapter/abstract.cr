@@ -44,6 +44,18 @@ module Beryl::Adapter
       @env_override = env
     end
 
+    # Amorçage des identifiants par `beryl init`, une fois les variables de
+    # base saisies (ex. OVH : consumer key générée par l'API). Rend `env`,
+    # complété au besoin ; idempotent. Par défaut : rien à faire.
+    def bootstrap_credentials(env : Hash(String, String), force_regen : Bool = false, interactive : Bool = true) : Hash(String, String)
+      env
+    end
+
+    # Aide affichée par `beryl init` (droits à cocher…) ; nil si aucune.
+    def help_details : String?
+      nil
+    end
+
     # Page du panel où créer les identifiants ; nil si aucune.
     def help_url : String?
       nil

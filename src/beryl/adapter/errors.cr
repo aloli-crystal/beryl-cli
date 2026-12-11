@@ -20,6 +20,14 @@ module Beryl::Adapter
     end
   end
 
+  # La référence du serveur n'a pas la forme attendue par l'hébergeur
+  # (ex. `dedibox.server_id` non entier).
+  class InvalidRef < Error
+    def initialize(adapter : String, field : String, value : String)
+      super(I18n.t("adapter.bad_ref", adapter: adapter, field: "#{adapter}.#{field}", value: value))
+    end
+  end
+
   # La fiche ne donne pas la référence du serveur chez l'hébergeur.
   class MissingRef < Error
     def initialize(adapter : String, field : String, fqdn : String)

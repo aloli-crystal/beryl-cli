@@ -23,11 +23,18 @@ abstract class AdapterHarness
   # La prochaine tâche interrogée sera dans cet état.
   abstract def next_task_state(state : Beryl::Adapter::TaskState) : Nil
 
-  # Le prochain appel à l'API lèvera l'erreur propre à l'hébergeur.
+  # Les appels à l'API suivants lèveront l'erreur propre à l'hébergeur.
   abstract def fail_next_call : Nil
 
-  # Identifiants complets, pour `available?`.
-  abstract def full_env : Hash(String, String)
+  # Identifiants complets, pour `available?` : une valeur par variable.
+  def full_env : Hash(String, String)
+    adapter.credentials.to_h { |spec| {spec.name, "x"} }
+  end
+
+  # Faux si l'hébergeur n'a pas d'état d'échec à rapporter (Dedibox).
+  def task_can_fail? : Bool
+    true
+  end
 end
 
 # Construit une fiche jetable `provider: <nom>` et rend l'hôte résolu.
@@ -78,6 +85,13 @@ macro it_behaves_like_an_adapter(harness_class)
       a.available?.should be_true
     end
 
+    it "liste identifiants et aide sans construire de client (beryl init)" do
+      bare = {{ harness_class }}.new.adapter.class.new
+      bare.credentials.should_not be_empty
+      bare.help_url
+      bare.help_details
+    end
+
     it "ne relève que des verbes facultatifs connus" do
       a = {{ harness_class }}.new.adapter
       (a.defined_verbs - Beryl::Adapter::OPTIONAL_VERBS).should be_empty
@@ -116,7 +130,7 @@ macro it_behaves_like_an_adapter(harness_class)
     it "une tâche en échec lève TaskFailed" do
       h = {{ harness_class }}.new
       a = h.adapter
-      next unless a.is_a?(Beryl::Adapter::Compute)
+      next unless a.is_a?(Beryl::Adapter::Compute) && h.task_can_fail?
       with_adapter_host(a.name, h.ref_block) do |host|
         task = Beryl::Server.new(host, a).boot_disk!
         h.next_task_state(Beryl::Adapter::TaskState::Failed)
@@ -134,13 +148,13 @@ macro it_behaves_like_an_adapter(harness_class)
       end
     end
 
-    it "traduit une erreur d'API en Adapter::ApiError" do
+    it "traduit une erreur d'API d'une action en Adapter::ApiError" do
       h = {{ harness_class }}.new
       a = h.adapter
       next unless a.is_a?(Beryl::Adapter::Compute)
       with_adapter_host(a.name, h.ref_block) do |host|
         h.fail_next_call
-        err = expect_raises(Beryl::Adapter::ApiError) { Beryl::Server.new(host, a).inventory }
+        err = expect_raises(Beryl::Adapter::ApiError) { Beryl::Server.new(host, a).boot_disk! }
         err.cause.should_not be_nil
       end
     end

@@ -84,8 +84,8 @@ module Beryl::Adapter
     end
 
     # Construit une tâche rattachée à cet adaptateur.
-    protected def task(ref : ServerRef, id : String | Int) : Task
-      Task.new(self, id.to_s, ref)
+    protected def task(ref : ServerRef, id : String | Int, context : String? = nil) : Task
+      Task.new(self, id.to_s, ref, context)
     end
 
     private def unsupported!(verb : String) : NoReturn

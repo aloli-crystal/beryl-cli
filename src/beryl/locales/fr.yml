@@ -5,8 +5,10 @@
 adapter:
   api_error: "%{adapter} : erreur de l'API de l'hébergeur — %{detail}"
   auth_error: "%{adapter} : identifiant manquant (%{variable}) — lancez `beryl init`"
+  bad_ref: "%{adapter} : `%{field}` vaut « %{value} », ce n'est pas une référence de serveur valable"
   missing_ref: "%{fqdn} : champ `%{field}` absent de la fiche, impossible de désigner le serveur chez l'hébergeur"
   not_declared: "%{fqdn} : aucun `provider:` dans la fiche (ni dans son groupe ou son domaine)"
+  reboot_refused: "%{adapter} : l'hébergeur a refusé le redémarrage du serveur %{server}"
   task_failed: "%{adapter} : la tâche %{id} a échoué chez l'hébergeur (serveur %{ref})"
   task_timeout: "%{adapter} : la tâche %{id} n'est pas terminée au bout de %{minutes} min"
   unknown: "adaptateur d'hébergeur « %{name} » inconnu (connus : %{known})"

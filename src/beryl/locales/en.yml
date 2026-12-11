@@ -4,8 +4,10 @@
 adapter:
   api_error: "%{adapter}: hosting provider API error — %{detail}"
   auth_error: "%{adapter}: missing credential (%{variable}) — run `beryl init`"
+  bad_ref: "%{adapter}: `%{field}` is \"%{value}\", not a valid server reference"
   missing_ref: "%{fqdn}: field `%{field}` missing from the host file, cannot identify the server at the hosting provider"
   not_declared: "%{fqdn}: no `provider:` in the host file (nor in its group or domain)"
+  reboot_refused: "%{adapter}: the hosting provider refused to reboot server %{server}"
   task_failed: "%{adapter}: task %{id} failed at the hosting provider (server %{ref})"
   task_timeout: "%{adapter}: task %{id} not finished after %{minutes} min"
   unknown: "unknown hosting provider adapter \"%{name}\" (known: %{known})"

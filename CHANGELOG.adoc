@@ -9,6 +9,30 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Adaptateurs d'hébergeurs : OVH, Scaleway et Dedibox sous le contrat (0.7.7)
+
+* Étape 2, partie calcul : `Beryl::Adapter::Ovh`, `Scaleway` et
+  `Dedibox`, chacun éprouvé par la spec de conformité sur un faux
+  transport HTTP. Les commandes ne s'en servent pas encore.
+* OVH : rescue, retour sur le disque, tâches (et reprise d'un
+  redémarrage déjà demandé), inventaire au format neutre, recherche par
+  IP, liste des serveurs, vRack (tâche du vRack suivie, pas celle du
+  serveur), reverse DNS.
+* Scaleway et Dedibox : rescue, retour sur le disque, inventaire,
+  recherche par IP, liste des serveurs. Sans tâche chez ces hébergeurs,
+  l'état attendu du serveur (`rescue`, `ready`, mode de démarrage) fait
+  office de tâche. Leur rescue ne demande pas de clé : ils posent celles
+  du projet ou du compte.
+* Identifiants et aide de `beryl init` repris des providers (source
+  unique), lisibles sans construire de client d'API. Inventaire, vRack et
+  clés SSH : délégués aux providers en attendant la migration des
+  commandes.
+* Contrat : une tâche peut porter un `context` propre à l'adaptateur ;
+  devise d'un prix facultative ; `bootstrap_credentials` et
+  `help_details` ; erreurs `InvalidRef` et refus de redémarrage.
+* Adaptateurs DNS (Gandi, et la partie DNS d'OVH) : après le chantier
+  `beryl dns`, sur son modèle à rrsets.
+
 === Adaptateurs d'hébergeurs : contrat et modèle `Beryl::Server` (0.7.6)
 
 * Étape 1 du chantier « changer d'hébergeur sans changer de code », sur

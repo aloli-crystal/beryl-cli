@@ -29,8 +29,9 @@ module Beryl::Adapter
     end
   end
 
-  # Prix de renouvellement déclaré par l'hébergeur.
-  record Price, amount : Float64, currency : String, period_months : Int32
+  # Prix de renouvellement déclaré par l'hébergeur. `currency` : nil si
+  # l'API ne la donne pas (devise du compte).
+  record Price, amount : Float64, currency : String?, period_months : Int32
 
   # État du pare-feu amont de l'hébergeur pour une IP. `rules` : texte
   # lisible, pour l'affichage seulement.
@@ -56,12 +57,16 @@ module Beryl::Adapter
 
   # Tâche lancée chez l'hébergeur. `wait!` interroge l'adaptateur jusqu'à
   # un état terminal. `sleeper` est remplaçable dans les specs.
+  #
+  # `context` : donnée propre à l'adaptateur, opaque pour beryl (état
+  # attendu, file de tâches à interroger…).
   class Task
     getter adapter : Compute
+    getter context : String?
     getter id : String
     getter ref : ServerRef
 
-    def initialize(@adapter : Compute, @id : String, @ref : ServerRef)
+    def initialize(@adapter : Compute, @id : String, @ref : ServerRef, @context : String? = nil)
     end
 
     def state : TaskState

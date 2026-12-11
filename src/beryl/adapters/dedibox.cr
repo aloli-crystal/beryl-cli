@@ -1,0 +1,108 @@
+require "../adapter"
+require "../providers"
+
+module Beryl::Adapter
+  # Adaptateur Dedibox (Scaleway Dedibox, ex-Online) (adoc/provider-adapters-architecture.adoc).
+  #
+  # L'API Dedibox n'a pas de tâche à interroger : elle accepte ou refuse le
+  # redémarrage, et expose le mode de démarrage du serveur (`boot_mode`).
+  # La tâche porte en `context` le mode attendu ; l'arrivée réelle se
+  # constate ensuite par SSH, comme aujourd'hui.
+  #
+  # Transition : clés SSH et identifiants lus par `Beryl::Providers::Dedibox`.
+  class Dedibox < Abstract
+    include Compute
+
+    adapter :dedibox, "Scaleway Dedibox"
+    api_error DediboxApi::ApiError
+    client(DediboxApi::Client) { Beryl::CLI::Credentials.dedibox_client }
+    server_ref :server_id
+
+    # --- Identifiants : ceux du provider, source unique ---
+
+    def credentials : Array(Beryl::EnvVarSpec)
+      meta.credentials_env_vars
+    end
+
+    def help_details : String?
+      meta.credentials_help_details
+    end
+
+    def help_url : String?
+      meta.credentials_help_url
+    end
+
+    # Dedibox pose d'office toutes les clés du compte sur le rescue :
+    # aucune clé à désigner. Référence vide, ignorée par `rescue!`.
+    def rescue_key(host : Beryl::Config::ResolvedHost) : SshKeyRef?
+      SshKeyRef.new("")
+    end
+
+    # --- Socle ---
+
+    def boot_disk!(ref : ServerRef) : Task
+      refused!(ref) unless client.servers.reboot_to_disk(id(ref), reason: "beryl boot-hd")
+      task(ref, ref.value, context: "normal")
+    end
+
+    def inventory(ref : ServerRef) : Inventory
+      srv = client.servers.info(id(ref))
+      Inventory.new(
+        commercial_range: srv.offer.presence,
+        display_name: srv.hostname.presence,
+        ipv4: srv.public_ip,
+      )
+    end
+
+    # Dedibox ne connaît qu'un redémarrage, électrique : `hard` est sans
+    # effet. Il démarre sur le disque, comme `beryl reboot --hard`.
+    def reboot!(ref : ServerRef, hard : Bool) : Task
+      boot_disk!(ref)
+    end
+
+    def rescue!(ref : ServerRef, ssh_key : SshKeyRef) : Task
+      client.servers.prepare_rescue(id(ref))
+      refused!(ref) unless client.servers.reboot(id(ref), reason: "beryl rescue")
+      task(ref, ref.value, context: "rescue")
+    end
+
+    def ssh_keys : Array(Beryl::SshKeyInfo)
+      legacy.list_ssh_keys
+    end
+
+    def task_state(task : Task) : TaskState
+      client.servers.info(id(task.ref)).boot_mode == task.context ? TaskState::Done : TaskState::Running
+    end
+
+    # --- Facultatifs ---
+
+    def find_by_ip(ip : String) : ServerRef?
+      client.servers.list
+        .find { |sid| client.servers.info(sid).public_ip == ip }
+        .try { |sid| ServerRef.new(name, sid.to_s) }
+    end
+
+    def servers : Array(ServerRef)
+      client.servers.list.map { |sid| ServerRef.new(name, sid.to_s) }
+    end
+
+    private def id(ref : ServerRef) : Int32
+      ref.value.to_i? || raise InvalidRef.new(name, ref_field, ref.value)
+    end
+
+    private def refused!(ref : ServerRef) : NoReturn
+      raise ApiError.new(name, I18n.t("adapter.reboot_refused", adapter: name, server: ref.value))
+    end
+
+    # Provider sans client : métadonnées, lisibles avant que les
+    # identifiants existent (`beryl init`).
+    private def meta : Beryl::Providers::Dedibox
+      Beryl::Providers::Dedibox.new
+    end
+
+    # Provider sur le client de l'adaptateur : appels à l'API.
+    private def legacy : Beryl::Providers::Dedibox
+      Beryl::Providers::Dedibox.new(client)
+    end
+  end
+end
