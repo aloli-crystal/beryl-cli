@@ -433,3 +433,36 @@ describe "Beryl::Providers::Ovh#revoke_previous (régénération de la clé)" do
     Beryl::Providers::Ovh.new.revoke_previous(build_fake_ovh_client(t), 111_i64, credential(222_i64, "validated")).should contain "DELETE /me/api/credential/111"
   end
 end
+
+# Zone OVH factice : 3 enregistrements, dont un A d'un autre nom que
+# rend aussi le filtre `subDomain` (filtre refait côté beryl).
+private def zone_transport : FakeOvhTransport
+  t = FakeOvhTransport.new
+  t.stub("GET", /\/domain\/zone\/example\.net\/record(\?.*)?$/, status: 200, body: "[1,2,3]")
+  t.stub("GET", /\/record\/1$/, status: 200, body: %({"id":1,"zone":"example.net","subDomain":"","fieldType":"A","target":"192.0.2.1","ttl":0}))
+  t.stub("GET", /\/record\/2$/, status: 200, body: %({"id":2,"zone":"example.net","subDomain":"","fieldType":"A","target":"192.0.2.9","ttl":300}))
+  t.stub("GET", /\/record\/3$/, status: 200, body: %({"id":3,"zone":"example.net","subDomain":"www","fieldType":"A","target":"192.0.2.1","ttl":0}))
+  t.stub("DELETE", /\/record\/\d+$/, status: 200, body: "")
+  t.stub("POST", /\/domain\/zone\/example\.net\/record$/, status: 200,
+    body: %({"id":4,"zone":"example.net","subDomain":"","fieldType":"A","target":"192.0.2.2","ttl":0}))
+  t
+end
+
+describe "Beryl::Providers::Ovh — rrsets" do
+  it "zone_records : sous-domaine refiltré, TTL 0 = défaut" do
+    ovh = Beryl::Providers::Ovh.new(build_fake_ovh_client(zone_transport))
+    ovh.zone_records("example.net", "", "A").should eq([
+      Beryl::DnsEntry.new("", "A", "192.0.2.1", nil),
+      Beryl::DnsEntry.new("", "A", "192.0.2.9", 300),
+    ])
+    ovh.zone_records("example.net").size.should eq(3)
+  end
+
+  it "replace_rrset : supprime ce qui n'est plus voulu, crée le manquant, garde le reste" do
+    t = zone_transport
+    Beryl::Providers::Ovh.new(build_fake_ovh_client(t)).replace_rrset("example.net", "", "A", ["192.0.2.1", "192.0.2.2"], 600)
+    writes = t.requests.reject { |r| r.method == "GET" }
+    writes.map { |r| {r.method, r.url.sub(/\A.*\/domain\/zone\/example\.net/, "")} }.should eq([{"DELETE", "/record/2"}, {"POST", "/record"}])
+    JSON.parse(writes.last.body).as_h.should eq({"fieldType" => "A", "subDomain" => "", "target" => "192.0.2.2", "ttl" => 600})
+  end
+end

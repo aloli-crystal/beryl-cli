@@ -9,6 +9,30 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl dns` : valeurs multiples, SRV/CAA, suppression, zone entière (0.7.8)
+
+* `beryl dns record <zone> <nom|@> <TYPE> <valeur>…` : plusieurs valeurs
+  par (nom, type) — 4 A de GitHub Pages, MX avec priorités. Par défaut
+  l'ensemble EXACT des valeurs données ; `--add` ajoute sans toucher aux
+  autres, `--delete` retire une valeur précise. L'état actuel est lu chez
+  le fournisseur, l'avant/après affiché (`=` gardée, `+`, `-`), seule la
+  différence est écrite. Avant, une seule valeur : la première trouvée
+  était écrasée.
+* Types SRV (`"<priorité> <poids> <port> <cible>"`), CAA, NS en plus de
+  A, AAAA, CNAME, MX, TXT. TXT posés entre guillemets (coupés à 255
+  caractères), comparés sans.
+* `beryl dns import <zone> <fichier>` : aligne toute la zone sur un
+  fichier de zone (RFC 1035 : `$ORIGIN`, `$TTL`, `@`, noms relatifs,
+  parenthèses), rrset par rrset, chez OVH comme chez Gandi ; SOA et NS du
+  sommet gardés ; essai à blanc par défaut, `--apply`.
+  `beryl dns export <zone>` écrit la zone actuelle dans ce format.
+* Primitive `dns-record` : `target` accepte une liste, `keep_others: true`
+  (ajout) et `state: absent` (retrait), mêmes types que la commande.
+* Correctif : une erreur de l'API DNS (ex. `OvhApi::NotFound`, zone absente
+  du compte) faisait tomber tout `beryl sync` en « erreur inattendue »,
+  sans jouer les étapes reportées ; l'étape `dns-record` est désormais
+  FAILED, et les étapes `deferred` sont jouées.
+
 === Adaptateurs d'hébergeurs : OVH, Scaleway et Dedibox sous le contrat (0.7.7)
 
 * Étape 2, partie calcul : `Beryl::Adapter::Ovh`, `Scaleway` et

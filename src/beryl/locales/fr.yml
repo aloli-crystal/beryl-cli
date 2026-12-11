@@ -32,6 +32,20 @@ add-provider:
     failed: "clé précédente (%{id}) NON révoquée (%{message}) : à faire à la main, DELETE /me/api/credential/%{id}"
     kept: "clé précédente (%{id}) GARDÉE : nouvelle clé pas encore validée chez OVH. Révoquez-la ensuite dans l'espace client (API, clés) ou par DELETE /me/api/credential/%{id}."
     same: "nouvelle clé = clé précédente (%{id}), rien à révoquer"
+apply:
+  dns_record:
+    api_error: "dns-record %{type} %{fqdn} : erreur du fournisseur DNS — %{class}: %{message}"
+    bad_state: "dns-record : state « %{state} » inconnu (present ou absent)"
+    changed: "%{line} : %{added} ajoutée(s), %{removed} retirée(s)"
+    empty_target: "%{type} %{fqdn} : cible vide — rien à poser"
+    in_place: "%{line} : déjà en place"
+    no_dns_provider: "aucun `dns_provider` déclaré pour %{zone}"
+    no_hook: "dns-record : pose DNS indisponible hors `beryl sync`"
+    no_zone: "%{fqdn} : aucune zone de %{account} ne le contient"
+    not_dns_provider: "`%{provider}` n'est pas un fournisseur DNS"
+    unknown_account: "société inconnue : %{account}"
+    unsupported_type: "type %{type} non géré (%{types})"
+    would_change: "%{line} : %{added} à ajouter, %{removed} à retirer (dry-run)"
 bake-seed:
   option:
     hostname: "Hostname cible (défaut : %{default_hostname})"
@@ -297,6 +311,16 @@ dns:
     no_ip: "%{host} : pas d'adresse publique dans la fiche (ovh.ipv4), DNS non vérifié"
     refused: "beryl %{command} : refusé — %{issue}. Posez d'abord le DNS : %{fix}"
     warning: "⚠ beryl %{command} : %{issue}. Avant --apply : %{fix}"
+  export:
+    failed: "beryl dns export : échec — %{class}: %{message}"
+    usage: |-
+      USAGE : beryl dns export <zone> [options]
+
+      Écrit sur la sortie standard la zone telle que le fournisseur la sert,
+      en fichier de zone relisible par `beryl dns import` (SOA et NS du
+      sommet omis : gérés par le fournisseur). Lecture seule.
+        beryl dns export example.net > example.net.zone
+    wrong_arg_count: "beryl dns export : 1 argument attendu (zone). Voir `beryl dns export --help`."
   host:
     error: "beryl dns host : %{message}"
     missing_host: "beryl dns host : hôte non précisé. USAGE : beryl dns host <société>/<host> [-n]"
@@ -313,6 +337,27 @@ dns:
 
       Pose les records DNS d'un host : forward (A/AAAA) via le dns_provider
       de la zone, reverse (PTR) + rename via le compute provider.
+  import:
+    done: "✓ zone %{zone} alignée : %{added} valeur(s) ajoutée(s), %{removed} retirée(s), zone rafraîchie"
+    dry_run: "DRY-RUN : rien n'est écrit chez le fournisseur. Ajoutez --apply pour aligner la zone."
+    error: "beryl dns import : %{message}"
+    failed: "beryl dns import : échec — %{class}: %{message}"
+    kept_header: "SOA et NS du sommet : ceux du fournisseur, gardés (ceux du fichier sont ignorés). = gardée, + ajoutée, - retirée"
+    no_file: "beryl dns import : fichier de zone introuvable : %{path}"
+    plan_title: "Plan dns-import %{zone} (%{account}, %{provider})"
+    summary: "%{rrsets} enregistrement(s) (nom, type) à changer : %{added} valeur(s) à ajouter, %{removed} à retirer."
+    unchanged: "Zone %{zone} déjà conforme au fichier (%{count} valeur(s)) : rien à changer."
+    usage: |-
+      USAGE : beryl dns import <zone> <fichier> [options]
+
+      Aligne toute une zone gérée par beryl sur un fichier de zone (RFC 1035 :
+      $ORIGIN, $TTL, @, noms relatifs, parenthèses) : la zone du fournisseur
+      devient exactement celle du fichier, enregistrement par enregistrement.
+      SOA et NS du sommet : ceux du fournisseur, gardés. Types : A, AAAA, CAA,
+      CNAME, MX, NS, SRV, TXT. Montre l'avant/après ; DRY-RUN par défaut.
+        beryl dns export example.net > example.net.zone
+        beryl dns import example.net example.net.zone --apply
+    wrong_arg_count: "beryl dns import : 2 arguments attendus (zone, fichier). Voir `beryl dns import --help`."
   purge:
     apply_hint: "(dry-run) Pour supprimer : beryl dns purge %{scope}%{zone_arg}%{name_arg} --apply"
     empty_zone: "beryl dns purge : --zone vide."
@@ -342,40 +387,72 @@ dns:
         other: "Zone %{zone} : %{count} enregistrements à supprimer (%{read} A/AAAA/CNAME lus)"
       nothing: "Zone %{zone} : rien à supprimer (%{read} A/AAAA/CNAME lus)"
   record:
-    ambiguous_zone: "beryl dns record : zone %{zone} déclarée par %{accounts} — précisez --account."
-    done: "✓ %{type} %{fqdn} → %{target} (zone %{zone} rafraîchie)"
-    dry_run: "DRY-RUN : aucun appel API effectué. Ajoutez --apply pour exécuter."
+    absent: "  (absente, rien à retirer : %{value})"
+    done: "✓ %{type} %{fqdn} : %{added} ajoutée(s), %{removed} retirée(s) (zone %{zone} rafraîchie)"
+    dry_run: "DRY-RUN : rien n'est écrit chez le fournisseur. Ajoutez --apply pour exécuter."
     error: "beryl dns record : %{message}"
+    exclusive_modes: "beryl dns record : --add et --delete s'excluent."
     failed: "beryl dns record : échec — %{class}: %{message}"
     invalid:
+      caa_format: "CAA attendu sous la forme « <drapeaux> <étiquette> <valeur> » (ex. '0 issue \"letsencrypt.org\"')"
       empty_target: "cible vide"
       mx_format: "MX attendu sous la forme « <priorité> <serveur> » (ex. \"10 mx.example.net\")"
+      name_format: "%{type} attend un nom de domaine, pas « %{target} »"
       not_ipv4: "%{target} n'est pas une adresse IPv4"
       not_ipv6: "%{target} n'est pas une adresse IPv6"
+      srv_format: "SRV attendu sous la forme « <priorité> <poids> <port> <cible> » (ex. \"10 60 5060 sip.example.net\")"
       unsupported_type: "type %{type} non géré (types : %{types})"
-    no_dns_provider: "beryl dns record : aucun `dns_provider` déclaré pour %{zone} (%{path})."
-    not_dns_provider: "beryl dns record : `%{provider}` n'est pas un DNS provider (capability :dns absente)."
     option:
       account: "Société propriétaire de la zone (si plusieurs la déclarent)"
-    plan_title: "Plan dns-record (%{account}, %{provider})"
-    unknown_zone: "beryl dns record : zone %{zone} inconnue (aucune société ne déclare ce domaine)."
-    unknown_zone_for_account: "beryl dns record : zone %{zone} inconnue pour %{account} (aucune société ne déclare ce domaine)."
+      add: "Ajoute les valeurs sans retirer celles déjà en place"
+      delete: "Retire les valeurs données (les autres restent)"
+    plan_title: "Plan dns-record (%{account}, %{provider}) — = gardée, + ajoutée, - retirée"
+    unchanged: "Rien à changer : l'enregistrement est déjà ainsi."
     usage: |-
-      USAGE : beryl dns record <zone> <sous-domaine|@> <%{types}> <cible> [options]
+      USAGE : beryl dns record <zone> <sous-domaine|@> <%{types}> <valeur>… [options]
 
-      Pose un enregistrement DNS dans une zone gérée par beryl (dns_provider du
-      domaine, identifiants de la société). `@` = sommet de la zone.
-    wrong_arg_count: "beryl dns record : 4 arguments attendus (zone, sous-domaine, type, cible). Voir `beryl dns record --help`."
+      Pose les valeurs d'un enregistrement (nom, type) dans une zone gérée par
+      beryl (dns_provider du domaine, identifiants de la société). `@` = sommet
+      de la zone. Plusieurs valeurs = plusieurs arguments. Par défaut, l'ensemble
+      EXACT des valeurs données (les autres sont retirées) ; --add ajoute,
+      --delete retire. Montre l'avant/après ; DRY-RUN par défaut.
+        beryl dns record example.net @ A 185.199.108.153 185.199.109.153
+        beryl dns record example.net @ MX "10 mx1.example.net" "20 mx2.example.net"
+        beryl dns record example.net @ TXT "v=spf1 -all" --delete
+        beryl dns record example.net _sip._tcp SRV "10 60 5060 sip.example.net" --add
+        beryl dns record example.net @ CAA '0 issue "letsencrypt.org"'
+    wrong_arg_count: "beryl dns record : au moins 4 arguments attendus (zone, sous-domaine, type, valeur…). Voir `beryl dns record --help`."
   subcommand:
     alias: "Pose un alias A/AAAA <label>.<zone> → IP d'un host (forward seul ; ex. failover headscale)"
+    export: "Écrit la zone actuelle en fichier de zone (sortie standard), relisible par import"
     host: "Pose les enregistrements d'un host (forward + reverse + nom chez l'hébergeur)"
+    import: "Aligne une zone entière sur un fichier de zone (SOA et NS du sommet gardés) — DRY-RUN par défaut"
     purge: "Supprime les A/AAAA/CNAME des serveurs rendus (inverse de host) — DRY-RUN par défaut"
-    record: "Pose un enregistrement quelconque (A, AAAA, CNAME, MX, TXT) dans une zone gérée"
+    record: "Pose, ajoute ou retire les valeurs d'un enregistrement (A, AAAA, CAA, CNAME, MX, NS, SRV, TXT)"
+  target:
+    ambiguous_zone: "%{command} : zone %{zone} déclarée par %{accounts} — précisez --account."
+    no_dns_provider: "%{command} : aucun `dns_provider` déclaré pour %{zone} (%{path})."
+    not_dns_provider: "%{command} : `%{provider}` n'est pas un fournisseur DNS (capability :dns absente)."
+    unknown_zone: "%{command} : zone %{zone} inconnue (aucune société ne déclare ce domaine)."
+    unknown_zone_for_account: "%{command} : zone %{zone} inconnue pour %{account} (aucune société ne déclare ce domaine)."
   unknown_subcommand: "beryl dns : sous-commande inconnue « %{sub} » (%{list})."
   unknown_subcommand_former_host: "Ex-`beryl dns <host>` : `beryl dns host %{sub}`."
   usage:
     line: "USAGE : beryl dns <sous-commande> [arguments] [--apply]"
     subcommand_help: "Aide d'une sous-commande : beryl dns <sous-commande> --help"
+  zone:
+    bad_class: "classe %{klass} non gérée (IN seulement)"
+    bad_directive: "%{directive} attend une seule valeur"
+    bad_ttl: "TTL illisible : %{ttl}"
+    include_refused: "$INCLUDE non géré : un seul fichier par zone"
+    no_owner: "nom omis sur la première ligne d'enregistrement"
+    no_type: "type d'enregistrement absent"
+    no_value: "%{type} sans valeur"
+    out_of_zone: "%{name} n'est pas dans la zone %{zone}"
+    parse_error: "ligne %{line} : %{message}"
+    unclosed_paren: "parenthèse ouverte jamais refermée"
+    unclosed_quote: "guillemet jamais refermé"
+    unsupported_type: "type %{type} non géré (types : %{types})"
 env:
   edit:
     option:

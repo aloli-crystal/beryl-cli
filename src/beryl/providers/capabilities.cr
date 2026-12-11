@@ -1,3 +1,5 @@
+require "../dns_zone"
+
 module Beryl
   # Modules mixins qui matérialisent les *capabilities* déclarées par
   # un `Provider`. Un provider qui déclare `capabilities == [:dns]`
@@ -47,6 +49,16 @@ module Beryl
     # l'hébergeur qui contient `ip` (utile en IPv6 où le reverse se pose au
     # niveau du bloc) ; nil → déduit par le provider.
     abstract def set_reverse(ip : String, reverse : String, block : String? = nil) : Nil
+
+    # Enregistrements de la zone, filtrés par sous-domaine ("" = sommet)
+    # et/ou type si donnés. Valeurs telles que le fournisseur les rend
+    # (comparaison : `Beryl::DnsZone.same?`).
+    abstract def zone_records(zone : String, name : String? = nil, type : String? = nil) : Array(Beryl::DnsEntry)
+
+    # Remplace le rrset (nom, type) par EXACTEMENT `values` (vide = rrset
+    # supprimé), sans toucher aux valeurs déjà en place qui y figurent.
+    # `ttl` nil = TTL par défaut. Rafraîchir la zone ensuite (`refresh_zone`).
+    abstract def replace_rrset(zone : String, name : String, type : String, values : Array(String), ttl : Int32? = nil) : Nil
   end
 
   # Capability `:compute` — hébergement de serveurs.

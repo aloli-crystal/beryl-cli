@@ -43,6 +43,41 @@ module Beryl::Providers
       client.domains.refresh(zone)
     end
 
+    # Un appel par enregistrement (l'API OVH liste des identifiants). Le
+    # filtre par nom est REFAIT ici : un `subDomain` vide n'est pas un
+    # filtre sûr côté OVH, et un rrset mal filtré serait vidé à tort.
+    def zone_records(zone : String, name : String? = nil, type : String? = nil) : Array(Beryl::DnsEntry)
+      domains = client.domains
+      domains.records(zone, field_type: type, sub_domain: name.try { |n| n.empty? ? nil : n }).compact_map do |id|
+        rec = domains.record(zone, id)
+        next if name && rec.sub_domain.downcase != name.downcase
+        next if type && rec.field_type != type
+        Beryl::DnsEntry.new(rec.sub_domain, rec.field_type, rec.target, rec.ttl == 0 ? nil : rec.ttl)
+      end
+    end
+
+    # Chez OVH, un enregistrement par valeur : on supprime ceux qui ne
+    # figurent pas dans `values` (doublons compris) et on crée les manquants.
+    def replace_rrset(zone : String, name : String, type : String, values : Array(String), ttl : Int32? = nil) : Nil
+      domains = client.domains
+      existing = domains.records(zone, field_type: type, sub_domain: name.empty? ? nil : name)
+        .map { |id| domains.record(zone, id) }
+        .select { |r| r.sub_domain.downcase == name.downcase && r.field_type == type }
+      kept = [] of String
+      existing.each do |rec|
+        if values.any? { |v| Beryl::DnsZone.same?(type, v, rec.target) } && kept.none? { |k| Beryl::DnsZone.same?(type, k, rec.target) }
+          kept << rec.target
+        else
+          domains.delete_record(zone, rec.id)
+        end
+      end
+      values.each do |v|
+        next if kept.any? { |k| Beryl::DnsZone.same?(type, k, v) }
+        domains.create_record(zone, type, name, v, ttl: ttl)
+        kept << v
+      end
+    end
+
     def set_reverse(ip : String, reverse : String, block : String? = nil) : Nil
       target = reverse.ends_with?(".") ? reverse : "#{reverse}."
       # IPv6 : OVH gère le reverse au niveau du BLOC déclaré pour le serveur —

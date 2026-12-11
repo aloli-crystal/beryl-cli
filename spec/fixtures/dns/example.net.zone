@@ -1,0 +1,18 @@
+; Zone de test (relevée à la main, façon Gandi).
+$ORIGIN example.net.
+$TTL 1h
+@   IN SOA ns1.example.net. hostmaster.example.net. (
+        2026120801 ; série
+        3600 900 604800 300 )
+@                   IN NS     ns1.provider.example.
+@                   IN A      185.199.108.153
+                    IN A      185.199.109.153
+@             300   IN AAAA   2606:50c0:8000::153
+@                   IN MX     1 mx0.mail.example.org.
+@                   IN MX     5 mx1.mail.example.org.
+@                   IN TXT    "v=spf1 include:mx.example.org ~all" ; SPF
+@                   IN CAA    0 issue "letsencrypt.org"
+_autodiscover._tcp  IN SRV    0 0 443 mail.example.org.
+www                 IN CNAME  example.github.io.
+pkg                 IN A      192.0.2.21
+sub.example.net.    IN CNAME  www

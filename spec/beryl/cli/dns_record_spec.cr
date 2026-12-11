@@ -1,5 +1,12 @@
 require "../../spec_helper"
+require "../../support/fake_dns_provider"
 require "../../../src/beryl/cli/dns_record"
+
+private ROOT = File.expand_path(File.join(__DIR__, "..", "..", "fixtures", "config", "dns-record"))
+
+private def entry(name : String, type : String, value : String) : Beryl::DnsEntry
+  Beryl::DnsEntry.new(name, type, value)
+end
 
 describe Beryl::CLI::DnsRecord do
   describe ".sub_domain" do
@@ -28,13 +35,15 @@ describe Beryl::CLI::DnsRecord do
       expect_raises(ArgumentError, /priorité/) { Beryl::CLI::DnsRecord.normalize_target("MX", "mx.example.net") }
     end
 
-    it "TXT tel quel ; type inconnu refusé" do
-      Beryl::CLI::DnsRecord.normalize_target("TXT", "v=spf1 -all").should eq("v=spf1 -all")
-      expect_raises(ArgumentError, /non géré/) { Beryl::CLI::DnsRecord.normalize_target("SRV", "x") }
+    it "TXT entre guillemets ; SRV et CAA gérés ; type inconnu refusé" do
+      Beryl::CLI::DnsRecord.normalize_target("TXT", "v=spf1 -all").should eq(%("v=spf1 -all"))
+      Beryl::CLI::DnsRecord.normalize_target("SRV", "0 0 443 mail.example.org").should eq("0 0 443 mail.example.org.")
+      Beryl::CLI::DnsRecord.normalize_target("CAA", "0 issue letsencrypt.org").should eq(%(0 issue "letsencrypt.org"))
+      expect_raises(ArgumentError, /non géré/) { Beryl::CLI::DnsRecord.normalize_target("PTR", "x") }
     end
   end
 
-  it "simulation : zone inconnue → usage" do
+  it "zone inconnue → usage" do
     root = File.expand_path(File.join(__DIR__, "..", "..", "fixtures", "config", "machine-kind"))
     Beryl::CLI::DnsRecord.run(root, ["inconnue.example", "www", "A", "192.0.2.1"]).should eq(Beryl::CLI::DnsRecord::EXIT_USAGE)
   end
@@ -44,13 +53,56 @@ describe Beryl::CLI::DnsRecord do
     Beryl::CLI::DnsRecord.run(root, ["initech.example", "www", "A", "192.0.2.1"]).should eq(Beryl::CLI::DnsRecord::EXIT_USAGE)
   end
 
-  it "simulation : zone connue → plan, aucun appel API" do
-    root = File.expand_path(File.join(__DIR__, "..", "..", "fixtures", "config", "dns-record"))
-    Beryl::CLI::DnsRecord.run(root, ["example.net", "_acme-challenge.pkg", "CNAME", "_acme-challenge.pkg.example.org"]).should eq(Beryl::CLI::DnsRecord::EXIT_OK)
+  it "mauvais nombre d'arguments, --add avec --delete → usage" do
+    Beryl::CLI::DnsRecord.run(ROOT, ["example.net", "www", "A"]).should eq(Beryl::CLI::DnsRecord::EXIT_USAGE)
+    Beryl::CLI::DnsRecord.run(ROOT, ["example.net", "www", "A", "192.0.2.1", "--add", "--delete"])
+      .should eq(Beryl::CLI::DnsRecord::EXIT_USAGE)
   end
 
-  it "mauvais nombre d'arguments → usage" do
-    root = File.expand_path(File.join(__DIR__, "..", "..", "fixtures", "config", "dns-record"))
-    Beryl::CLI::DnsRecord.run(root, ["example.net", "www", "A"]).should eq(Beryl::CLI::DnsRecord::EXIT_USAGE)
+  it "simulation : lit le rrset, n'écrit rien" do
+    fake = FakeDnsProvider.new([entry("", "A", "192.0.2.1")])
+    with_fake_dns(fake) do
+      Beryl::CLI::DnsRecord.run(ROOT, ["example.net", "@", "A", "192.0.2.1", "192.0.2.2"]).should eq(Beryl::CLI::DnsRecord::EXIT_OK)
+    end
+    fake.replaced.should be_empty
+    fake.refreshed.should eq(0)
+  end
+
+  it "ensemble exact : plusieurs valeurs, les autres retirées" do
+    fake = FakeDnsProvider.new([entry("", "A", "192.0.2.1"), entry("", "A", "192.0.2.9"), entry("www", "A", "192.0.2.1")])
+    with_fake_dns(fake) do
+      Beryl::CLI::DnsRecord.run(ROOT, ["example.net", "@", "A", "192.0.2.1", "192.0.2.2", "--apply"])
+        .should eq(Beryl::CLI::DnsRecord::EXIT_OK)
+    end
+    fake.zone_records("example.net", "", "A").map(&.value).should eq(["192.0.2.1", "192.0.2.2"])
+    fake.zone_records("example.net", "www", "A").size.should eq(1)
+    fake.refreshed.should eq(1)
+  end
+
+  it "--add ajoute une valeur sans toucher aux autres (MX)" do
+    fake = FakeDnsProvider.new([entry("", "MX", "1 mx0.example.org.")])
+    with_fake_dns(fake) do
+      Beryl::CLI::DnsRecord.run(ROOT, ["example.net", "@", "MX", "5 mx1.example.org", "--add", "--apply"])
+        .should eq(Beryl::CLI::DnsRecord::EXIT_OK)
+    end
+    fake.zone_records("example.net", "", "MX").map(&.value).should eq(["1 mx0.example.org.", "5 mx1.example.org."])
+  end
+
+  it "--delete retire une valeur précise (TXT écrit sans guillemets chez le fournisseur)" do
+    fake = FakeDnsProvider.new([entry("", "TXT", "v=spf1 -all"), entry("", "TXT", "google-site-verification=x")])
+    with_fake_dns(fake) do
+      Beryl::CLI::DnsRecord.run(ROOT, ["example.net", "@", "TXT", "v=spf1 -all", "--delete", "--apply"])
+        .should eq(Beryl::CLI::DnsRecord::EXIT_OK)
+    end
+    fake.zone_records("example.net", "", "TXT").map(&.value).should eq(["google-site-verification=x"])
+  end
+
+  it "rien à changer : aucune écriture, même avec --apply" do
+    fake = FakeDnsProvider.new([entry("_sip._tcp", "SRV", "10 60 5060 sip.example.net.")])
+    with_fake_dns(fake) do
+      Beryl::CLI::DnsRecord.run(ROOT, ["example.net", "_sip._tcp", "SRV", "10 60 5060 sip.example.net", "--apply"])
+        .should eq(Beryl::CLI::DnsRecord::EXIT_OK)
+    end
+    fake.replaced.should be_empty
   end
 end

@@ -126,9 +126,11 @@ common:
 dns:
   subcommand:
     alias: "Adds an A/AAAA alias <label>.<zone> → a host's IP (forward only; e.g. headscale failover)"
+    export: "Writes the current zone as a zone file (standard output), readable by import"
     host: "Adds a host's records (forward + reverse + name at the provider)"
+    import: "Aligns a whole zone on a zone file (apex SOA and NS kept) — DRY-RUN by default"
     purge: "Removes the A/AAAA/CNAME records of returned servers (inverse of host) — DRY-RUN by default"
-    record: "Adds any record (A, AAAA, CNAME, MX, TXT) in a managed zone"
+    record: "Sets, adds or removes the values of a record (A, AAAA, CAA, CNAME, MX, NS, SRV, TXT)"
   unknown_subcommand: "beryl dns: unknown subcommand “%{sub}” (%{list})."
   unknown_subcommand_former_host: "Formerly `beryl dns <host>`: `beryl dns host %{sub}`."
   usage:

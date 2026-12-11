@@ -1039,58 +1039,73 @@ module Beryl::CLI::Apply
   # Pose DNS de la primitive `dns-record` : zone de la société de l'hôte
   # (la plus longue qui contient le nom), son `dns_provider`, les
   # identifiants du coffre déjà appliqués pour l'hôte. Mêmes validations que
-  # `beryl dns record`.
+  # `beryl dns record` ; lit le rrset chez le fournisseur et n'écrit que la
+  # différence (rien si le rrset est déjà juste).
   def self.dns_hook(config_root : String, host : Beryl::Config::ResolvedHost) : Beryl::Apply::DnsHook
-    ->(fqdn : String, type : String, target : String, dry_run : Bool) do
-      root = Beryl::Config::Root.load(config_root)
-      account = root.account?(host.account_name) ||
-                raise Beryl::Apply::Primitive::PrimitiveError.new("société inconnue : #{host.account_name}")
-      zone = account.domains.values.select { |d| fqdn == d.name || fqdn.ends_with?(".#{d.name}") }.max_by?(&.name.size)
-      raise Beryl::Apply::Primitive::PrimitiveError.new("#{fqdn} : aucune zone de #{account.name} ne le contient") if zone.nil?
-      provider_name = zone.raw[YAML::Any.new("dns_provider")]?.try(&.as_s?)
-      if provider_name.nil? || provider_name.empty?
-        raise Beryl::Apply::Primitive::PrimitiveError.new("aucun `dns_provider` déclaré pour #{zone.name}")
-      end
-      sub = fqdn == zone.name ? "" : fqdn.rchop(".#{zone.name}")
-      value = begin
-        Beryl::CLI::DnsRecord.normalize_target(type, target)
-      rescue ex : ArgumentError
-        raise Beryl::Apply::Primitive::PrimitiveError.new(ex.message.to_s)
-      end
-      line = "#{type} #{fqdn} → #{value} (#{provider_name})"
-      if dns_current?(fqdn, type, value)
-        {false, "#{line} : déjà en place"}
-      elsif dry_run
-        {true, "#{line} (dry-run)"}
-      else
-        provider = Beryl::Providers.find(provider_name)
-        unless provider && provider.capable_of?(:dns)
-          raise Beryl::Apply::Primitive::PrimitiveError.new("`#{provider_name}` n'est pas un fournisseur DNS")
-        end
-        dns = provider.as(Beryl::DnsProvider)
-        dns.ensure_record(zone.name, type, sub, value)
-        dns.refresh_zone(zone.name)
-        {true, line}
-      end
+    ->(fqdn : String, type : String, targets : Array(String), mode : Beryl::DnsZone::Mode, dry_run : Bool) do
+      dns_sync(config_root, host, fqdn, type, targets, mode, dry_run)
+    end
+  end
+
+  # Corps du crochet `dns_hook` : {changé ?, message}.
+  def self.dns_sync(config_root : String, host : Beryl::Config::ResolvedHost, fqdn : String, type : String,
+                    targets : Array(String), mode : Beryl::DnsZone::Mode, dry_run : Bool) : {Bool, String}
+    root = Beryl::Config::Root.load(config_root)
+    account = root.account?(host.account_name) ||
+              raise Beryl::Apply::Primitive::PrimitiveError.new(I18n.t("apply.dns_record.unknown_account", account: host.account_name))
+    zone = account.domains.values.select { |d| fqdn == d.name || fqdn.ends_with?(".#{d.name}") }.max_by?(&.name.size)
+    raise Beryl::Apply::Primitive::PrimitiveError.new(I18n.t("apply.dns_record.no_zone", fqdn: fqdn, account: account.name)) if zone.nil?
+    provider_name = zone.raw[YAML::Any.new("dns_provider")]?.try(&.as_s?)
+    if provider_name.nil? || provider_name.empty?
+      raise Beryl::Apply::Primitive::PrimitiveError.new(I18n.t("apply.dns_record.no_dns_provider", zone: zone.name))
+    end
+    sub = fqdn == zone.name ? "" : fqdn.rchop(".#{zone.name}")
+    values = begin
+      targets.map { |t| Beryl::DnsZone.normalize(type, t) }
+    rescue ex : ArgumentError
+      raise Beryl::Apply::Primitive::PrimitiveError.new(ex.message.to_s)
+    end
+    line = "#{type} #{fqdn} #{mode.delete? ? "∌" : "→"} #{values.join(", ")} (#{provider_name})" # i18n: format
+    # Ensemble exact d'adresses déjà servi par le résolveur : rien à lire
+    # chez le fournisseur (un sync sans changement ne coûte pas d'appel d'API).
+    if mode.set? && dns_current?(fqdn, type, values)
+      return {false, I18n.t("apply.dns_record.in_place", line: line)}
+    end
+    provider = Beryl::Providers.find(provider_name)
+    unless provider && provider.capable_of?(:dns)
+      raise Beryl::Apply::Primitive::PrimitiveError.new(I18n.t("apply.dns_record.not_dns_provider", provider: provider_name))
+    end
+    dns = provider.as(Beryl::DnsProvider)
+    before = dns.zone_records(zone.name, sub, type).map(&.value)
+    after = Beryl::DnsZone.apply_mode(mode, type, before, values)
+    change = Beryl::DnsZone::Change.new(sub, type, before, after)
+    if change.added.empty? && change.removed.empty?
+      {false, I18n.t("apply.dns_record.in_place", line: line)}
+    elsif dry_run
+      {true, I18n.t("apply.dns_record.would_change", line: line, added: change.added.size, removed: change.removed.size)}
+    else
+      dns.replace_rrset(zone.name, sub, type, after)
+      dns.refresh_zone(zone.name)
+      {true, I18n.t("apply.dns_record.changed", line: line, added: change.added.size, removed: change.removed.size)}
     end
   end
 end
 
 module Beryl::CLI::Apply
-  # Le nom répond-il déjà par cette adresse (A, AAAA) ? Lecture par le
-  # résolveur du poste : un enregistrement juste n'est ni reposé ni compté
-  # comme un changement (sinon les `if_changed` de la recette se
-  # déclencheraient à chaque apply). CNAME : toujours posé (pas de lecture).
-  def self.dns_current?(fqdn : String, type : String, value : String) : Bool
+  # Le nom répond-il déjà par EXACTEMENT ces adresses (A, AAAA) ? Lecture
+  # par le résolveur du poste : un rrset juste n'est ni relu chez le
+  # fournisseur ni compté comme un changement (sinon les `if_changed` de la
+  # recette se déclencheraient à chaque apply). Autres types : faux (lecture
+  # chez le fournisseur).
+  def self.dns_current?(fqdn : String, type : String, values : Array(String)) : Bool
     family = case type
              when "A"    then Socket::Family::INET
              when "AAAA" then Socket::Family::INET6
              else             return false
              end
-    expected = Socket::IPAddress.new(value, 0).address
-    Socket::Addrinfo.resolve(fqdn, 0, family: family, type: Socket::Type::STREAM).any? do |info|
-      info.ip_address.address == expected
-    end
+    expected = values.map { |v| Socket::IPAddress.new(v, 0).address }.to_set
+    found = Socket::Addrinfo.resolve(fqdn, 0, family: family, type: Socket::Type::STREAM).map(&.ip_address.address).to_set
+    found == expected
   rescue Socket::Error | ArgumentError
     false
   end

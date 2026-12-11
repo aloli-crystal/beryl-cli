@@ -41,6 +41,33 @@ module Beryl::Providers
       client.livedns.ensure_record(zone, field_type, sub_domain, target)
     end
 
+    # Un rrset Gandi porte toutes ses valeurs ; le sommet s'y nomme `@`.
+    def zone_records(zone : String, name : String? = nil, type : String? = nil) : Array(Beryl::DnsEntry)
+      rrsets = if name && type
+                 [client.livedns.get_record(zone, name, type)].compact
+               else
+                 client.livedns.list_records(zone)
+               end
+      rrsets.flat_map do |rr|
+        sub = rr.name == "@" ? "" : rr.name
+        next [] of Beryl::DnsEntry if (name && sub.downcase != name.downcase) || (type && rr.type != type)
+        rr.values.map { |v| Beryl::DnsEntry.new(sub, rr.type, v, rr.ttl) }
+      end
+    end
+
+    # PUT du rrset entier (création ou remplacement) ; DELETE s'il n'a plus
+    # de valeur (absent : rien à faire).
+    def replace_rrset(zone : String, name : String, type : String, values : Array(String), ttl : Int32? = nil) : Nil
+      if values.empty?
+        begin
+          client.livedns.delete_record(zone, name, type)
+        rescue GandiApi::NotFound
+        end
+      else
+        client.livedns.ensure_record(zone, type, name, values, ttl || GandiApi::Endpoints::LiveDns::DEFAULT_TTL)
+      end
+    end
+
     # Gandi LiveDNS propage automatiquement : pas de refresh explicite.
     def refresh_zone(zone : String) : Nil
     end

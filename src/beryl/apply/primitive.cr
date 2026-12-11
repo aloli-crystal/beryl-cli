@@ -1,6 +1,7 @@
 require "yaml"
 require "./shell"
 require "./systems"
+require "../dns_zone"
 
 module Beryl::Apply
   # Issue de l'exécution d'un step (une invocation de primitive).
@@ -28,13 +29,14 @@ module Beryl::Apply
   #   vRack), interpolables `{{ … }}` dans toutes les recettes — ex.
   #   `VersionAddendum: "{{ company }}"`, `listen {{ vrack_ip }}:80`.
   #
-  # * `dns` : pose d'un enregistrement DNS chez le fournisseur de la zone
-  #   (primitive `dns-record`), fourni par `beryl sync` : (nom complet,
-  #   type, cible, dry_run) → {changé ?, message}. Absent hors `beryl sync`.
+  # * `dns` : pose d'un rrset DNS chez le fournisseur de la zone (primitive
+  #   `dns-record`), fourni par `beryl sync` : (nom complet, type, valeurs,
+  #   mode — ensemble exact, ajout ou retrait —, dry_run) → {changé ?,
+  #   message}. Absent hors `beryl sync`.
   #
   # * `os` : système de l'hôte, détecté par `beryl sync` (`uname -s`) :
   #   `FREEBSD` (cas général) ou `LINUX` (systemd), cf. `Primitive#systems`.
-  alias DnsHook = Proc(String, String, String, Bool, {Bool, String})
+  alias DnsHook = Proc(String, String, Array(String), Beryl::DnsZone::Mode, Bool, {Bool, String})
 
   # Commandes de lecture de fichiers, BSD ou GNU selon le système cible :
   # `stat` et l'empreinte SHA-256 n'ont pas la même syntaxe.

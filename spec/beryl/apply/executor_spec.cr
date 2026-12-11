@@ -440,3 +440,18 @@ describe "Beryl::Apply::Executor.skip_by_value (if_eq / unless_eq)" do
     end
   end
 end
+
+describe "Beryl::Apply::Executor — dns-record en échec" do
+  it "une erreur de l'API DNS fait échouer l'étape ; les étapes reportées sont jouées" do
+    hook = ->(fqdn : String, type : String, values : Array(String), mode : Beryl::DnsZone::Mode, dry_run : Bool) do
+      raise IO::Error.new("HTTP 404 : zone absente du compte")
+      {true, ""} # ameba:disable Lint/UnreachableCode (type de retour du bloc)
+    end
+    a = recipe_from("recipe: sonde-dns\nsteps:\n  - test-noop: { name: monit, deferred: true }\n" \
+                    "  - dns-record: { name: svc.example.net, type: A, target: 192.0.2.10 }\n  - test-record: { what: après }\n")
+    report = Beryl::Apply::Executor.new(FakeShell.new, dry_run: false, context: Beryl::Apply::Context.new(dns: hook)).run([a])
+    report.entries.map(&.step).should eq(["dns-record", "test-noop"])
+    report.entries.first.result.outcome.should eq(Beryl::Apply::Outcome::Failed)
+    report.entries.first.result.message.should contain("zone absente du compte")
+  end
+end
