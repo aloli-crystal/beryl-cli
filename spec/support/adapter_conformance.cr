@@ -101,15 +101,24 @@ macro it_behaves_like_an_adapter(harness_class)
       h = {{ harness_class }}.new
       a = h.adapter
       next unless a.is_a?(Beryl::Adapter::Compute)
-      with_adapter_host(a.name, h.ref_block) do |host|
+      with_adapter_host(a.provider_name, h.ref_block) do |host|
         Beryl::Server.new(host, a).ref.value.should eq(h.expected_ref)
+      end
+    end
+
+    it "est l'adaptateur choisi pour sa fiche (`provider:` et `kind:`)" do
+      h = {{ harness_class }}.new
+      a = h.adapter
+      next unless Beryl::Adapter.find(a.name)
+      with_adapter_host(a.provider_name, h.ref_block) do |host|
+        Beryl::Server.for(host).adapter.class.should eq(a.class)
       end
     end
 
     it "refuse une fiche sans référence (MissingRef)" do
       a = {{ harness_class }}.new.adapter
       next unless a.is_a?(Beryl::Adapter::Compute)
-      with_adapter_host(a.name, "") do |host|
+      with_adapter_host(a.provider_name, "") do |host|
         expect_raises(Beryl::Adapter::MissingRef, a.ref_field) { Beryl::Server.new(host, a).ref }
       end
     end
@@ -118,7 +127,7 @@ macro it_behaves_like_an_adapter(harness_class)
       h = {{ harness_class }}.new
       a = h.adapter
       next unless a.is_a?(Beryl::Adapter::Compute)
-      with_adapter_host(a.name, h.ref_block) do |host|
+      with_adapter_host(a.provider_name, h.ref_block) do |host|
         server = Beryl::Server.new(host, a)
         [-> { server.rescue! }, -> { server.boot_disk! }, -> { server.reboot!(hard: true) }].each do |action|
           h.next_task_state(Beryl::Adapter::TaskState::Done)
@@ -131,7 +140,7 @@ macro it_behaves_like_an_adapter(harness_class)
       h = {{ harness_class }}.new
       a = h.adapter
       next unless a.is_a?(Beryl::Adapter::Compute) && h.task_can_fail?
-      with_adapter_host(a.name, h.ref_block) do |host|
+      with_adapter_host(a.provider_name, h.ref_block) do |host|
         task = Beryl::Server.new(host, a).boot_disk!
         h.next_task_state(Beryl::Adapter::TaskState::Failed)
         expect_raises(Beryl::Adapter::TaskFailed) { task.wait!(timeout: 1.second, interval: 0.seconds, sleeper: ADAPTER_SPEC_NO_WAIT) }
@@ -142,7 +151,7 @@ macro it_behaves_like_an_adapter(harness_class)
       h = {{ harness_class }}.new
       a = h.adapter
       next unless a.is_a?(Beryl::Adapter::Compute)
-      with_adapter_host(a.name, h.ref_block) do |host|
+      with_adapter_host(a.provider_name, h.ref_block) do |host|
         inv = Beryl::Server.new(host, a).inventory
         [inv.ipv4, inv.ipv6, inv.datacenter].compact.each(&.should_not(be_empty))
       end
@@ -152,7 +161,7 @@ macro it_behaves_like_an_adapter(harness_class)
       h = {{ harness_class }}.new
       a = h.adapter
       next unless a.is_a?(Beryl::Adapter::Compute)
-      with_adapter_host(a.name, h.ref_block) do |host|
+      with_adapter_host(a.provider_name, h.ref_block) do |host|
         h.fail_next_call
         err = expect_raises(Beryl::Adapter::ApiError) { Beryl::Server.new(host, a).boot_disk! }
         err.cause.should_not be_nil
@@ -163,7 +172,7 @@ macro it_behaves_like_an_adapter(harness_class)
       h = {{ harness_class }}.new
       a = h.adapter
       next unless a.is_a?(Beryl::Adapter::Compute)
-      with_adapter_host(a.name, h.ref_block) do |host|
+      with_adapter_host(a.provider_name, h.ref_block) do |host|
         server = Beryl::Server.new(host, a)
         OPTIONAL_SERVER_CALLS.each do |verb, call|
           next if a.supports?(verb)

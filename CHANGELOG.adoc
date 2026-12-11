@@ -9,6 +9,27 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Adaptateurs d'hébergeurs : VPS OVH, base commune OVH (0.7.10)
+
+* Dédié et VPS OVH : deux adaptateurs, `ovh` (`/dedicated/server`) et
+  `ovh_vps` (`/vps`), sur une base commune `Adapter::OvhBase` :
+  identifiants, client, clés SSH, référence, reverse DNS. Les commandes
+  ne s'en servent pas encore.
+* La fiche ne change pas : `provider: ovh` avec `kind: vps` (déclaré, ou
+  déduit du nom de service) désigne `ovh_vps`. La macro `adapter` prend
+  `provider:` et `kind:` pour déclarer une variante ;
+  `Adapter.for_host(provider, kind)` choisit l'adaptateur d'une fiche.
+* `ovh_vps` : rescue et retour sur le disque par bascule du mode de
+  démarrage, sans second redémarrage si OVH l'a lancé lui-même ou si le
+  VPS est déjà dans l'état voulu ; inventaire, recherche par IP, liste
+  des VPS. Le courriel du mot de passe de rescue reste à
+  `beryl rescue` jusqu'à l'étape 3.
+* DSL : les verbes facultatifs écrits dans une base commune sont
+  relevés ; `credentials` n'est plus redéfini dans chaque sous-classe
+  (il écrasait celui de la base).
+* Conformité : chaque adaptateur vérifie qu'il est bien celui choisi
+  pour sa fiche.
+
 === VPS OVH : le chemin standard, de la découverte au bootstrap (0.7.9)
 
 * Un VPS OVH suit le même chemin qu'un dédié : `scan --discover`,

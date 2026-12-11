@@ -34,6 +34,19 @@ module Beryl::Adapter
     @@registry[name]?
   end
 
+  # Adaptateur d'une fiche : celui de `provider:` qui sert sa sorte de
+  # machine (`kind:`), sinon celui de `provider:` sans sorte déclarée.
+  # Ex. `provider: ovh` + `kind: vps` → `ovh_vps` ; `kind: dedicated` → `ovh`.
+  def self.for_host(provider : String, kind : String) : Abstract?
+    candidates = @@registry.values.select { |a| a.provider_name == provider }
+    candidates.find { |a| a.machine_kind == kind } || candidates.find { |a| a.machine_kind.nil? }
+  end
+
+  # Valeurs acceptées pour `provider:`, triées.
+  def self.provider_names : Array(String)
+    @@registry.values.map(&.provider_name).uniq!.sort!
+  end
+
   # Tous les adaptateurs, triés par nom.
   def self.all : Array(Abstract)
     @@registry.values.sort_by(&.name)

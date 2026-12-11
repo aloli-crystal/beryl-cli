@@ -59,6 +59,90 @@ class OvhHarness < AdapterHarness
   end
 end
 
+# --- OVH VPS : mode de démarrage, tâches en cours et état du VPS ---
+
+private OVH_VPS_SN = "vps-3f2780d2.vps.ovh.ca"
+
+class DynamicOvhVpsTransport < FakeOvhTransport
+  property failing = false
+  property settled = true
+  getter netboot = "local"
+  getter netboot_changes = 0
+  getter reboots = 0
+
+  def initialize
+    super
+    vps = Regex.escape(OVH_VPS_SN)
+    stub("GET", /\/vps$/, status: 200, body: %(["#{OVH_VPS_SN}"]))
+    stub("GET", /\/vps\/#{vps}\/ips$/, status: 200, body: %(["192.0.2.40","2001:db8:0:0:0:0:0:40"]))
+    stub("GET", /\/vps\/#{vps}\/ips\/2001/, status: 200, body: %({"gateway":"2001:db8::1"}))
+    stub("GET", /me\/sshKey\/admin$/, status: 200, body: %({"keyName":"admin","key":"ssh-ed25519 AAAA admin@initech.example"}))
+  end
+
+  # Remet le VPS dans un état donné (ex. déjà en rescue).
+  def put_in(mode : String) : Nil
+    @netboot = mode
+    @settled = true
+  end
+
+  def request(method, url, headers, body) : {Int32, String}
+    return {500, FAILURE_BODY} if @failing
+    path = URI.parse(url).path
+    base = "/vps/#{OVH_VPS_SN}"
+    if path.ends_with?(base) && method == "PUT"
+      @netboot = JSON.parse(body)["netbootMode"].as_s
+      @netboot_changes += 1
+      return {200, ""}
+    end
+    return {200, vps_json} if path.ends_with?(base) && method == "GET"
+    return {200, @settled ? "[]" : "[3]"} if path.ends_with?("#{base}/tasks") && method == "GET"
+    if path.ends_with?("#{base}/reboot") && method == "POST"
+      @reboots += 1
+      return {200, %({"id":42})}
+    end
+    super
+  end
+
+  private def vps_json : String
+    state = @settled ? (@netboot == "rescue" ? "rescued" : "running") : "rebooting"
+    %({"state":"#{state}","netbootMode":"#{@netboot}","displayName":"#{OVH_VPS_SN}",) \
+    %("model":{"name":"vps-2025-model2"},"zone":"Region OpenStack: os-bhs7"})
+  end
+end
+
+class OvhVpsHarness < AdapterHarness
+  getter transport = DynamicOvhVpsTransport.new
+
+  def adapter : Beryl::Adapter::Abstract
+    a = Beryl::Adapter::OvhVps.new
+    a.client = build_fake_ovh_client(@transport)
+    a.sleeper = ADAPTERS_WAIT
+    a
+  end
+
+  def ref_block : String
+    "ovh:\n  service_name: #{OVH_VPS_SN}\n  ssh_key_name: admin\n"
+  end
+
+  def expected_ref : String
+    OVH_VPS_SN
+  end
+
+  def next_task_state(state : Beryl::Adapter::TaskState) : Nil
+    @transport.settled = state.done?
+  end
+
+  def fail_next_call : Nil
+    @transport.failing = true
+  end
+
+  # Un VPS n'a pas d'état d'échec : il finit dans l'état voulu ou l'attente
+  # expire.
+  def task_can_fail? : Bool
+    false
+  end
+end
+
 # --- Scaleway : l'état du serveur dit où en est le redémarrage ---
 
 class DynamicScalewayTransport < FakeScalewayTransport
@@ -172,6 +256,7 @@ class DediboxHarness < AdapterHarness
 end
 
 it_behaves_like_an_adapter(OvhHarness)
+it_behaves_like_an_adapter(OvhVpsHarness)
 it_behaves_like_an_adapter(ScalewayHarness)
 it_behaves_like_an_adapter(DediboxHarness)
 
@@ -236,6 +321,75 @@ describe Beryl::Adapter::Ovh do
       inv.ipv4.should eq("192.0.2.10")
       inv.rack.should eq("G123A")
     end
+  end
+end
+
+describe Beryl::Adapter::OvhVps do
+  it "sert `provider: ovh` avec `kind: vps` ; le dédié garde `ovh`" do
+    Beryl::Adapter.for_host("ovh", "vps").should be_a(Beryl::Adapter::OvhVps)
+    Beryl::Adapter.for_host("ovh", "dedicated").should be_a(Beryl::Adapter::Ovh)
+    Beryl::Adapter.for_host("scaleway", "vps").should be_a(Beryl::Adapter::Scaleway)
+    Beryl::Adapter.provider_names.should_not contain("ovh_vps")
+  end
+
+  it "reconnaît un VPS à son nom de service, sans `kind:` dans la fiche" do
+    h = OvhVpsHarness.new
+    with_adapter_host("ovh", h.ref_block) do |host|
+      Beryl::Server.for(host).adapter.should be_a(Beryl::Adapter::OvhVps)
+    end
+  end
+
+  it "relève les verbes de la base commune (reverse DNS) et pas le vRack" do
+    Beryl::Adapter::OvhVps.new.defined_verbs.should eq(%w[find_by_ip reverse_dns! servers])
+  end
+
+  it "rescue : bascule le mode de démarrage, puis redémarre" do
+    h = OvhVpsHarness.new
+    with_adapter_host("ovh", h.ref_block) do |host|
+      Beryl::Server.new(host, h.adapter).rescue!.context.should eq("rescued")
+    end
+    {h.transport.netboot, h.transport.netboot_changes, h.transport.reboots}.should eq({"rescue", 1, 1})
+  end
+
+  it "rescue relancé sur un VPS déjà en rescue : ni bascule ni redémarrage" do
+    h = OvhVpsHarness.new
+    h.transport.put_in("rescue")
+    with_adapter_host("ovh", h.ref_block) do |host|
+      Beryl::Server.new(host, h.adapter).rescue!.wait!(timeout: 1.second, interval: 0.seconds, sleeper: ADAPTERS_WAIT).state.done?.should be_true
+    end
+    {h.transport.netboot_changes, h.transport.reboots}.should eq({0, 0})
+  end
+
+  it "ne redémarre pas une seconde fois quand OVH l'a déjà fait" do
+    h = OvhVpsHarness.new
+    h.transport.settled = false
+    with_adapter_host("ovh", h.ref_block) do |host|
+      Beryl::Server.new(host, h.adapter).rescue!
+    end
+    {h.transport.netboot_changes, h.transport.reboots}.should eq({1, 0})
+  end
+
+  it "reboot! redémarre toujours, sur le disque" do
+    h = OvhVpsHarness.new
+    with_adapter_host("ovh", h.ref_block) do |host|
+      Beryl::Server.new(host, h.adapter).reboot!.context.should eq("running")
+    end
+    {h.transport.netboot, h.transport.reboots}.should eq({"local", 1})
+  end
+
+  it "lit l'inventaire au format neutre" do
+    h = OvhVpsHarness.new
+    with_adapter_host("ovh", h.ref_block) do |host|
+      inv = Beryl::Server.new(host, h.adapter).inventory
+      {inv.commercial_range, inv.datacenter, inv.display_name}.should eq({"vps-2025-model2", "bhs7", nil})
+      {inv.ipv4, inv.ipv6, inv.ipv6_gateway}.should eq({"192.0.2.40", "2001:db8::40", "2001:db8::1"})
+    end
+  end
+
+  it "retrouve un VPS par son IP" do
+    h = OvhVpsHarness.new
+    h.adapter.as(Beryl::Adapter::OvhVps).find_by_ip("192.0.2.40").try(&.value).should eq(OVH_VPS_SN)
+    h.adapter.as(Beryl::Adapter::OvhVps).find_by_ip("192.0.2.99").should be_nil
   end
 end
 

@@ -14,10 +14,11 @@ module Beryl
     def initialize(@host : Config::ResolvedHost, @adapter : Adapter::Abstract)
     end
 
-    # Serveur d'une fiche résolue, avec l'adaptateur nommé par `provider:`.
+    # Serveur d'une fiche résolue, avec l'adaptateur de `provider:` qui
+    # sert sa sorte de machine (`kind:`).
     def self.for(host : Config::ResolvedHost) : Server
       name = host.provider || raise Adapter::NotDeclared.new(host.fqdn)
-      adapter = Adapter.find(name) || raise Adapter::UnknownAdapter.new(name, Adapter.names)
+      adapter = Adapter.for_host(name, host.kind) || raise Adapter::UnknownAdapter.new(name, Adapter.provider_names)
       new(host, adapter)
     end
 

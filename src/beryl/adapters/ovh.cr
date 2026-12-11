@@ -1,51 +1,16 @@
-require "../adapter"
-require "../providers"
+require "./ovh_base"
 
 module Beryl::Adapter
-  # Adaptateur OVHcloud, serveurs dédiés (adoc/provider-adapters-architecture.adoc).
+  # Adaptateur OVHcloud, serveurs dédiés (`/dedicated/server`). Compte,
+  # clés SSH, référence et reverse DNS : `OvhBase`, commune avec `OvhVps`.
   #
-  # Transition : l'inventaire, le vRack, les clés SSH et les identifiants
-  # sont lus par `Beryl::Providers::Ovh`, construit sur le même client, que
-  # les commandes utilisent encore. Le code y reste tant que les commandes
-  # n'ont pas migré ; il viendra ici ensuite.
+  # Transition : l'inventaire et le vRack sont lus par
+  # `Beryl::Providers::Ovh`, que les commandes utilisent encore.
   #
   # La partie DNS (zones, enregistrements) viendra avec le modèle à rrsets
-  # du chantier `beryl dns`. Les VPS (`kind: vps`) ne passent pas par cet
-  # adaptateur pour l'instant.
-  class Ovh < Abstract
-    include Compute
-
+  # du chantier `beryl dns`.
+  class Ovh < OvhBase
     adapter :ovh, "OVHcloud"
-    api_error OvhApi::Error
-    client(OvhApi::Client) { Beryl::CLI::Credentials.ovh_client }
-
-    # --- Identifiants : ceux du provider, source unique ---
-
-    def bootstrap_credentials(env : Hash(String, String), force_regen : Bool = false, interactive : Bool = true) : Hash(String, String)
-      meta.bootstrap_credentials_if_needed(env, force_regen: force_regen, interactive: interactive)
-    end
-
-    def credentials : Array(Beryl::EnvVarSpec)
-      meta.credentials_env_vars
-    end
-
-    def help_details : String?
-      meta.credentials_help_details
-    end
-
-    def help_url : String?
-      meta.credentials_help_url
-    end
-
-    # --- Référence : `ovh.service_name`, ou le nom OVH d'un serveur neuf ---
-
-    def ref_field : String
-      "service_name"
-    end
-
-    def server_ref(host : Beryl::Config::ResolvedHost) : ServerRef?
-      host.ovh_service_name.try { |sn| ServerRef.new(name, sn) }
-    end
 
     # --- Socle ---
 
@@ -83,10 +48,6 @@ module Beryl::Adapter
       task(ref, client.dedicated_servers.prepare_rescue(service_name: ref.value, ssh_key_name: ssh_key.value).id)
     end
 
-    def ssh_keys : Array(Beryl::SshKeyInfo)
-      legacy.list_ssh_keys
-    end
-
     # Tâche du serveur, ou tâche du vRack quand `context` nomme un vRack
     # (`private_network_attach!`).
     def task_state(task : Task) : TaskState
@@ -121,10 +82,6 @@ module Beryl::Adapter
       legacy.list_vracks
     end
 
-    def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
-      legacy.set_reverse(ip, fqdn, block)
-    end
-
     def servers : Array(ServerRef)
       legacy.dedicated_server_names.map { |sn| ServerRef.new(name, sn) }
     end
@@ -157,17 +114,6 @@ module Beryl::Adapter
 
     private def vrack_state(status : String?) : TaskState
       self.class.vrack_state(status)
-    end
-
-    # Provider sans client : métadonnées et amorçage des identifiants,
-    # utilisables avant que ceux-ci existent (`beryl init`).
-    private def meta : Beryl::Providers::Ovh
-      Beryl::Providers::Ovh.new
-    end
-
-    # Provider sur le client de l'adaptateur : appels à l'API.
-    private def legacy : Beryl::Providers::Ovh
-      Beryl::Providers::Ovh.new(client)
     end
   end
 end

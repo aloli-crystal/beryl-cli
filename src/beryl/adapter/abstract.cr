@@ -21,8 +21,9 @@ module Beryl::Adapter
   # Les verbes obligatoires sont des `abstract def` de `Compute` et `Dns` :
   # un adaptateur incomplet ne compile pas. Les verbes facultatifs qu'il
   # définit sont relevés à la compilation (`defined_verbs`) : aucune liste
-  # à tenir à la main. Seules comptent les méthodes écrites dans la classe
-  # de l'adaptateur elle-même.
+  # à tenir à la main. Comptent les méthodes écrites dans la classe de
+  # l'adaptateur et dans ses bases communes (`OvhBase`), pas celles
+  # d'`Abstract` ou des capacités, qui lèvent `Unsupported`.
   abstract class Abstract
     # Nom stable : valeur de `provider:` dans la fiche, nom du bloc
     # `<adaptateur>:`, clé du registre.
@@ -30,6 +31,12 @@ module Beryl::Adapter
 
     # Nom affiché (« OVHcloud »).
     abstract def display_name : String
+    # Valeur de `provider:` dans la fiche, et nom de son bloc : le nom de
+    # l'adaptateur, sauf pour une variante (`ovh_vps` → `ovh`).
+    abstract def provider_name : String
+    # Sorte de machine servie (`kind:` de la fiche) ; nil = adaptateur par
+    # défaut de l'hébergeur.
+    abstract def machine_kind : String?
 
     # Variables d'environnement attendues, pour `beryl init`.
     abstract def credentials : Array(Beryl::EnvVarSpec)
@@ -113,7 +120,7 @@ module Beryl::Adapter
 
     # Lit une valeur du bloc `<adaptateur>:` de la fiche, chaîne ou entier.
     protected def ref_value(host : Beryl::Config::ResolvedHost, field : String) : String?
-      block = host.merged[YAML::Any.new(name)]?.try(&.as_h?)
+      block = host.merged[YAML::Any.new(provider_name)]?.try(&.as_h?)
       return unless block
       raw = block[YAML::Any.new(field)]?
       return unless raw
@@ -123,13 +130,25 @@ module Beryl::Adapter
     # --- DSL ---
 
     # Nom stable et nom affiché ; enregistre une instance dans le registre.
-    macro adapter(name, display_name)
+    #
+    # Variante d'un hébergeur pour une sorte de machine : `provider:` donne
+    # le `provider:` de la fiche, `kind:` la sorte servie. Ex. :
+    # `adapter :ovh_vps, "OVHcloud VPS", provider: :ovh, kind: :vps`.
+    macro adapter(name, display_name, provider = nil, kind = nil)
       def name : String
         {{ name.id.stringify }}
       end
 
       def display_name : String
         {{ display_name }}
+      end
+
+      def provider_name : String
+        {{ (provider || name).id.stringify }}
+      end
+
+      def machine_kind : String?
+        {{ kind ? kind.id.stringify : nil }}
       end
 
       ::Beryl::Adapter.register(new)
@@ -169,6 +188,14 @@ module Beryl::Adapter
         secret: {{ secret }},
       )
       CREDENTIAL_KEYS[{{ key }}] = {{ env }}
+
+      def credentials : Array(::Beryl::EnvVarSpec)
+        CREDENTIALS
+      end
+
+      protected def credential_env(key : Symbol) : String?
+        CREDENTIAL_KEYS[key]?
+      end
     end
 
     # Page du panel où créer les identifiants.
@@ -193,19 +220,20 @@ module Beryl::Adapter
       CREDENTIALS     = [] of ::Beryl::EnvVarSpec
       CREDENTIAL_KEYS = {} of Symbol => String
 
-      def credentials : Array(::Beryl::EnvVarSpec)
-        CREDENTIALS
-      end
-
-      protected def credential_env(key : Symbol) : String?
-        CREDENTIAL_KEYS[key]?
-      end
-
+      # `credentials` et `credential_env` sont définis par la macro
+      # `credential` : les définir ici écraserait, dans une sous-classe,
+      # ceux d'une base commune (`OvhBase`).
       macro finished
+        # Verbes écrits dans la classe ou dans une base commune entre elle
+        # et `Abstract`.
         def defined_verbs : Array(String)
           names = [] of String
-          \{% for m in @type.methods %}
-            names << \{{ m.name.stringify }}
+          \{% for t in [@type] + @type.ancestors %}
+            \{% if t < ::Beryl::Adapter::Abstract %}
+              \{% for m in t.methods %}
+                names << \{{ m.name.stringify }}
+              \{% end %}
+            \{% end %}
           \{% end %}
           ::Beryl::Adapter::OPTIONAL_VERBS.select { |v| names.includes?(v) }
         end

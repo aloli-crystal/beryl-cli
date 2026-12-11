@@ -2,4 +2,5 @@
 # façon : `require "beryl"`, puis sa classe ; la macro `adapter` l'enregistre.
 require "./adapters/dedibox"
 require "./adapters/ovh"
+require "./adapters/ovh_vps"
 require "./adapters/scaleway"
