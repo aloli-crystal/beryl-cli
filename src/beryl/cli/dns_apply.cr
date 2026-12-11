@@ -139,7 +139,6 @@ module Beryl::CLI
                     "(OVH seulement aujourd'hui). Scaleway/Dedibox à venir."
         return Result.new(Outcome::Usage, short)
       end
-      return Result.new(Outcome::Usage, short) if Beryl::CLI::MachineKind.refuse_vps(host, cmd)
       maybe_service = host.ovh_service_name
       if maybe_service.nil?
         STDERR.puts "#{cmd} : host OVH sans `ovh.service_name`."
@@ -150,7 +149,11 @@ module Beryl::CLI
       log = ->(m : String) { STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] [#{cmd}] #{m}"; nil }
 
       ovh = Beryl::CLI::Credentials.ovh_client
-      plan = Beryl::CLI::DnsSetup.build_plan(ovh, service_name, short, zone)
+      plan = if host.vps?
+               Beryl::CLI::DnsSetup.build_plan_vps(ovh, service_name, short, zone)
+             else
+               Beryl::CLI::DnsSetup.build_plan(ovh, service_name, short, zone)
+             end
       ipv4 = plan.ipv4
       # La fiche fait foi (`ovh.ipv6`, l'adresse posée par netif-ipv6) ; à défaut,
       # l'adresse déduite du bloc de l'API.

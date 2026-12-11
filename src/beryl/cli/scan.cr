@@ -612,6 +612,7 @@ module Beryl::CLI::Scan
   # d'API ou de droits ne doit pas casser le scan).
   private def self.disk_inventory_warning_for(host : Beryl::Config::ResolvedHost, provider_name : String?, detected : Array(Disk)) : String?
     return unless provider_name == "ovh"
+    return if host.vps? # pas d'inventaire matériel pour une machine virtuelle
     service = host.ovh_service_name
     return unless service
     host.apply_all_credentials_to_env!
@@ -1168,6 +1169,9 @@ module Beryl::CLI::Scan
       # host qui hérite silencieusement) et évite les surprises si le
       # défaut du domaine change plus tard.
       effective_provider = provider_override || host.provider
+      # VPS (déclaré ou reconnu à son nom de service) : écrit dans la fiche,
+      # qui ne dépend plus ensuite du nom de service pour le savoir.
+      io << "kind: vps\n" if host.vps?
       if effective_provider
         io << "provider: " << yaml_scalar(effective_provider) << '\n'
         case effective_provider
@@ -1391,8 +1395,8 @@ module Beryl::CLI::Scan
     fqdn.split('.').first
   end
 
-  # `beryl scan --discover <société>` : liste les serveurs dédiés OVH du
-  # compte (API, SANS SSH ni rescue), repère ceux absents de la config, et
+  # `beryl scan --discover <société>` : liste les serveurs dédiés et les
+  # VPS OVH du compte (API, SANS SSH ni rescue), repère ceux absents de la config, et
   # écrit un host.yml MINIMAL (provider + bloc ovh) pour chacun. Les
   # disques/ZFS/hardware restent à compléter via `beryl scan <host> --apply`
   # en mode rescue. N'écrase jamais un host.yml existant.
@@ -1437,7 +1441,9 @@ module Beryl::CLI::Scan
     end
 
     puts "#{account} : liste des serveurs OVH (API)…"
-    all = ovh.dedicated_server_names
+    # Dédiés et VPS : un VPS se reconnaît à sa présence dans `GET /vps`.
+    vps = ovh.vps_names
+    all = ovh.dedicated_server_names + vps
     index = ovh.ip_to_service_index
     known = Beryl::CLI::Info.scoped_hosts(root, account).select(&.provider.==("ovh")).compact_map do |h|
       h.ovh_service_name || ((ip = resolve_host_ipv4(h.ssh_host)) ? index[ip]? : nil)
@@ -1456,12 +1462,24 @@ module Beryl::CLI::Scan
       {account: e[:account].name, domain: e[:domain].name, short: e[:node].name}
     end
     new_servers.each do |sn|
-      detail = ovh.server_detail(sn)
-      ipv6_block = ovh.ipv6_block(sn)
-      ipv6 = ipv6_block.try { |b| Beryl::Providers::Ovh.host_ipv6(b) }
-      ipv6_gateway = ovh.ipv6_gateway(sn)
-      price = ovh.monthly_price(sn)
-      short = discover_short_name(ovh.server_display_name(sn), sn, domain)
+      is_vps = vps.includes?(sn)
+      if is_vps
+        v = ovh.vps_detail(sn)
+        detail = {commercial: v[:commercial], datacenter: v[:datacenter], rack: nil, ipv4: v[:ipv4]}
+        ipv6_block = nil
+        ipv6 = v[:ipv6]
+        ipv6_gateway = v[:ipv6_gateway]
+        price = ovh.monthly_price(sn, "/vps")
+        display = v[:display_name]
+      else
+        detail = ovh.server_detail(sn)
+        ipv6_block = ovh.ipv6_block(sn)
+        ipv6 = ipv6_block.try { |b| Beryl::Providers::Ovh.host_ipv6(b) }
+        ipv6_gateway = ovh.ipv6_gateway(sn)
+        price = ovh.monthly_price(sn)
+        display = ovh.server_display_name(sn)
+      end
+      short = discover_short_name(display, sn, domain)
       path = File.join(config_root, account, domain, "#{short}.host.yml")
       if File.exists?(path)
         puts "  ↷ #{sn} → #{short} : #{path} existe déjà, ignoré."
@@ -1473,7 +1491,7 @@ module Beryl::CLI::Scan
         next
       end
       Dir.mkdir_p(File.dirname(path))
-      Beryl::CLI::Fmt.write(path, discover_skeleton(short, domain, sn, detail, ipv6, price, ipv6_gateway, ipv6_block))
+      Beryl::CLI::Fmt.write(path, discover_skeleton(short, domain, sn, detail, ipv6, price, ipv6_gateway, ipv6_block, is_vps))
       written += 1
       puts "  ✓ #{sn} → #{short}.host.yml (#{detail[:commercial] || "gamme ?"}#{price ? ", #{price} €/mois" : ""})"
     end
@@ -1539,7 +1557,8 @@ module Beryl::CLI::Scan
   private def self.discover_skeleton(short : String, domain : String, service_name : String,
                                      detail : NamedTuple(commercial: String?, datacenter: String?, rack: String?, ipv4: String?),
                                      ipv6 : String?, price : String?,
-                                     ipv6_gateway : String? = nil, ipv6_block : String? = nil) : String
+                                     ipv6_gateway : String? = nil, ipv6_block : String? = nil,
+                                     vps : Bool = false) : String
     stamp = Time.local.to_s("%d/%m/%Y %Hh%Mm%S")
     lines = [
       "# #{short}.#{domain}",
@@ -1548,8 +1567,9 @@ module Beryl::CLI::Scan
       "# via `beryl scan #{short}.#{domain} --apply` en mode rescue.",
       "",
       "installed: false # sauté par update/upgrade/os-upgrade ; retiré par `beryl bootstrap`",
-      "provider: ovh",
     ]
+    lines << "kind: vps" if vps
+    lines << "provider: ovh"
     lines.concat(Beryl::CLI::Info.ovh_block(service_name, detail[:commercial], detail[:rack], detail[:ipv4], ipv6, price, ipv6_gateway, detail[:datacenter], ipv6_block))
     lines.join('\n') + "\n"
   end

@@ -14,6 +14,7 @@ require "./machine_kind"
 require "./host_keys"
 require "./ovh_task_wait"
 require "./ovh_monitoring"
+require "./vps_rescue"
 require "../i18n"
 
 # Sous-commande `beryl rescue <host> [options]` : bascule un hôte en
@@ -138,7 +139,9 @@ module Beryl::CLI::Rescue
     end
 
     host = root.resolve(host_name, account_hint: account_hint, domain_hint: domain_hint)
-    return EXIT_BAD_PROVIDER if Beryl::CLI::MachineKind.refuse_vps(host, "rescue")
+    # VPS OVH : flux propre (`VpsRescue`) ; les autres VPS restent refusés.
+    ovh_vps = host.vps? && (provider_override || host.provider) == "ovh"
+    return EXIT_BAD_PROVIDER if !ovh_vps && Beryl::CLI::MachineKind.refuse_vps(host, "rescue")
 
     Beryl.log_host = host.short_name
     host.apply_all_credentials_to_env!
@@ -146,6 +149,11 @@ module Beryl::CLI::Rescue
     unless dns_resolver.call(host.rescue_ssh_host)
       STDERR.puts "beryl : #{Beryl.format_ssh_target(host)} ne résout pas en DNS."
       return EXIT_DNS
+    end
+
+    if ovh_vps
+      return rescue_ovh_vps(host, dry_run, wait, timeout, ovh_client_factory, wait_for_ssh,
+        Beryl.rerun_hint("rescue", all_args, replace_host: {raw, Beryl::CLI::AccountUtils.host_ref(host)}))
     end
 
     # Résolution du provider : --provider CLI gagne, sinon celui du merge.
@@ -300,6 +308,39 @@ module Beryl::CLI::Rescue
   rescue ex
     STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
     EXIT_UNEXPECTED
+  end
+
+  # Rescue d'un VPS OVH : passage en rescue par l'API, puis pose de la clé
+  # locale (mot de passe lu dans le courriel d'OVH), cf. `VpsRescue`.
+  private def self.rescue_ovh_vps(
+    host : Beryl::Config::ResolvedHost,
+    dry_run : Bool,
+    wait : Bool,
+    timeout : Time::Span,
+    factory : OvhClientFactory,
+    wait_for_ssh : Proc(String, Int32, String, Time::Span, Time::Span, Bool),
+    rerun_hint : String,
+  ) : Int32
+    flow = Beryl::CLI::VpsRescue.new(
+      host: host,
+      # Client OVH créé seulement hors essai à blanc (aucun appel API en dry-run).
+      provider: dry_run ? Beryl::Providers::Ovh.new : Beryl::Providers::Ovh.new(factory.call),
+      log: ->(message : String) { log(message); nil },
+      ssh_waiter: ->(ssh_host : String, port : Int32, span : Time::Span) {
+        wait_for_ssh.call(ssh_host, port, "root", span, SSH_POLL_INTERVAL)
+      },
+      key_works: ->(h : Beryl::Config::ResolvedHost) { ssh_root_is_linux?(h) },
+    )
+    if dry_run
+      flow.dry_run(wait, timeout)
+      log "Pour exécuter : #{rerun_hint}"
+      return EXIT_OK
+    end
+    flow.run(wait, timeout)
+    EXIT_OK
+  rescue ex : Beryl::CLI::VpsRescue::Failed
+    STDERR.puts I18n.t("common.error", message: ex.message)
+    EXIT_TASK_FAILED
   end
 
   private def self.trigger_ovh(host : Beryl::Config::ResolvedHost, factory : OvhClientFactory) : OvhApi::Endpoints::Task

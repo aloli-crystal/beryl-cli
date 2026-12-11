@@ -9,6 +9,34 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== VPS OVH : le chemin standard, de la découverte au bootstrap (0.7.9)
+
+* Un VPS OVH suit le même chemin qu'un dédié : `scan --discover`,
+  `rescue`, `scan` (disques et DNS), `bootstrap`. beryl le reconnaît
+  seul : présence dans `GET /vps` à la découverte, forme du nom de
+  service (`vps-<hexa>.vps.ovh.<pays>`) sans fiche, puis `kind: vps`
+  écrit dans la fiche.
+* `scan --discover` : liste aussi les VPS ; squelette avec `kind: vps`,
+  modèle, datacentre (`bhs6`, tiré de la zone OpenStack), IPv4, IPv6,
+  passerelle IPv6 et prix. Le bloc `ovh:` cite tout texte d'API qui ne
+  se relirait pas tel quel en YAML (un « : » cassait le fichier).
+* `rescue` : `netbootMode: rescue` puis redémarrage, attente de l'état
+  « rescued ». Le rescue d'un VPS ne prend pas de clé SSH : OVH envoie
+  par mail un lien vers un mot de passe. beryl lit ce courriel par l'API,
+  récupère le mot de passe (`POST /secret/retrieve`) et pose la clé
+  locale de `ovh.ssh_key_name`, sans saisie. Le mot de passe n'est écrit
+  ni sur le disque ni dans le journal. Relancé sur un VPS déjà en
+  rescue : pas de redémarrage.
+* `scan` : pas d'inventaire matériel ; DNS avec les IP du VPS
+  (`GET /vps/{service}/ips`).
+* `bootstrap` : retour sur le disque par `netbootMode: local` ; pas de
+  monitoring OVH. QEMU passe en émulation, délais allongés, si le
+  rescue n'a pas `/dev/kvm`.
+* La consumer key couvre l'API des VPS (`GET /vps`, et `GET`, `POST`,
+  `PUT` sur `/vps/*`) et la lecture des courriels d'OVH
+  (`GET /me/notification/email/history`). À régénérer avec `beryl add-provider ovh
+  --account=<société> --regen-credentials --apply`.
+
 === `beryl dns` : valeurs multiples, SRV/CAA, suppression, zone entière (0.7.8)
 
 * `beryl dns record <zone> <nom|@> <TYPE> <valeur>…` : plusieurs valeurs

@@ -796,8 +796,8 @@ module Beryl::CLI
       # Clés par ordre alphabétique, comme `beryl fmt` : un refresh ne réordonne
       # pas le bloc (pas de va-et-vient refresh ↔ fmt).
       b = ["ovh:"]
-      b << "  commercial_name: #{commercial}" if commercial
-      b << "  datacenter: #{datacenter}" if datacenter
+      b << "  commercial_name: #{yaml_text(commercial)}" if commercial
+      b << "  datacenter: #{yaml_text(datacenter)}" if datacenter
       b << "  ipv4: #{ipv4}" if ipv4
       # IPv6 TOUJOURS quotée : pleine de `:` (et parfois finissant par `::`) →
       # YAML la mal-parserait sans guillemets.
@@ -807,9 +807,17 @@ module Beryl::CLI
       # Passerelle IPv6 d'OVH (netif-ipv6 : `{{ public_ip6_gateway }}`), quotée aussi.
       b << %(  ipv6_gateway: "#{ipv6_gateway}") if ipv6_gateway
       b << "  price_eur: #{price}" if price
-      b << "  rack: #{rack}" if rack
-      b << "  service_name: #{service_name}"
+      b << "  rack: #{yaml_text(rack)}" if rack
+      b << "  service_name: #{yaml_text(service_name)}"
       b
+    end
+
+    # Texte libre venu d'une API (modèle, zone, baie…) : écrit nu s'il se
+    # relit tel quel en YAML, sinon entre guillemets. Ex. la zone brute d'un
+    # VPS OVH, « Region OpenStack: os-bhs6 », dont le « : » cassait le fichier.
+    def self.yaml_text(value : String) : String
+      parsed = YAML.parse("k: #{value}\n")["k"].raw rescue nil
+      parsed == value ? value : value.to_json
     end
 
     # Lignes du bloc `hardware:` (specs déclarées par le provider).

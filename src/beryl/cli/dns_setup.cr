@@ -55,6 +55,21 @@ module Beryl::CLI::DnsSetup
     Plan.new(service_name, fqdn, short_name, zone, ipv4, ipv6, ipv6_block)
   end
 
+  # Plan d'un VPS OVH : ses IP viennent de `GET /vps/{service}/ips` (une
+  # IPv4 et, s'il en a une, une IPv6 seule, pas un bloc à dériver). Le
+  # reverse IPv6 garde le bloc /64 déduit de l'adresse (`set_reverse`).
+  def self.build_plan_vps(
+    client : OvhApi::Client,
+    service_name : String,
+    short_name : String,
+    zone : String,
+  ) : Plan
+    ips = client.call("GET", "/vps/#{service_name}/ips").try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
+    ipv4 = ips.find { |ip| !ip.includes?(':') } || raise "aucune IPv4 déclarée sur #{service_name}"
+    ipv6 = ips.find(&.includes?(':')).try { |ip| Beryl::Apply::Netif6.canonical(ip.split('/').first) }
+    Plan.new(service_name, "#{short_name}.#{zone}", short_name, zone, ipv4, ipv6)
+  end
+
   # Bloc IPv6 du serveur selon `specifications/network` (`routing.ipv6.ip`,
   # le /56 ou /64 ; PAS `.network`, le /48 agrégé de la baie), forme
   # canonique + longueur de préfixe ; nil si absent.

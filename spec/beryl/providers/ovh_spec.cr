@@ -169,6 +169,18 @@ describe Beryl::Providers::Ovh do
       paths.should contain("/domain/zone")
     end
 
+    it "autorise l'API des VPS : liste, lecture, rescue et redémarrage" do
+      # Sans `GET /vps` nu, la liste des VPS est refusée : le wildcard
+      # `/vps/*` ne couvre pas l'endpoint de liste (même règle que /me/sshKey).
+      rules = Beryl::Providers::Ovh.new.required_access_rules
+      rules.should contain({verb: "GET", path: "/me/notification/email/history"})
+      rules.should contain({verb: "GET", path: "/me/notification/email/history/*"})
+      rules.should contain({verb: "GET", path: "/vps"})
+      rules.should contain({verb: "GET", path: "/vps/*"})
+      rules.should contain({verb: "POST", path: "/vps/*"})
+      rules.should contain({verb: "PUT", path: "/vps/*"})
+    end
+
     it "autorise màj/suppression de records (PUT/DELETE), pas seulement la création" do
       # ensure_record fait un PUT quand un record existe avec une autre cible :
       # sans PUT /domain/zone/*/record/*, tout CHANGEMENT de record est refusé
@@ -464,5 +476,28 @@ describe "Beryl::Providers::Ovh — rrsets" do
     writes = t.requests.reject { |r| r.method == "GET" }
     writes.map { |r| {r.method, r.url.sub(/\A.*\/domain\/zone\/example\.net/, "")} }.should eq([{"DELETE", "/record/2"}, {"POST", "/record"}])
     JSON.parse(writes.last.body).as_h.should eq({"fieldType" => "A", "subDomain" => "", "target" => "192.0.2.2", "ttl" => 600})
+  end
+end
+
+describe "Beryl::Providers::Ovh (VPS)" do
+  it "liste les VPS du compte" do
+    t = FakeOvhTransport.new
+    t.stub("GET", /\/vps$/, status: 200, body: %(["vps-3f2780d2.vps.ovh.ca"]))
+    Beryl::Providers::Ovh.new(build_fake_ovh_client(t)).vps_names.should eq(["vps-3f2780d2.vps.ovh.ca"])
+  end
+
+  it "lit modèle, zone, IP et passerelle IPv6 d'un VPS" do
+    t = FakeOvhTransport.new
+    t.stub("GET", /\/vps\/vps-1\.vps\.ovh\.ca$/, status: 200,
+      body: %({"displayName":"vps-1.vps.ovh.ca","model":{"name":"vps-2025-model2"},"zone":"Region OpenStack: os-bhs7"}))
+    t.stub("GET", /\/vps\/vps-1\.vps\.ovh\.ca\/ips$/, status: 200, body: %(["51.79.0.10","2607:5300:0205:0200:0000:0000:0000:1234"]))
+    t.stub("GET", /\/vps\/vps-1\.vps\.ovh\.ca\/ips\/2607/, status: 200, body: %({"gateway":"2607:5300:205:200::1"}))
+    d = Beryl::Providers::Ovh.new(build_fake_ovh_client(t)).vps_detail("vps-1.vps.ovh.ca")
+    d[:commercial].should eq("vps-2025-model2")
+    d[:datacenter].should eq("bhs7")
+    d[:display_name].should be_nil # égal au nom de service : rien à proposer
+    d[:ipv4].should eq("51.79.0.10")
+    d[:ipv6].should eq("2607:5300:205:200::1234")
+    d[:ipv6_gateway].should eq("2607:5300:205:200::1")
   end
 end

@@ -322,6 +322,19 @@ describe Beryl::Config::ResolvedHost do
     rh.vps?.should be_true
   end
 
+  it "sans kind: un service OVH nommé comme un VPS est un VPS, même sans fiche" do
+    root = File.join(Dir.tempdir, "beryl-vps-kind-spec-#{Random::Secure.hex(6)}")
+    Dir.mkdir_p(File.join(root, "initech", "initech.example"))
+    File.write(File.join(root, "initech", "initech.example.domain.yml"), "provider: ovh\n")
+    begin
+      config = Beryl::Config::Root.load(root)
+      config.resolve("vps-3f2780d2.vps.ovh.ca", account_hint: "initech").vps?.should be_true
+      config.resolve("ns3156789.ip-51-83-6.eu", account_hint: "initech").vps?.should be_false
+    ensure
+      FileUtils.rm_rf(root)
+    end
+  end
+
   it "kind inconnu → UnknownMachineKind (message cite les valeurs admises)" do
     rh = Beryl::Config::Root.load(fixture("machine-kind")).resolve("badkind")
     ex = expect_raises(Beryl::Config::ResolvedHost::UnknownMachineKind) { rh.kind }

@@ -479,11 +479,14 @@ module Beryl::Config
 
     # Nature de la machine : `dedicated` (défaut, serveur physique) ou `vps`
     # (machine virtuelle). Lu dans le champ `kind:` du merged (héritable du
-    # groupe/domaine). Les commandes qui pilotent l'API « serveur dédié » de
-    # l'hébergeur (rescue, boot-hd, vRack…) refusent un VPS via
+    # groupe/domaine). Sans `kind:`, un service OVH nommé comme un VPS
+    # (`vps-<hexa>.vps.ovh.<pays>`) est un VPS : c'est ce qui permet de
+    # lancer `beryl rescue` sur le seul nom de service, avant toute fiche.
+    # Les commandes qui ne savent pas encore piloter un VPS le refusent via
     # `Beryl::CLI::MachineKind.refuse_vps`, au lieu d'échouer en 404 API.
     def kind : String
-      raw = @merged[YAML::Any.new("kind")]?.try(&.as_s?) || "dedicated"
+      raw = @merged[YAML::Any.new("kind")]?.try(&.as_s?) ||
+            (ovh_service_name.try { |s| OVH_VPS_SERVICE.matches?(s) } ? "vps" : "dedicated")
       return raw if MACHINE_KINDS.includes?(raw)
       raise UnknownMachineKind.new(
         "#{fqdn} : `kind: #{raw}` inconnu (attendu : #{MACHINE_KINDS.join(" | ")})"
@@ -495,6 +498,9 @@ module Beryl::Config
     end
 
     MACHINE_KINDS = %w[dedicated vps]
+
+    # Forme des noms de service des VPS OVH (`vps-3f2780d2.vps.ovh.ca`).
+    OVH_VPS_SERVICE = /\Avps-[0-9a-f]+\.vps\.ovh\.[a-z]+\z/
 
     class UnknownMachineKind < Exception
     end

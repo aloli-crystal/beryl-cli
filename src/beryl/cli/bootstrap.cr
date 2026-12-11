@@ -94,7 +94,8 @@ module Beryl::CLI::Bootstrap
 
     root = Beryl::Config::Root.load(config_root)
     host = root.resolve(host_name, account_hint: account_hint, domain_hint: domain_hint)
-    return EXIT_USAGE if Beryl::CLI::MachineKind.refuse_vps(host, "bootstrap")
+    # VPS : seul OVH sait aujourd'hui le ramener sur son disque (netbootMode).
+    return EXIT_USAGE if host.provider != "ovh" && Beryl::CLI::MachineKind.refuse_vps(host, "bootstrap")
     # Nom posé dans `hostname=` de rc.conf : le nom complet (rc.conf(5)),
     # déduit du fichier de la fiche et de son domaine. Une fiche qui porte
     # encore `freebsd.hostname` est refusée AVANT toute connexion au rescue.
@@ -461,6 +462,7 @@ module Beryl::CLI::Bootstrap
       installed_port: host.port,
       ovh_client: ovh_client,
       ovh_service_name: host.ovh_service_name,
+      ovh_vps: host.vps?,
       dedibox_client: dedibox_client,
       dedibox_server_id: dedibox_sid,
       scaleway_client: scaleway_client,
@@ -484,7 +486,8 @@ module Beryl::CLI::Bootstrap
     mark_installed(host)
     # Monitoring OVH (coupé par `beryl rescue`) remis en service, le serveur
     # installé répond — sauf `--no-monitoring` (cf. `OvhMonitoring`).
-    if (client = ovh_client) && (sn = host.ovh_service_name)
+    # Pas de monitoring OVH pour un VPS (service propre aux dédiés).
+    if (client = ovh_client) && (sn = host.ovh_service_name) && !host.vps?
       begin
         msg = monitoring ? Beryl::CLI::OvhMonitoring.resume(client, sn) : "monitoring OVH laissé coupé (--no-monitoring)"
         STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 4] OVH : #{msg}"

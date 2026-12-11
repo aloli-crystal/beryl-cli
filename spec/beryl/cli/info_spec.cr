@@ -217,6 +217,13 @@ describe Beryl::CLI::Info do
       YAML.parse(block.join("\n") + "\n")["ovh"]["ipv6_block"].as_s.should eq("2001:db8:1200::/56")
     end
 
+    it "cite un texte d'API contenant « : » → fichier relisible" do
+      block = Beryl::CLI::Info.ovh_block("vps-1.vps.ovh.ca", "vps-2027-model2", nil, "1.2.3.4", nil, "8.49", nil, "Region OpenStack: os-bhs6")
+      block.should contain(%(  datacenter: "Region OpenStack: os-bhs6"))
+      block.should contain("  commercial_name: vps-2027-model2")
+      YAML.parse(block.join("\n") + "\n")["ovh"]["datacenter"].as_s.should eq("Region OpenStack: os-bhs6")
+    end
+
     it "ajoute la passerelle IPv6 d'OVH, quotée" do
       block = Beryl::CLI::Info.ovh_block("ns1.eu", nil, nil, "1.2.3.4", "2001:db8:0:1::1", nil, "2001:db8:0:ff:ff:ff:ff:ff")
       YAML.parse(block.join("\n") + "\n")["ovh"]["ipv6_gateway"].as_s.should eq("2001:db8:0:ff:ff:ff:ff:ff")

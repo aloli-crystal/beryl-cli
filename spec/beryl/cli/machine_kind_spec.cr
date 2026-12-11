@@ -18,11 +18,20 @@ describe Beryl::CLI::MachineKind do
     Beryl::CLI::MachineKind.refuse_vps(host, "rescue").should be_true
   end
 
-  it "rescue : un VPS est refusé AVANT tout appel API" do
+  it "rescue : un VPS hors OVH est refusé AVANT tout appel API" do
     no_api = -> : OvhApi::Client { raise "API OVH appelée pour un VPS" }
-    code = Beryl::CLI::Rescue.run(FIXTURE, ["vpsbox"], ovh_client_factory: no_api,
+    code = Beryl::CLI::Rescue.run(FIXTURE, ["vpsbox", "--provider=scaleway"], ovh_client_factory: no_api,
       dns_resolver: ->(_h : String) { true })
     code.should eq(Beryl::CLI::Rescue::EXIT_BAD_PROVIDER)
+  end
+
+  it "rescue : un VPS OVH passe au flux VPS (essai à blanc sans appel API)" do
+    no_api = -> : OvhApi::Client { raise "API OVH appelée en essai à blanc" }
+    code = Beryl::CLI::Rescue.run(FIXTURE, ["vpsbox"], ovh_client_factory: no_api,
+      dns_resolver: ->(_h : String) { true })
+    # La fiche de test n'a pas de `ovh.service_name` : le flux VPS s'arrête
+    # sur ce manque, preuve qu'il a pris la main au lieu de la garde.
+    code.should eq(Beryl::CLI::Rescue::EXIT_TASK_FAILED)
   end
 
   it "vrack : un VPS est refusé" do

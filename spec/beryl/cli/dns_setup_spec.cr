@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "../../../src/beryl/cli/dns_setup"
+require "../../support/fake_ovh_transport"
 
 describe Beryl::CLI::DnsSetup do
   describe ".derive_ipv6_address" do
@@ -35,5 +36,16 @@ describe Beryl::CLI::DnsSetup do
       Beryl::CLI::DnsSetup.ipv6_block_64("2001:41d0:306:2b67::1/128")
         .should eq("2001:41d0:306:2b67::/64")
     end
+  end
+end
+
+describe "Beryl::CLI::DnsSetup.build_plan_vps" do
+  it "prend l'IPv4 et l'IPv6 déclarées du VPS" do
+    t = FakeOvhTransport.new
+    t.stub("GET", /\/vps\/vps-1\.vps\.ovh\.ca\/ips$/, status: 200, body: %(["2607:5300:205:200::1234","51.79.0.10"]))
+    plan = Beryl::CLI::DnsSetup.build_plan_vps(build_fake_ovh_client(t), "vps-1.vps.ovh.ca", "essai", "initech.example")
+    plan.ipv4.should eq("51.79.0.10")
+    plan.ipv6.should eq("2607:5300:205:200::1234")
+    plan.fqdn.should eq("essai.initech.example")
   end
 end

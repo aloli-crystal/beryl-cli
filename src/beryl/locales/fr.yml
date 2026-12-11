@@ -766,6 +766,18 @@ rescue:
     no-wait: "Ne pas attendre le retour SSH après l'appel API"
     server-id: "ID serveur côté hébergeur (Dedibox entier, Scaleway UUID). Inutile pour OVH"
     timeout: "Timeout SSH en minutes (défaut : %{default_ssh_wait_timeout})"
+  vps:
+    key_not_working: "clé posée, mais root n'entre toujours pas par clé sur le rescue"
+    key_push_failed: "clé non posée sur le rescue (ssh a échoué)"
+    link_unknown: "courriel d'OVH trouvé, mais lien du mot de passe non reconnu (liens OVH, valeurs masquées : %{links})"
+    mail_forbidden: "la clé OVH de beryl ne peut pas lire les courriels du compte : beryl add-provider ovh --account=<société> --regen-credentials --apply"
+    mail_timeout: "pas de courriel d'OVH pour le rescue de %{service} avant le timeout : relancez la commande à son arrivée"
+    missing_identity: "clé locale introuvable pour %{host} : déclarez `ovh.ssh_key_name` (ou `identity_file`)"
+    missing_public_key: "clé publique %{path} introuvable"
+    missing_service_name: "champ `ovh.service_name` manquant pour %{host}"
+    not_rescued: "%{service} toujours « %{state} » : pas de rescue avant le timeout"
+    secret_unavailable: "mot de passe du rescue de %{service} indisponible chez OVH (lien expiré ou déjà consulté ?) : repassez le VPS en mode normal, puis relancez beryl rescue"
+    ssh_timeout: "timeout SSH sur %{target}"
 scaleway-reinstall:
   option:
     non-interactive: "Pas de prompt de confirmation (à combiner avec --yes)"

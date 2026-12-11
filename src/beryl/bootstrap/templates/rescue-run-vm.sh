@@ -30,6 +30,18 @@ VM_PASSWORD="__VM_PASSWORD__"
 INSTALLERCFG_PATH="__INSTALLERCFG_PATH__"
 VM_BOOT_SEC="__VM_BOOT_SEC__"
 QEMU_MAX_SEC="__QEMU_MAX_SEC__"
+
+# Accélération matérielle si le rescue l'offre (/dev/kvm). Sinon (rescue
+# d'un VPS, sans virtualisation imbriquée) : QEMU en émulation, même
+# résultat mais plusieurs fois plus lent → délais allongés d'autant.
+if [ -e /dev/kvm ]; then
+  QEMU_ACCEL="-enable-kvm -cpu host"
+else
+  QEMU_ACCEL="-accel tcg -cpu max"
+  VM_BOOT_SEC=$((VM_BOOT_SEC * 5))
+  QEMU_MAX_SEC=$((QEMU_MAX_SEC * 3))
+  echo "[rescue-run-vm] /dev/kvm absent : QEMU en émulation (installation plus lente)"
+fi
 QEMU_PATTERN="__QEMU_PATTERN__"
 QEMU_SERIAL="__QEMU_SERIAL__"
 DISTSITE="__DISTSITE__"
@@ -136,7 +148,7 @@ fi
 
 : > "$QEMU_SERIAL"
 systemd-run --unit=qemu-vm --description='beryl bootstrap QEMU' \
-  /usr/bin/qemu-system-x86_64 -enable-kvm -machine q35 -cpu host \
+  /usr/bin/qemu-system-x86_64 $QEMU_ACCEL -machine q35 \
   -smp __QEMU_CPUS__ -m __QEMU_RAM_MB__M \
   -drive if=pflash,format=raw,readonly=on,file=__OVMF_CODE_SOURCE__ \
   -drive if=pflash,format=raw,file=__OVMF_VARS_PATH__ \

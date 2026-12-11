@@ -203,6 +203,7 @@ module Beryl::Bootstrap
     getter installed_port : Int32
     getter ovh_client : OvhApi::Client?
     getter ovh_service_name : String?
+    getter? ovh_vps : Bool
     getter dedibox_client : DediboxApi::Client?
     getter dedibox_server_id : Int32?
     getter users : Array(UserSpec)
@@ -237,6 +238,8 @@ module Beryl::Bootstrap
       @installed_port : Int32 = 22,
       @ovh_client : OvhApi::Client? = nil,
       @ovh_service_name : String? = nil,
+      # VPS OVH : retour sur le disque par `netbootMode`, pas par l'API des dédiés.
+      @ovh_vps : Bool = false,
       @dedibox_client : DediboxApi::Client? = nil,
       @dedibox_server_id : Int32? = nil,
       @scaleway_client : ScalewayApi::Client? = nil,
@@ -794,9 +797,20 @@ module Beryl::Bootstrap
     end
 
     private def reboot_bare_metal : Nil
-      # OVH : API boot_from_disk → reboot hardware OVH sur disque.
+      # OVH : API boot_from_disk → reboot hardware OVH sur disque ; VPS :
+      # netbootMode « local » + redémarrage.
       if client = @ovh_client
         if svc = @ovh_service_name
+          if @ovh_vps
+            # Mode de démarrage « local », puis redémarrage si OVH n'en a pas
+            # lancé un de lui-même (cf. `Beryl::CLI::VpsRescue`).
+            ovh = Beryl::Providers::Ovh.new(client)
+            ovh.vps_netboot!(svc, "local")
+            sleep 10.seconds
+            ovh.vps_reboot!(svc) unless ovh.vps_task_pending?(svc)
+            grace_sleep
+            return
+          end
           client.dedicated_servers.boot_from_disk(svc)
           grace_sleep
           return
