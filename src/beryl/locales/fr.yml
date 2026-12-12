@@ -9,7 +9,6 @@ adapter:
   busy: "%{adapter} : un redémarrage du serveur est déjà en cours chez l'hébergeur (tâche %{id})"
   missing_ref: "%{fqdn} : champ `%{field}` absent de la fiche, impossible de désigner le serveur chez l'hébergeur"
   not_declared: "%{fqdn} : aucun `provider:` dans la fiche (ni dans son groupe ou son domaine)"
-  reboot_refused: "%{adapter} : l'hébergeur a refusé le redémarrage du serveur %{server}"
   scaleway:
     key_not_installed: "Scaleway : votre clé locale n'est pas parmi celles que le serveur %{id} pose sur son rescue (clés de l'installation : %{keys}). Scaleway n'y met que les clés posées à l'installation. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
     no_install_keys: "Scaleway : le serveur %{id} n'a pas été installé avec des clés SSH (`install.ssh_key_ids` vide) : son rescue serait injoignable. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
@@ -66,6 +65,10 @@ boot-hd:
     timeout: "Timeout SSH en minutes (défaut : %{default_ssh_wait_timeout})"
     user: "User pour le test SSH (défaut : admin)"
 bootstrap:
+  monitoring:
+    failed: "%{provider} : ⚠ monitoring non rétabli (%{message}) — à réactiver dans l'espace client"
+    kept_off: "%{provider} : monitoring laissé coupé (--no-monitoring)"
+    resumed: "%{provider} : monitoring remis en service"
   option:
     force: "Bypass le précheck (disques déclarés != physiques)"
     freebsd-version: "Version FreeBSD à installer (défaut : dernière mfsBSD SE détectée sur GitHub)"

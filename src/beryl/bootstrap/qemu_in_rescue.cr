@@ -1,6 +1,5 @@
 require "base64"
 require "uri"
-require "api-ovh/ovh_api"
 require "ssh"
 require "../config/zpool"
 require "../unlock_gate"
@@ -201,11 +200,6 @@ module Beryl::Bootstrap
     getter qemu_cpus : Int32
     getter installed_user : String
     getter installed_port : Int32
-    getter ovh_client : OvhApi::Client?
-    getter ovh_service_name : String?
-    getter? ovh_vps : Bool
-    getter dedibox_client : DediboxApi::Client?
-    getter dedibox_server_id : Int32?
     getter users : Array(UserSpec)
     getter packages : Array(String)
     getter sudoers : Array(String)
@@ -236,15 +230,10 @@ module Beryl::Bootstrap
       @qemu_cpus : Int32 = 4,
       @installed_user : String = "admin",
       @installed_port : Int32 = 22,
-      @ovh_client : OvhApi::Client? = nil,
-      @ovh_service_name : String? = nil,
-      # VPS OVH : retour sur le disque par `netbootMode`, pas par l'API des dédiés.
-      @ovh_vps : Bool = false,
-      @dedibox_client : DediboxApi::Client? = nil,
-      @dedibox_server_id : Int32? = nil,
-      @scaleway_client : ScalewayApi::Client? = nil,
-      @scaleway_server_id : String? = nil,
-      @scaleway_zone : String? = nil,
+      # Redémarrage sur le disque par l'API de l'hébergeur, après
+      # l'installation (`Beryl::Server#boot_disk!`). nil : redémarrage
+      # depuis le rescue, sans garantie de quitter le rescue.
+      @boot_disk : Proc(Nil)? = nil,
       @packages : Array(String) = [] of String,
       @sudoers : Array(String) = [] of String,
       @install_type : String = "distribution_sets",
@@ -796,63 +785,21 @@ module Beryl::Bootstrap
       sleep REBOOT_GRACE_PERIOD
     end
 
+    # Redémarre sur le disque. L'hébergeur doit le demander par son API :
+    # un simple `reboot` laisserait son mode de démarrage sur le rescue, et
+    # le serveur y reviendrait (constaté sur Dedibox, et chez Scaleway sur
+    # chouquette le 25 avril 2026 : l'étape 4 interrogeait un rescue Ubuntu).
     private def reboot_bare_metal : Nil
-      # OVH : API boot_from_disk → reboot hardware OVH sur disque ; VPS :
-      # netbootMode « local » + redémarrage.
-      if client = @ovh_client
-        if svc = @ovh_service_name
-          if @ovh_vps
-            # Mode de démarrage « local », puis redémarrage si OVH n'en a pas
-            # lancé un de lui-même (cf. `Beryl::CLI::VpsRescue`).
-            ovh = Beryl::Providers::Ovh.new(client)
-            ovh.vps_netboot!(svc, "local")
-            sleep 10.seconds
-            ovh.vps_reboot!(svc) unless ovh.vps_task_pending?(svc)
-            grace_sleep
-            return
-          end
-          client.dedicated_servers.boot_from_disk(svc)
-          grace_sleep
-          return
-        end
+      if boot = @boot_disk
+        boot.call
+      else
+        # Sans API d'hébergeur : redémarrage depuis le rescue Linux. Peut
+        # suffire, selon la façon dont l'hébergeur gère son démarrage.
+        @rescue_conn.exec(
+          "sync && (reboot -f 2>/dev/null || echo b > /proc/sysrq-trigger)",
+          raise_on_error: false,
+        )
       end
-      # Dedibox : helper reboot_to_disk du shard dedibox-api 0.1.3
-      # qui encapsule boot_normal + reboot(reason). La sémantique
-      # « sans boot_normal, le reboot laisse le serveur en rescue »
-      # vit côté shard, pas ici.
-      if ddx = @dedibox_client
-        if sid = @dedibox_server_id
-          ddx.servers.reboot_to_disk(sid, reason: "beryl post-bootstrap")
-          grace_sleep
-          return
-        end
-      end
-      # Scaleway : `reboot(boot_type=Normal)` change le boot_type
-      # API ET déclenche le reboot. Sans cet appel, le serveur
-      # redémarre mais Scaleway le réamorce en rescue (boot_type
-      # encore `rescue` depuis `beryl rescue`). Constaté terrain
-      # chouquette 25 avril 2026 : sans cette branche, l'étape 4
-      # tournait indéfiniment en pollant un rescue Ubuntu qui
-      # répondait `Linux` au lieu du FreeBSD attendu.
-      if scw = @scaleway_client
-        if sid = @scaleway_server_id
-          scw.baremetal.servers.reboot(
-            server_id: sid,
-            zone: @scaleway_zone,
-            boot_type: ScalewayApi::Endpoints::Baremetal::BootType::Normal,
-          )
-          grace_sleep
-          return
-        end
-      end
-      # Sans API hébergeur : reboot depuis le rescue Linux. Peut
-      # marcher (selon comment l'hébergeur gère son boot_mode) ou
-      # pas — Dedibox p.ex. reviendrait en rescue sans l'API call
-      # au-dessus.
-      @rescue_conn.exec(
-        "sync && (reboot -f 2>/dev/null || echo b > /proc/sysrq-trigger)",
-        raise_on_error: false,
-      )
       grace_sleep
     end
 

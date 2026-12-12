@@ -40,8 +40,11 @@ module Beryl::Adapter
 
     # --- Socle ---
 
+    # Un refus (`false`) n'arrête pas, comme pour `rescue!` : l'API le
+    # renvoie parfois alors que le serveur redémarre ; l'attente SSH
+    # tranche.
     def boot_disk!(ref : ServerRef) : Task
-      refused!(ref) unless client.servers.reboot_to_disk(id(ref), reason: "beryl boot-hd")
+      client.servers.reboot_to_disk(id(ref), reason: "beryl boot-hd")
       task(ref, ref.value, context: "normal")
     end
 
@@ -98,10 +101,6 @@ module Beryl::Adapter
 
     private def id(ref : ServerRef) : Int32
       ref.value.to_i? || raise InvalidRef.new(name, ref_field, ref.value)
-    end
-
-    private def refused!(ref : ServerRef) : NoReturn
-      raise ApiError.new(name, I18n.t("adapter.reboot_refused", adapter: name, server: ref.value))
     end
 
     # Provider sans client : métadonnées, lisibles avant que les

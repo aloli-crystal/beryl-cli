@@ -9,6 +9,26 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `bootstrap` passe par les adaptateurs (0.7.14)
+
+* Étape 3, dernier lot : la partie hébergeur de `beryl bootstrap`
+  appelle `Beryl::Server`. Le retour sur le disque après l'installation
+  passe par `boot_disk!` (crochet `boot_disk` du moteur `QemuInRescue`,
+  qui ne reçoit plus aucun client d'API), et le monitoring est remis en
+  service par `provider_monitoring!` chez qui le sait.
+* Garde-fou avancé : adaptateur et référence du serveur sont vérifiés
+  avant toute connexion au rescue, essai à blanc compris (ils l'étaient
+  après). L'essai à blanc dit par quel hébergeur le serveur reviendra
+  sur son disque. Sans `provider:`, redémarrage depuis le rescue, comme
+  avant.
+* Le refus des VPS hors OVH passe par le registre (`UnsupportedKind`),
+  plus par `MachineKind`.
+* Dedibox : un refus de l'API au retour sur disque n'arrête plus
+  `boot-hd` ni `bootstrap` (l'API le renvoie parfois à tort ; l'attente
+  SSH tranche), comme l'ancien bootstrap.
+* Erreurs d'adaptateur de `bootstrap` : codes communs (`AdapterExit`).
+  Plafond des textes en dur : 1 101.
+
 === `rescue` passe par les adaptateurs (0.7.13)
 
 * Étape 3, deuxième lot : `beryl rescue` appelle `Beryl::Server` au lieu

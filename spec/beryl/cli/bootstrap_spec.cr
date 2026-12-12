@@ -1,4 +1,7 @@
 require "../../spec_helper"
+require "../../support/adapter_conformance"
+require "../../support/fake_adapter"
+require "../../support/command_host"
 require "../../../src/beryl/cli/bootstrap"
 
 describe Beryl::CLI::Bootstrap do
@@ -58,6 +61,28 @@ describe "Beryl::CLI::HostKeys.names" do
     it "disque déclaré absent du rescue : ordre déclaré gardé" do
       paths = %w[/dev/nvme0n1 /dev/nvme1n1 /dev/nvme2n1 /dev/sdz]
       Beryl::CLI::Bootstrap.pair_by_model(paths, known).should eq(paths)
+    end
+  end
+end
+
+# Garde-fou boot-sur-disque : adaptateur et référence du serveur vérifiés
+# avant toute connexion au rescue, essai à blanc compris.
+describe "Beryl::CLI::Bootstrap — hébergeur" do
+  it "fiche sans référence chez l'hébergeur : refus avant toute connexion" do
+    with_command_config("provider: fakecloud\n") do |root|
+      Beryl::CLI::Bootstrap.run(root, ["initech/srv1"]).should eq(Beryl::CLI::AdapterExit::MISSING_CONFIG)
+    end
+  end
+
+  it "VPS chez un hébergeur sans adaptateur VPS : refus clair" do
+    with_command_config("provider: scaleway\nkind: vps\nscaleway:\n  server_id: 11111111-2222-3333-4444-555555555555\n") do |root|
+      Beryl::CLI::Bootstrap.run(root, ["initech/srv1"]).should eq(Beryl::CLI::AdapterExit::BAD_PROVIDER)
+    end
+  end
+
+  it "hébergeur inconnu : refus avant toute connexion" do
+    with_command_config("provider: nulle-part\n") do |root|
+      Beryl::CLI::Bootstrap.run(root, ["initech/srv1"]).should eq(Beryl::CLI::AdapterExit::BAD_PROVIDER)
     end
   end
 end

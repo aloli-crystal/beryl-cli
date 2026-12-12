@@ -4,16 +4,16 @@ require "./scope"
 require "./option_errors"
 require "./fmt"
 require "../config"
+require "../server"
+require "./adapter_exit"
 require "../bootstrap"
 require "./account_utils"
 require "./credentials"
 require "./precheck"
-require "./machine_kind"
 require "./apply"
 require "./config_git"
 require "./key_store"
 require "./host_keys"
-require "./ovh_monitoring"
 require "./scan"
 require "./unlock"
 require "./ssh_config"
@@ -34,7 +34,7 @@ require "../i18n"
 #   2.1-5 rescue : Linux vérifié, disques sans BSD, QEMU installé,
 #         image téléchargée, scripts déposés (QemuInRescue) ;
 #   3     installation de FreeBSD dans QEMU ;
-#   4     redémarrage sur le disque, attente SSH, monitoring OVH ;
+#   4     redémarrage sur le disque, attente SSH, monitoring de l'hébergeur ;
 #   5     recettes (`beryl sync` enchaîné).
 module Beryl::CLI::Bootstrap
   EXIT_OK          =  0
@@ -94,8 +94,6 @@ module Beryl::CLI::Bootstrap
 
     root = Beryl::Config::Root.load(config_root)
     host = root.resolve(host_name, account_hint: account_hint, domain_hint: domain_hint)
-    # VPS : seul OVH sait aujourd'hui le ramener sur son disque (netbootMode).
-    return EXIT_USAGE if host.provider != "ovh" && Beryl::CLI::MachineKind.refuse_vps(host, "bootstrap")
     # Nom posé dans `hostname=` de rc.conf : le nom complet (rc.conf(5)),
     # déduit du fichier de la fiche et de son domaine. Une fiche qui porte
     # encore `freebsd.hostname` est refusée AVANT toute connexion au rescue.
@@ -107,6 +105,14 @@ module Beryl::CLI::Bootstrap
     hostname = host.fqdn
     Beryl.log_host = host.short_name
     host.apply_all_credentials_to_env!
+    # GARDE-FOU boot-sur-disque : après l'installation, seule l'API de
+    # l'hébergeur rebascule le démarrage sur le disque ; sans elle, le
+    # serveur reviendrait dans le rescue et l'attente SSH de l'étape 4
+    # tournerait à vide. Adaptateur et référence du serveur vérifiés AVANT
+    # toute connexion, essai à blanc compris. Sans `provider:` : redémarrage
+    # depuis le rescue, comme avant.
+    server = (provider_override || host.provider) ? Beryl::Server.for(host, provider: provider_override) : nil
+    server.try(&.ref)
     # Le nom du serveur doit déjà pointer sur lui (beryl sync, ssh ensuite).
     return EXIT_USAGE unless Beryl::CLI::DnsCheck.ok?(host, dry_run, "bootstrap")
 
@@ -374,6 +380,7 @@ module Beryl::CLI::Bootstrap
       STDERR.puts "  packages    : #{packages.join(", ")}"
       STDERR.puts "  sudoers     :"
       sudoers.each { |s| STDERR.puts "    - #{s}" }
+      STDERR.puts "  disque      : #{server ? "#{server.adapter.display_name} (#{server.ref.value}), redémarrage sur le disque par son API" : "redémarrage depuis le rescue (aucun `provider:`)"}"
       STDERR.puts "  clé d'hôte  : ed25519 neuve, publiée dans #{Beryl::HostKey.path(host.account.path)} ; " \
                   "~/.ssh/#{Beryl::SshConfig.file_name(host.account_name)} regénéré"
       if chain_apply
@@ -383,58 +390,6 @@ module Beryl::CLI::Bootstrap
       STDERR.puts "DRY-RUN : aucune action exécutée."
       STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("bootstrap", all_args, replace_host: {raw, Beryl::CLI::AccountUtils.host_ref(host)})}"
       return EXIT_OK
-    end
-
-    # Résolution du provider : --provider CLI gagne, sinon celui du merge.
-    effective_provider = provider_override || host.provider
-
-    # GARDE-FOU boot-sur-disque : pour rebasculer le serveur sur le disque
-    # APRÈS l'install, beryl appelle l'API hébergeur (boot_from_disk OVH,
-    # reboot_to_disk Dedibox, reboot Normal Scaleway). Sans l'identifiant
-    # nécessaire, `reboot_bare_metal` retombe sur `reboot -f` côté rescue →
-    # le netboot reste sur RESCUE → le serveur REVIENT EN RESCUE au lieu du
-    # FreeBSD installé, et le polling de l'étape 4 tourne dans le vide. On ÉCHOUE TÔT.
-    id_field = case effective_provider
-               when "ovh"      then host.ovh_service_name ? nil : "ovh.service_name"
-               when "dedibox"  then host.dedibox_server_id ? nil : "dedibox.server_id"
-               when "scaleway" then host.scaleway_server_id ? nil : "scaleway.server_id"
-               end
-    if missing = id_field
-      STDERR.puts "beryl : provider=#{effective_provider} mais `#{missing}` absent du host.yml de #{host.fqdn}."
-      STDERR.puts "  → beryl ne pourrait PAS rebasculer le boot sur le disque après l'install :"
-      STDERR.puts "    le serveur reviendrait dans le RESCUE (le polling SSH tournerait à vide)."
-      STDERR.puts "  Ajoutez l'identifiant au host.yml, ex. :"
-      STDERR.puts "      #{effective_provider}:"
-      STDERR.puts "        #{missing.split('.').last}: <id hébergeur>"
-      STDERR.puts "  (ou re-scannez par l'identifiant hébergeur plutôt que par le FQDN)."
-      return EXIT_USAGE
-    end
-
-    ovh_client = nil
-    if effective_provider == "ovh" && host.ovh_service_name
-      ovh_client = Beryl::CLI::Credentials.ovh_client
-    end
-    dedibox_client = nil
-    dedibox_sid : Int32? = nil
-    if effective_provider == "dedibox" && (sid_str = host.dedibox_server_id)
-      if sid_int = sid_str.to_i?
-        dedibox_client = Beryl::CLI::Credentials.dedibox_client
-        dedibox_sid = sid_int
-      end
-    end
-    # Scaleway : nécessaire pour `reboot_bare_metal` post-bootstrap.
-    # Sans le client + server_id + zone, le reboot tombe dans le
-    # fallback `reboot -f` côté rescue Linux qui ne change pas le
-    # boot_type API → le serveur revient en rescue Ubuntu au lieu
-    # de booter sur le FreeBSD installé. Constaté terrain chouquette
-    # 25 avril 2026.
-    scaleway_client = nil
-    scaleway_sid : String? = nil
-    scaleway_zone : String? = nil
-    if effective_provider == "scaleway" && (sid_str = host.scaleway_server_id)
-      scaleway_client = Beryl::CLI::Credentials.scaleway_client
-      scaleway_sid = sid_str
-      scaleway_zone = host.scaleway_zone
     end
 
     # Clé d'hôte créée ici (et non par sshd au premier démarrage) : publiée
@@ -460,14 +415,7 @@ module Beryl::CLI::Bootstrap
       swap_gb: swap_gb,
       installed_user: installed_user,
       installed_port: host.port,
-      ovh_client: ovh_client,
-      ovh_service_name: host.ovh_service_name,
-      ovh_vps: host.vps?,
-      dedibox_client: dedibox_client,
-      dedibox_server_id: dedibox_sid,
-      scaleway_client: scaleway_client,
-      scaleway_server_id: scaleway_sid,
-      scaleway_zone: scaleway_zone,
+      boot_disk: server.try { |s| -> { s.boot_disk!; nil } },
       install_type: install_type,
       data_pools: data_pools,
       system_datasets: system_datasets,
@@ -484,17 +432,9 @@ module Beryl::CLI::Bootstrap
     Beryl::CLI::HostKeys.forget(host, "bootstrap")
     publish_host_key(config_root, host, ssh_host_key)
     mark_installed(host)
-    # Monitoring OVH (coupé par `beryl rescue`) remis en service, le serveur
-    # installé répond — sauf `--no-monitoring` (cf. `OvhMonitoring`).
-    # Pas de monitoring OVH pour un VPS (service propre aux dédiés).
-    if (client = ovh_client) && (sn = host.ovh_service_name) && !host.vps?
-      begin
-        msg = monitoring ? Beryl::CLI::OvhMonitoring.resume(client, sn) : "monitoring OVH laissé coupé (--no-monitoring)"
-        STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 4] OVH : #{msg}"
-      rescue ex : OvhApi::Error
-        STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 4] OVH : ⚠ monitoring OVH non rétabli (#{ex.message}) — à réactiver dans l'espace client OVH"
-      end
-    end
+    # Monitoring de l'hébergeur (coupé par `beryl rescue`) remis en service,
+    # le serveur installé répond — sauf `--no-monitoring`.
+    resume_monitoring(server, monitoring) if server && server.supports?(:provider_monitoring!)
     # Étape 5 : le serveur est installé et répond. Host caché (`vrack.proxy_jump`,
     # re-bootstrap) : beryl le joint d'ordinaire par son IP vRack via un bastion,
     # mais l'interface vRack n'est pas encore posée. Déverrouillage et recette
@@ -593,6 +533,8 @@ module Beryl::CLI::Bootstrap
   rescue ex : Beryl::Bootstrap::QemuInRescue::PkgbaseNotYetImplemented
     STDERR.puts "beryl : #{ex.message}"
     EXIT_PKGBASE_NYI
+  rescue ex : Beryl::Adapter::Error
+    Beryl::CLI::AdapterExit.report(ex)
   rescue ex : Beryl::Encryption::Error
     STDERR.puts "beryl : #{ex.message}"
     EXIT_USAGE
@@ -607,6 +549,23 @@ module Beryl::CLI::Bootstrap
   # sinon une neuve dans le fichier (0400). Hors essai à blanc, rangée dans
   # le coffre `[tang]` de la société AVANT l'installation : le poste n'est
   # plus le seul exemplaire.
+  # Remet en service la sonde de l'hébergeur. Un échec est signalé sans
+  # faire échouer le bootstrap.
+  private def self.resume_monitoring(server : Beryl::Server, monitoring : Bool) : Nil
+    provider = server.adapter.display_name
+    unless monitoring
+      return monitoring_log(I18n.t("bootstrap.monitoring.kept_off", provider: provider))
+    end
+    server.provider_monitoring!(true)
+    monitoring_log(I18n.t("bootstrap.monitoring.resumed", provider: provider))
+  rescue ex : Beryl::Adapter::ApiError
+    monitoring_log(I18n.t("bootstrap.monitoring.failed", provider: provider, message: ex.message))
+  end
+
+  private def self.monitoring_log(message : String) : Nil
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 4] #{message}"
+  end
+
   def self.bootstrap_key(config_root : String, host : Beryl::Config::ResolvedHost, dry_run : Bool) : String
     stamp = "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 1]"
     # Essai à blanc : RIEN n'est écrit. Sans clé existante, une clé jetable
