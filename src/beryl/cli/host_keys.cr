@@ -12,7 +12,7 @@ module Beryl::CLI::HostKeys
   # (FQDN, nom hébergeur, IP publiques, vRack, overlay).
   def self.names(host : Beryl::Config::ResolvedHost) : Array(String)
     names = [host.fqdn, host.ssh_host, host.rescue_ssh_host]
-    names.concat([host.ovh_service_name, host.ovh_ipv4, host.ovh_ipv6, host.overlay_ip].compact)
+    names.concat([host.ovh_service_name, host.inventory.ipv4, host.inventory.ipv6, host.overlay_ip].compact)
     names.concat(host.vrack_ips)
     names.uniq
   end

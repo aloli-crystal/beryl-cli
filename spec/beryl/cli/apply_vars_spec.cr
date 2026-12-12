@@ -10,13 +10,13 @@ describe "Beryl::CLI::Apply.missing_variable_message" do
   it "dit quel champ du host.yml renseigner pour une variable de l'hôte" do
     ex = Beryl::Apply::MissingVariable.new("netif-ipv6", "public_ip6", ["fqdn", "public_ip"])
     msg = Beryl::CLI::Apply.missing_variable_message(ex, host)
-    msg.should start_with("recette `netif-ipv6` : variable `public_ip6` non définie — renseignez `ovh.ipv6` dans ")
+    msg.should start_with("recette `netif-ipv6` : variable `public_ip6` non définie — renseignez `inventory.ipv6` dans ")
     msg.should end_with(".host.yml")
   end
 
   it "renvoie à beryl info --refresh pour la passerelle IPv6" do
     ex = Beryl::Apply::MissingVariable.new("netif-ipv6", "public_ip6_gateway", ["fqdn"])
-    Beryl::CLI::Apply.missing_variable_message(ex, host).should contain("renseignez `ovh.ipv6_gateway` (`beryl info --refresh` la lit dans l'API OVH)")
+    Beryl::CLI::Apply.missing_variable_message(ex, host).should contain("renseignez `inventory.ipv6_gateway` (`beryl info --refresh` la lit dans l'API de l'hébergeur)")
   end
 
   it "liste les variables connues pour une variable inconnue" do

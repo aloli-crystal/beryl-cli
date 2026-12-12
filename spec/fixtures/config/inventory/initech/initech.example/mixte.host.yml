@@ -1,0 +1,9 @@
+provider: ovh
+ovh:
+  service_name: ns101.eu
+  commercial_name: Rise-1
+  ipv4: 198.51.100.1
+  price_eur: "45.5"
+  rack: 16RA09
+inventory:
+  ipv4: 203.0.113.11

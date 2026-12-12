@@ -3,7 +3,7 @@ require "./config"
 # vRack IMITÉ par WireGuard (`vrack.transport: wireguard`), lu dans les
 # fiches comme la zone DNS (`Beryl::VrackZone`) : chaque host du même
 # `vrack.name` est un pair des autres (maillage complet). Adresse dans le
-# tunnel = son IP vRack ; joint par son IP publique (`ovh.ipv4`) et son port
+# tunnel = son IP vRack ; joint par son IP publique (`inventory.ipv4`) et son port
 # (`vrack.wireguard_port`) ; clé publique déclarée dans
 # `vrack.wireguard_public_key`.
 #
@@ -29,7 +29,7 @@ module Beryl::VrackWireguard
     hosts.compact_map do |h|
       next unless h.vrack_name == vrack && h.vrack_wireguard?
       next unless ip = h.vrack_ip
-      Member.new(h.short_name, ip, h.ovh_ipv4, h.vrack_wireguard_public_key, h.vrack_wireguard_port)
+      Member.new(h.short_name, ip, h.inventory.ipv4, h.vrack_wireguard_public_key, h.vrack_wireguard_port)
     end.uniq(&.name).sort_by(&.name)
   end
 

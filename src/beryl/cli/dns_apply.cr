@@ -155,9 +155,9 @@ module Beryl::CLI
                Beryl::CLI::DnsSetup.build_plan(ovh, service_name, short, zone)
              end
       ipv4 = plan.ipv4
-      # La fiche fait foi (`ovh.ipv6`, l'adresse posée par netif-ipv6) ; à défaut,
+      # La fiche fait foi (`inventory.ipv6`, l'adresse posée par netif-ipv6) ; à défaut,
       # l'adresse déduite du bloc de l'API.
-      ipv6 = host.ovh_ipv6 || plan.ipv6
+      ipv6 = host.inventory.ipv6 || plan.ipv6
 
       # --- plan ------------------------------------------------------------
       STDERR.puts

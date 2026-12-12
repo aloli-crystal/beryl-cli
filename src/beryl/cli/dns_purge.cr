@@ -15,7 +15,7 @@ require "../i18n"
 # Sont supprimés, dans chaque zone :
 #
 # * les A / AAAA dont la cible est l'IPv4 / l'IPv6 publique d'un serveur de la
-#   portée (`ovh.ipv4`, `ovh.ipv6` de sa fiche) ;
+#   portée (`inventory.ipv4`, `inventory.ipv6` de sa fiche) ;
 # * les CNAME dont la cible est le nom d'un de ces serveurs (`<court>.<domaine>`,
 #   `ovh.service_name`) ou le nom d'un A / AAAA supprimé ci-dessus ;
 # * les A / AAAA / CNAME NOMMÉS par `--name` (sous-domaine, ou nom complet),
@@ -68,7 +68,7 @@ module Beryl::CLI::DnsPurge
     end
 
     root = Beryl::Config::Root.load(config_root)
-    hosts = Beryl::CLI::Scope.hosts("dns purge", root, scope, I18n.t("dns.purge.no_ovh_ipv4")) { |h| !h.ovh_ipv4.nil? } || return EXIT_USAGE
+    hosts = Beryl::CLI::Scope.hosts("dns purge", root, scope, I18n.t("dns.purge.no_public_ipv4")) { |h| !h.inventory.ipv4.nil? } || return EXIT_USAGE
     accounts = hosts.map(&.account_name).uniq
     if accounts.size > 1
       STDERR.puts I18n.t("dns.purge.several_accounts", accounts: accounts.join(", "))
@@ -124,8 +124,8 @@ module Beryl::CLI::DnsPurge
     ips = {} of String => String
     names = {} of String => String
     hosts.each do |h|
-      h.ovh_ipv4.try { |ip| ips[ip] = h.short_name }
-      h.ovh_ipv6.try { |ip| ips[canonical_ip(ip)] = h.short_name }
+      h.inventory.ipv4.try { |ip| ips[ip] = h.short_name }
+      h.inventory.ipv6.try { |ip| ips[canonical_ip(ip)] = h.short_name }
       names[h.fqdn.downcase] = h.short_name
       h.ovh_service_name.try { |sn| names[sn.downcase] = h.short_name }
     end

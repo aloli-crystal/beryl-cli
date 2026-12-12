@@ -1,0 +1,12 @@
+provider: ovh
+ovh:
+  service_name: ns100.eu
+inventory:
+  commercial_range: Advance-2
+  datacenter: gra3
+  ipv4: 203.0.113.10
+  ipv6: "2001:db8:364:3e00::1"
+  ipv6_block: "2001:db8:364:3e00::/56"
+  ipv6_gateway: "2001:db8:364:3eff:ff:ff:ff:ff"
+  price: { amount: 960, currency: EUR, period_months: 12 }
+  rack: 1234

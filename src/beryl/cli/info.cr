@@ -136,7 +136,7 @@ module Beryl::CLI
         [
           h.short_name,
           h.role || "—",
-          h.ovh_commercial_name || "—",
+          h.inventory.commercial_range || "—",
           hw ? "#{hw.cores}c/#{hw.threads}t" : "(non scanné)",
           hw ? "#{hw.ram_gb} Go" : "—",
           hw ? (hw.disks.empty? ? "—" : hw.disks.join(" + ")) : "—",
@@ -173,11 +173,11 @@ module Beryl::CLI
       puts "rôle:           #{host.role || "—"}"
       puts "provider:       #{host.provider || "—"}"
       puts "service_name:   #{host.ovh_service_name || host.scaleway_server_id || "—"}"
-      puts "gamme:          #{host.ovh_commercial_name || "—"}"
-      puts "baie (rack):    #{host.ovh_rack || "—"}"
-      puts "prix/mois:      #{host.ovh_price ? "#{host.ovh_price} €" : "—"}"
-      puts "ipv4 publique:  #{host.ovh_ipv4 || "—"}"
-      puts "ipv6 publique:  #{host.ovh_ipv6 || "—"}"
+      puts "gamme:          #{host.inventory.commercial_range || "—"}"
+      puts "baie (rack):    #{host.inventory.rack || "—"}"
+      puts "prix/mois:      #{host.inventory.price || "—"}"
+      puts "ipv4 publique:  #{host.inventory.ipv4 || "—"}"
+      puts "ipv6 publique:  #{host.inventory.ipv6 || "—"}"
       puts "ip vRack:       #{host.vrack_ip || "—"}"
       os_line = live_os ? "#{live_os} (live)" : host.os
       if live_os
@@ -707,8 +707,8 @@ module Beryl::CLI
         group.each do |h|
           sn = h.ovh_service_name.not_nil!
           raw = ovh.network_raw(sn)
-          puts "═══ #{h.short_name} — #{sn}#{h.ovh_rack ? " — baie #{h.ovh_rack}" : ""}"
-          puts "fiche : ipv6 #{h.ovh_ipv6 || "—"}, passerelle #{h.ovh_ipv6_gateway || "—"}"
+          puts "═══ #{h.short_name} — #{sn}#{h.inventory.rack ? " — baie #{h.inventory.rack}" : ""}"
+          puts "fiche : ipv6 #{h.inventory.ipv6 || "—"}, passerelle #{h.inventory.ipv6_gateway || "—"}"
           puts "GET /dedicated/server/#{sn}/ips :"
           puts raw[:ips].try(&.to_pretty_json) || "  (erreur API)"
           puts "GET /dedicated/server/#{sn}/specifications/network :"
@@ -883,7 +883,7 @@ module Beryl::CLI
 
         cores = hosts.sum { |h| h.hardware.try(&.cores) || 0 }
         ram = hosts.sum { |h| h.hardware.try(&.ram_gb) || 0 }
-        price = hosts.sum { |h| h.ovh_price.try(&.to_f?) || 0.0 }
+        price = hosts.sum { |h| h.inventory.price.try(&.monthly) || 0.0 }
         io << "== Synthèse\n\n[cols=\"1,>1\",frame=ends,grid=rows]\n|===\n"
         io << "| Serveurs | #{hosts.size}\n"
         io << "| Cœurs (vCPU) | #{cores}\n"
@@ -898,18 +898,18 @@ module Beryl::CLI
           hw = h.hardware
           # « Nom commercial » = la gamme SEULE (ex. RISE-1), sans le CPU qui
           # suit après `|` (redondant avec la colonne CPU).
-          gamme = (h.ovh_commercial_name || "—").split('|').first.strip
+          gamme = (h.inventory.commercial_range || "—").split('|').first.strip
           cells = [
             h.short_name,
             h.role || "—",
             gamme,
-            h.ovh_datacenter_label || "—",
-            h.ovh_rack || "—",
+            h.inventory.datacenter.try(&.upcase) || "—",
+            h.inventory.rack || "—",
             hw ? "#{hw.cpu} (#{hw.cores}c/#{hw.threads}t)" : "—",
             hw ? "#{hw.ram_gb} Go" : "—",
             # Un groupe de disques par LIGNE (`+` = saut de ligne AsciiDoc).
             (hw && !hw.disks.empty?) ? hw.disks.join(" +\n") : "—",
-            h.ovh_price ? "#{h.ovh_price} €" : "—",
+            h.inventory.price.try(&.to_s) || "—",
           ]
           io << "| " << cells.map { |c| esc.call(c) }.join(" | ") << '\n'
         end
@@ -919,7 +919,7 @@ module Beryl::CLI
         # perte simultanée → à éviter pour des serveurs redondants).
         racks = Hash(String, Array(String)).new
         hosts.each do |h|
-          if r = h.ovh_rack
+          if r = h.inventory.rack
             (racks[r] ||= [] of String) << h.short_name
           end
         end
@@ -934,14 +934,14 @@ module Beryl::CLI
           io << "====\n\n"
         end
 
-        net_hosts = hosts.select { |h| h.ovh_service_name || h.ovh_ipv4 || h.ovh_ipv6 || h.vrack_ip }
+        net_hosts = hosts.select { |h| h.ovh_service_name || h.inventory.ipv4 || h.inventory.ipv6 || h.vrack_ip }
         unless net_hosts.empty?
           # « Nom OVH » : `ovh.service_name` (ns….eu), le nom du serveur dans le
           # manager et les tickets OVH, distinct du FQDN.
           io << "== Réseau\n\n[options=\"header\",cols=\"2,3,2,3,2,2\"]\n|===\n"
           io << "| Host | Nom OVH | IPv4 publique | IPv6 publique | vRack | Accès SSH\n\n"
           net_hosts.each do |h|
-            io << "| #{h.short_name} | #{esc.call(h.ovh_service_name || "—")} | #{h.ovh_ipv4 || "—"} | #{h.ovh_ipv6 || "—"} "
+            io << "| #{h.short_name} | #{esc.call(h.ovh_service_name || "—")} | #{h.inventory.ipv4 || "—"} | #{h.inventory.ipv6 || "—"} "
             io << "| #{h.vrack_ip || "—"} | #{esc.call(adoc_role(h))}\n"
           end
           io << "|===\n\n"
@@ -1134,7 +1134,7 @@ module Beryl::CLI
 
         cores = hosts.sum { |h| h.hardware.try(&.cores) || 0 }
         ram = hosts.sum { |h| h.hardware.try(&.ram_gb) || 0 }
-        price = hosts.sum { |h| h.ovh_price.try(&.to_f?) || 0.0 }
+        price = hosts.sum { |h| h.inventory.price.try(&.monthly) || 0.0 }
         io << "<h2>Synthèse</h2>\n<table class=\"kv\">\n"
         io << "<tr><th>Serveurs</th><td>#{hosts.size}</td></tr>\n"
         io << "<tr><th>Cœurs (vCPU)</th><td>#{cores}</td></tr>\n"
@@ -1142,7 +1142,7 @@ module Beryl::CLI
         io << "<tr><th>Coût mensuel <em>(prix connus)</em></th><td>#{"%.2f" % price} €</td></tr>\n</table>\n"
 
         racks = Hash(String, Array(String)).new
-        hosts.each { |h| (racks[h.ovh_rack.not_nil!] ||= [] of String) << h.short_name if h.ovh_rack }
+        hosts.each { |h| (racks[h.inventory.rack.not_nil!] ||= [] of String) << h.short_name if h.inventory.rack }
         shared = racks.select { |_, v| v.size >= 2 }
         unless shared.empty?
           io << "<div class=\"warn\"><strong>Serveurs CO-LOCALISÉS</strong> (même baie → une panne de baie les perd ensemble) :\n<ul>\n"
@@ -1155,23 +1155,23 @@ module Beryl::CLI
         io << "</tr></thead>\n<tbody>\n"
         hosts.each do |h|
           hw = h.hardware
-          gamme = (h.ovh_commercial_name || "—").split('|').first.strip
+          gamme = (h.inventory.commercial_range || "—").split('|').first.strip
           io << "<tr>"
           io << "<td><a href=\"#{hesc(h.short_name)}.html\">#{hesc(h.short_name)}</a></td>"
           io << "<td>#{hesc(h.role || "—")}</td>"
           io << "<td>#{hesc(gamme)}</td>"
-          io << "<td>#{hesc(h.ovh_datacenter_label || "—")}</td>"
-          io << "<td>#{hesc(h.ovh_rack || "—")}</td>"
+          io << "<td>#{hesc(h.inventory.datacenter.try(&.upcase) || "—")}</td>"
+          io << "<td>#{hesc(h.inventory.rack || "—")}</td>"
           io << "<td>#{hesc(hw.try(&.cpu) || "—")}</td>"
           io << "<td data-sort=\"#{hw.try(&.cores) || 0}\">#{hw ? "#{hw.cores}c/#{hw.threads}t" : "—"}</td>"
           io << "<td data-sort=\"#{hw.try(&.ram_gb) || 0}\">#{hw ? "#{hw.ram_gb} Go" : "—"}</td>"
           io << "<td>#{hw && !hw.disks.empty? ? hesc(hw.disks.join(" / ")) : "—"}</td>"
-          io << "<td data-sort=\"#{h.ovh_price.try(&.to_f?) || 0.0}\">#{(p = h.ovh_price) ? "#{hesc(p)} €" : "—"}</td>"
+          io << "<td data-sort=\"#{h.inventory.price.try(&.monthly) || 0.0}\">#{(p = h.inventory.price) ? hesc(p.to_s) : "—"}</td>"
           io << "</tr>\n"
         end
         io << "</tbody></table>\n"
 
-        net_hosts = hosts.select { |h| h.ovh_service_name || h.ovh_ipv4 || h.ovh_ipv6 || h.vrack_ip }
+        net_hosts = hosts.select { |h| h.ovh_service_name || h.inventory.ipv4 || h.inventory.ipv6 || h.vrack_ip }
         unless net_hosts.empty?
           io << "<h2>Réseau</h2>\n<table class=\"sortable\">\n<thead><tr>"
           ["Host", "Nom OVH", "IPv4 publique", "IPv6 publique", "vRack", "Accès SSH"].each { |th| io << "<th>#{hesc(th)}</th>" }
@@ -1179,8 +1179,8 @@ module Beryl::CLI
           net_hosts.each do |h|
             io << "<tr><td><a href=\"#{hesc(h.short_name)}.html\">#{hesc(h.short_name)}</a></td>"
             io << "<td>#{hesc(h.ovh_service_name || "—")}</td>"
-            io << "<td data-sort=\"#{ipv4_sort_key(h.ovh_ipv4)}\">#{hesc(h.ovh_ipv4 || "—")}</td>"
-            io << "<td data-sort=\"#{ipv6_sort_key(h.ovh_ipv6)}\">#{hesc(h.ovh_ipv6 || "—")}</td>"
+            io << "<td data-sort=\"#{ipv4_sort_key(h.inventory.ipv4)}\">#{hesc(h.inventory.ipv4 || "—")}</td>"
+            io << "<td data-sort=\"#{ipv6_sort_key(h.inventory.ipv6)}\">#{hesc(h.inventory.ipv6 || "—")}</td>"
             io << "<td data-sort=\"#{ipv4_sort_key(h.vrack_ip)}\">#{hesc(h.vrack_ip || "—")}</td><td>#{hesc(adoc_role(h))}</td></tr>\n"
           end
           io << "</tbody></table>\n"
@@ -1249,13 +1249,13 @@ module Beryl::CLI
         kv = ->(k : String, v : String) { io << "<tr><th>#{hesc(k)}</th><td>#{hesc(v)}</td></tr>\n" }
         kv.call("Provider", host.provider || "—")
         kv.call("Service OVH", host.ovh_service_name || "—")
-        kv.call("Nom commercial", host.ovh_commercial_name || "—")
-        kv.call("Datacentre", host.ovh_datacenter_label || "—")
-        kv.call("Baie (rack)", host.ovh_rack || "—")
-        price = host.ovh_price
-        kv.call("Prix/mois", price ? "#{price} €" : "—")
-        kv.call("IPv4 publique", host.ovh_ipv4 || "—")
-        kv.call("IPv6 publique", host.ovh_ipv6 || "—")
+        kv.call("Nom commercial", host.inventory.commercial_range || "—")
+        kv.call("Datacentre", host.inventory.datacenter.try(&.upcase) || "—")
+        kv.call("Baie (rack)", host.inventory.rack || "—")
+        price = host.inventory.price
+        kv.call("Prix/mois", price.try(&.to_s) || "—")
+        kv.call("IPv4 publique", host.inventory.ipv4 || "—")
+        kv.call("IPv6 publique", host.inventory.ipv6 || "—")
         kv.call("IP vRack", host.vrack_ip || "—")
         kv.call("Rôle", host.role || "—")
         kv.call("Accès réseau", adoc_role(host))

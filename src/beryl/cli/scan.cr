@@ -1180,7 +1180,7 @@ module Beryl::CLI::Scan
             io << "ovh:\n  service_name: " << yaml_scalar(sn) << '\n'
             # Nom commercial (gamme OVH) à CÔTÉ de service_name. Fallback sur la
             # valeur existante si l'API n'a rien renvoyé (pas d'écrasement).
-            if cn = (ovh_commercial_override || host.ovh_commercial_name)
+            if cn = (ovh_commercial_override || host.inventory.commercial_range)
               io << "  commercial_name: " << yaml_scalar(cn) << '\n'
             end
           end

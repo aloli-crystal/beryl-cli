@@ -9,6 +9,25 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Inventaire neutre de la fiche : `host.inventory` (0.7.16)
+
+* Étape 4 des adaptateurs, lecture. Ce que l'hébergeur décrit d'un
+  serveur se lit dans un bloc `inventory:` neutre (`commercial_range`,
+  `datacenter`, `ipv4`, `ipv6`, `ipv6_block`, `ipv6_gateway`,
+  `price: { amount, currency, period_months }`, `rack`), au même format
+  que l'inventaire lu dans l'API (`Adapter::Inventory`).
+* Repli champ par champ sur l'ancien emplacement (`ovh.ipv4`,
+  `ovh.commercial_name`, `ovh.price_eur`…) : aucune fiche existante ne
+  change de lecture. `scan` et `info --refresh` écrivent encore
+  l'ancien emplacement (lot suivant).
+* `beryl info`, `sync` (`{{ public_ip }}`, `{{ public_ip6 }}`,
+  `{{ public_ip6_gateway }}`), `dns`, `ovh-firewall`, `host-keys` et le
+  WireGuard du vRack lisent `host.inventory`. Les accesseurs
+  `ovh_commercial_name`, `ovh_datacenter`, `ovh_ipv4`, `ovh_ipv6*`,
+  `ovh_price` et `ovh_rack` sont retirés.
+* Le prix s'affiche avec sa devise et sa période (`960.00 € / 12 mois`) ;
+  les totaux du parc le ramènent au mois.
+
 === CI de nouveau verte : `log_host` remis à zéro entre les specs (0.7.15)
 
 * La CI GitHub échouait depuis la 0.7.7 (FreeBSD) et la 0.7.10 (Linux),

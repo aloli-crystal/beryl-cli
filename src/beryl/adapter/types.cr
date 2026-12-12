@@ -57,7 +57,24 @@ module Beryl::Adapter
 
   # Prix de renouvellement déclaré par l'hébergeur. `currency` : nil si
   # l'API ne la donne pas (devise du compte).
-  record Price, amount : Float64, currency : String?, period_months : Int32
+  record Price, amount : Float64, currency : String?, period_months : Int32 do
+    # Montant ramené au mois, pour les totaux du parc.
+    def monthly : Float64
+      period_months > 1 ? amount / period_months : amount
+    end
+
+    # « 89.99 € », « 79.00 USD », « 960.00 € / 12 mois » ; sans devise
+    # connue, le montant seul.
+    def to_s(io : IO) : Nil
+      io << "%.2f" % amount
+      case currency
+      when nil   then nil
+      when "EUR" then io << " €"
+      else            io << ' ' << currency
+      end
+      io << " / " << period_months << " mois" if period_months > 1
+    end
+  end
 
   # État du pare-feu amont de l'hébergeur pour une IP. `rules` : texte
   # lisible, pour l'affichage seulement.

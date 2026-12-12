@@ -314,9 +314,9 @@ dns:
       sans reverse ni rename). Ex. failover Headscale : --name headscale.
   check:
     fix: "beryl dns host %{short} --apply"
-    mismatch: "%{host} pointe sur %{found}, la fiche dit %{ip} (ovh.ipv4)"
-    missing: "%{host} est inconnu du DNS (attendu : %{ip}, ovh.ipv4)"
-    no_ip: "%{host} : pas d'adresse publique dans la fiche (ovh.ipv4), DNS non vérifié"
+    mismatch: "%{host} pointe sur %{found}, la fiche dit %{ip} (inventory.ipv4)"
+    missing: "%{host} est inconnu du DNS (attendu : %{ip}, inventory.ipv4)"
+    no_ip: "%{host} : pas d'adresse publique dans la fiche (inventory.ipv4), DNS non vérifié"
     refused: "beryl %{command} : refusé — %{issue}. Posez d'abord le DNS : %{fix}"
     warning: "⚠ beryl %{command} : %{issue}. Avant --apply : %{fix}"
   export:
@@ -370,7 +370,7 @@ dns:
     apply_hint: "(dry-run) Pour supprimer : beryl dns purge %{scope}%{zone_arg}%{name_arg} --apply"
     empty_zone: "beryl dns purge : --zone vide."
     missing_scope: "beryl : portée non précisée. USAGE : beryl dns purge <portée> [--zone=a,b] [--apply]"
-    no_ovh_ipv4: "aucun serveur avec ovh.ipv4"
+    no_public_ipv4: "aucun serveur avec une IPv4 publique (inventory.ipv4)"
     option:
       apply: "Applique réellement (sinon : dry-run, affiche ce qui serait supprimé)"
       name: "Noms à supprimer aussi, quelle que soit leur cible (sous-domaine ou nom complet, virgules)"
@@ -714,7 +714,7 @@ ovh-firewall:
     error: "absorption anti-DDoS non lue — %{message}"
     "off": "absorption anti-DDoS au repos"
     "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
-  no_ovh_server: "aucun serveur OVH avec `ovh.ipv4` (beryl info --refresh)"
+  no_ovh_server: "aucun serveur OVH avec `inventory.ipv4` (beryl info --refresh)"
   nothing_to_do: "%{host} (%{ip}) : rien à changer — %{status}"
   option:
     apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"

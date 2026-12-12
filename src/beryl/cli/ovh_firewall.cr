@@ -24,7 +24,7 @@ require "../i18n"
 # que pendant une attaque.
 #
 # Sans on/off : état (lecture seule) ; on/off : essai à blanc, `--apply` pour
-# agir. Seuls les serveurs OVH avec `ovh.ipv4` (`beryl info --refresh`).
+# agir. Seuls les serveurs OVH avec `inventory.ipv4` (`beryl info --refresh`).
 module Beryl::CLI::OvhFirewall
   extend self
 
@@ -182,14 +182,14 @@ module Beryl::CLI::OvhFirewall
     end
 
     root = Beryl::Config::Root.load(config_root)
-    hosts = Beryl::CLI::Scope.hosts("ovh-firewall", root, scope, I18n.t("ovh-firewall.no_ovh_server")) { |h| h.provider == "ovh" && !h.ovh_ipv4.nil? } || return EXIT_USAGE
+    hosts = Beryl::CLI::Scope.hosts("ovh-firewall", root, scope, I18n.t("ovh-firewall.no_ovh_server")) { |h| h.provider == "ovh" && !h.inventory.ipv4.nil? } || return EXIT_USAGE
 
     code = EXIT_OK
     hosts.group_by(&.account_name).each do |account, group|
       root.env_file.apply_all_to_env(account.to_s, overwrite: true) if account
       client = Beryl::CLI::Credentials.ovh_client
       group.each do |h|
-        ip = h.ovh_ipv4.not_nil!
+        ip = h.inventory.ipv4.not_nil!
         begin
           puts line(h.fqdn, ip, client, wanted, dry_run)
         rescue ex : OvhApi::Error
