@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== CI de nouveau verte : `log_host` remis à zéro entre les specs (0.7.15)
+
+* La CI GitHub échouait depuis la 0.7.7 (FreeBSD) et la 0.7.10 (Linux),
+  sur deux exemples de `format_spec` : `Beryl.log_host`, posé par les
+  commandes et jamais remis à zéro, gardait le serveur d'une spec
+  précédente (`rescue vpsbox`). L'ordre des fichiers de specs diffère
+  selon le système : invisible sous macOS. `spec_helper` le remet à zéro
+  avant chaque exemple.
+
 === `bootstrap` passe par les adaptateurs (0.7.14)
 
 * Étape 3, dernier lot : la partie hébergeur de `beryl bootstrap`
