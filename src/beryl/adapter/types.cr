@@ -66,20 +66,27 @@ module Beryl::Adapter
     def initialize(@adapter : Compute, @id : String, @ref : ServerRef, @context : String? = nil)
     end
 
+    # État de la tâche ; une erreur d'API devient `ApiError`.
     def state : TaskState
-      @adapter.task_state(self)
+      a = @adapter
+      a.is_a?(Abstract) ? a.guard { a.task_state(self) } : a.task_state(self)
     end
 
     # Attend la fin de la tâche. Lève `TaskFailed` si l'hébergeur la
-    # déclare en échec, `TaskTimeout` au-delà de `timeout`.
+    # déclare en échec, `TaskTimeout` au-delà de `timeout`. `on_state` est
+    # appelé à chaque changement d'état, le premier compris (journal).
     def wait!(
       timeout : Time::Span = 15.minutes,
       interval : Time::Span = 10.seconds,
       sleeper : Proc(Time::Span, Nil) = ->(span : Time::Span) { sleep(span); nil },
+      on_state : Proc(TaskState, Nil)? = nil,
     ) : self
       deadline = Time.instant + timeout
+      last = nil
       loop do
         current = state
+        on_state.try(&.call(current)) if current != last
+        last = current
         return self if current.done?
         raise TaskFailed.new(self) if current.failed?
         raise TaskTimeout.new(self, timeout) if Time.instant >= deadline

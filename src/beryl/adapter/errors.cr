@@ -43,6 +43,17 @@ module Beryl::Adapter
   end
 
   # Tâche déclarée en échec par l'hébergeur.
+  # L'hébergeur refuse : un redémarrage du serveur est déjà en cours
+  # (commande relancée trop tôt). `task` est ce redémarrage : l'attendre,
+  # puis redemander.
+  class Busy < Error
+    getter task : Task
+
+    def initialize(@task : Task)
+      super(I18n.t("adapter.busy", adapter: @task.adapter.name, id: @task.id))
+    end
+  end
+
   class TaskFailed < Error
     getter task : Task
 

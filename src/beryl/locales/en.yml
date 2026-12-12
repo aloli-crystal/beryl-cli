@@ -5,6 +5,7 @@ adapter:
   api_error: "%{adapter}: hosting provider API error — %{detail}"
   auth_error: "%{adapter}: missing credential (%{variable}) — run `beryl init`"
   bad_ref: "%{adapter}: `%{field}` is \"%{value}\", not a valid server reference"
+  busy: "%{adapter}: a server reboot is already in progress at the provider (task %{id})"
   missing_ref: "%{fqdn}: field `%{field}` missing from the host file, cannot identify the server at the hosting provider"
   not_declared: "%{fqdn}: no `provider:` in the host file (nor in its group or domain)"
   reboot_refused: "%{adapter}: the hosting provider refused to reboot server %{server}"
@@ -136,3 +137,6 @@ dns:
   usage:
     line: "USAGE: beryl dns <subcommand> [arguments] [--apply]"
     subcommand_help: "Subcommand help: beryl dns <subcommand> --help"
+server-task:
+  busy: "1 %{provider}: reboot already in progress — waiting for task %{id}, then asking again"
+  state: "%{provider}: task %{id} — %{state} (%{seconds} s)"

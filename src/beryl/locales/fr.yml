@@ -6,6 +6,7 @@ adapter:
   api_error: "%{adapter} : erreur de l'API de l'hébergeur — %{detail}"
   auth_error: "%{adapter} : identifiant manquant (%{variable}) — lancez `beryl init`"
   bad_ref: "%{adapter} : `%{field}` vaut « %{value} », ce n'est pas une référence de serveur valable"
+  busy: "%{adapter} : un redémarrage du serveur est déjà en cours chez l'hébergeur (tâche %{id})"
   missing_ref: "%{fqdn} : champ `%{field}` absent de la fiche, impossible de désigner le serveur chez l'hébergeur"
   not_declared: "%{fqdn} : aucun `provider:` dans la fiche (ni dans son groupe ou son domaine)"
   reboot_refused: "%{adapter} : l'hébergeur a refusé le redémarrage du serveur %{server}"
@@ -798,6 +799,9 @@ scan:
     server-id: "ID serveur côté hébergeur (ex: Dedibox entier, Scaleway UUID). Inutile pour OVH (le FQDN est le service_name)"
     write-to: "Écrit dans un chemin explicite (implique --apply)"
     zone: "Zone DNS (défaut : le domaine)"
+server-task:
+  busy: "1 %{provider} : redémarrage déjà en cours — attente de la tâche %{id}, puis nouvelle demande"
+  state: "%{provider} : tâche %{id} — %{state} (%{seconds} s)"
 ssh-config:
   dry_run_hint: "[beryl ssh-config] dry-run ; --apply pour écrire."
   include:

@@ -341,7 +341,7 @@ describe Beryl::Adapter::Ovh do
 
   it "relève ses verbes facultatifs" do
     Beryl::Adapter::Ovh.new.defined_verbs.should eq(
-      %w[find_by_ip pending_task private_network_attach! private_networks reverse_dns! servers]
+      %w[find_by_ip pending_task private_network_attach! private_networks provider_monitoring! reverse_dns! servers]
     )
   end
 
@@ -369,6 +369,18 @@ describe Beryl::Adapter::Ovh do
     h.transport.stub("GET", /dedicated\/server\/#{sn}\/task\?.*status=todo/, status: 200, body: "[5,9]")
     task = h.adapter.as(Beryl::Adapter::Ovh).pending_task(Beryl::Adapter::ServerRef.new("ovh", OVH_SN))
     task.try(&.id).should eq("9")
+  end
+
+  it "redémarrage déjà demandé chez OVH : Busy, avec la tâche en cours" do
+    h = OvhHarness.new
+    sn = Regex.escape(OVH_SN)
+    h.transport.stub("POST", /dedicated\/server\/#{sn}\/reboot$/, status: 403, body: %({"message":"A reboot has already been requested"}))
+    h.transport.stub("GET", /dedicated\/server\/#{sn}\/task\?.*status=doing/, status: 200, body: "[]")
+    h.transport.stub("GET", /dedicated\/server\/#{sn}\/task\?.*status=todo/, status: 200, body: "[12]")
+    with_adapter_host("ovh", h.ref_block) do |host|
+      ex = expect_raises(Beryl::Adapter::Busy) { Beryl::Server.new(host, h.adapter).boot_disk! }
+      ex.task.id.should eq("12")
+    end
   end
 
   it "rattache au vRack et suit la tâche du vRack, pas celle du serveur" do

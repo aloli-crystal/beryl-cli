@@ -1,4 +1,5 @@
 require "api-ovh/ovh_api"
+require "../adapters/ovh"
 
 # Attente d'une tâche de redémarrage OVH (`hardReboot`), commune à
 # `beryl rescue` et `beryl boot-hd`.
@@ -50,7 +51,7 @@ module Beryl::CLI::OvhTaskWait
 
   # Le refus d'OVH quand un redémarrage est déjà demandé. Pur.
   def already_requested?(ex : Exception) : Bool
-    ex.is_a?(OvhApi::ApiError) && ex.http_status == 403 && ex.message.to_s.includes?("already been requested")
+    Beryl::Adapter::Ovh.already_requested?(ex)
   end
 
   # Tâche `hardReboot` encore en cours sur le serveur (la plus récente), ou

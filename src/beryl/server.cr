@@ -15,9 +15,10 @@ module Beryl
     end
 
     # Serveur d'une fiche résolue, avec l'adaptateur de `provider:` qui
-    # sert sa sorte de machine (`kind:`).
-    def self.for(host : Config::ResolvedHost) : Server
-      name = host.provider || raise Adapter::NotDeclared.new(host.fqdn)
+    # sert sa sorte de machine (`kind:`). `provider` remplace celui de la
+    # fiche (option `--provider` des commandes).
+    def self.for(host : Config::ResolvedHost, provider : String? = nil) : Server
+      name = provider || host.provider || raise Adapter::NotDeclared.new(host.fqdn)
       adapter = Adapter.for_host(name, host.kind) || raise Adapter::UnknownAdapter.new(name, Adapter.provider_names)
       new(host, adapter)
     end

@@ -10,6 +10,8 @@ module FakeCloud
     getter calls = [] of String
     property next_state : Beryl::Adapter::TaskState = Beryl::Adapter::TaskState::Done
     property fail_next = false
+    # Prochaine action refusée : redémarrage déjà en cours (`Busy`).
+    property busy_next = false
 
     def call(what : String) : String
       if @fail_next
@@ -34,7 +36,7 @@ class Beryl::Adapter::FakeCloud < Beryl::Adapter::Abstract
   server_ref :server_id
 
   def boot_disk!(ref : ServerRef) : Task
-    task(ref, client.call("boot_disk #{ref.value}"))
+    unless_busy(ref) { task(ref, client.call("boot_disk #{ref.value}")) }
   end
 
   def inventory(ref : ServerRef) : Inventory
@@ -47,7 +49,7 @@ class Beryl::Adapter::FakeCloud < Beryl::Adapter::Abstract
   end
 
   def rescue!(ref : ServerRef, ssh_key : SshKeyRef) : Task
-    task(ref, client.call("rescue #{ref.value} key=#{ssh_key.value}"))
+    unless_busy(ref) { task(ref, client.call("rescue #{ref.value} key=#{ssh_key.value}")) }
   end
 
   def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
@@ -60,6 +62,14 @@ class Beryl::Adapter::FakeCloud < Beryl::Adapter::Abstract
 
   def task_state(task : Task) : TaskState
     client.next_state
+  end
+
+  private def unless_busy(ref : ServerRef, &) : Task
+    if client.busy_next
+      client.busy_next = false
+      raise Busy.new(task(ref, "pending"))
+    end
+    yield
   end
 end
 

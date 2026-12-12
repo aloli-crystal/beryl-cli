@@ -1,15 +1,14 @@
 require "option_parser"
 require "./scope"
 require "./option_errors"
-require "api-ovh/ovh_api"
-require "api-scaleway/scaleway_api"
 require "ssh"
 require "../config"
 require "./account_utils"
 require "./credentials"
 require "./rescue"
 require "./unlock"
-require "./machine_kind"
+require "./adapter_exit"
+require "../server"
 require "../i18n"
 
 # Sous-commande `beryl reboot <host> [--soft|--hard]` (étape H3) :
@@ -94,7 +93,6 @@ module Beryl::CLI::Reboot
 
     root = Beryl::Config::Root.load(config_root)
     host = root.resolve(host_name, account_hint: account_hint, domain_hint: domain_hint)
-    return EXIT_BAD_PROVIDER if mode == :hard && Beryl::CLI::MachineKind.refuse_vps(host, "reboot --hard")
     Beryl.log_host = host.short_name
     host.apply_all_credentials_to_env!
 
@@ -129,10 +127,7 @@ module Beryl::CLI::Reboot
     when :soft
       return EXIT_REBOOT_FAILED unless trigger_soft_reboot(host, conn)
     when :hard
-      effective_provider = provider_override || host.provider
-      return EXIT_BAD_PROVIDER unless effective_provider
-      ok = trigger_hard_reboot(host, effective_provider)
-      return EXIT_REBOOT_FAILED unless ok
+      trigger_hard_reboot(host, provider_override)
     end
 
     return EXIT_OK unless wait
@@ -173,15 +168,8 @@ module Beryl::CLI::Reboot
   rescue ex : Beryl::CLI::Credentials::MissingCredentials
     STDERR.puts "beryl : #{ex.message}"
     EXIT_BAD_CREDS
-  rescue ex : OvhApi::Error
-    STDERR.puts "beryl : erreur API OVH — #{ex.message}"
-    EXIT_API_ERROR
-  rescue ex : ScalewayApi::Error
-    STDERR.puts "beryl : erreur API Scaleway — #{ex.message}"
-    EXIT_API_ERROR
-  rescue ex : DediboxApi::ApiError
-    STDERR.puts "beryl : erreur API Dedibox — #{ex.message}"
-    EXIT_API_ERROR
+  rescue ex : Beryl::Adapter::Error
+    Beryl::CLI::AdapterExit.report(ex)
   rescue ex
     STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
     EXIT_UNEXPECTED
@@ -272,49 +260,14 @@ module Beryl::CLI::Reboot
     end
   end
 
-  # Reboot hard : API hébergeur. Une branche par provider, suivant les
-  # primitives déjà câblées côté `qemu_in_rescue.cr#reboot_bare_metal`.
-  private def self.trigger_hard_reboot(host : Beryl::Config::ResolvedHost, provider : String) : Bool
-    case provider
-    when "ovh"
-      service_name = host.ovh_service_name
-      unless service_name
-        STDERR.puts "beryl : champ `ovh.service_name` manquant pour #{host.fqdn}"
-        return false
-      end
-      log "1 OVH : boot_from_disk(#{service_name}) [équivalent power cycle hard]"
-      Beryl::CLI::Credentials.ovh_client.dedicated_servers.boot_from_disk(service_name)
-      sleep REBOOT_GRACE_PERIOD
-      true
-    when "dedibox"
-      sid_str = host.dedibox_server_id
-      unless sid_str
-        STDERR.puts "beryl : champ `dedibox.server_id` manquant pour #{host.fqdn}"
-        return false
-      end
-      sid = sid_str.to_i? || (STDERR.puts("beryl : dedibox.server_id non entier : #{sid_str}"); return false)
-      log "1 Dedibox : reboot_to_disk(#{sid})"
-      Beryl::CLI::Credentials.dedibox_client.servers.reboot_to_disk(sid, reason: "beryl reboot --hard")
-      sleep REBOOT_GRACE_PERIOD
-      true
-    when "scaleway"
-      sid = host.scaleway_server_id
-      unless sid
-        STDERR.puts "beryl : champ `scaleway.server_id` manquant pour #{host.fqdn}"
-        return false
-      end
-      log "1 Scaleway : reboot(#{sid}, boot_type=Normal)"
-      Beryl::CLI::Credentials.scaleway_client.baremetal.servers.reboot(
-        server_id: sid,
-        zone: host.scaleway_zone,
-        boot_type: ScalewayApi::Endpoints::Baremetal::BootType::Normal,
-      )
-      sleep REBOOT_GRACE_PERIOD
-      true
-    else
-      STDERR.puts "beryl : reboot --hard non implémenté pour provider #{provider} (connus : ovh, dedibox, scaleway)"
-      false
-    end
+  # Reboot hard : coupure électrique par l'API de l'hébergeur, quel qu'il
+  # soit (adaptateur de la fiche, ou de `--provider`). Le redémarrage est
+  # prouvé ensuite par l'identifiant de démarrage, pas par la tâche.
+  private def self.trigger_hard_reboot(host : Beryl::Config::ResolvedHost, provider : String?) : Nil
+    server = Beryl::Server.for(host, provider: provider)
+    log "1 #{server.adapter.display_name} : redémarrage matériel (équivalent bouton physique)"
+    server.reboot!(hard: true)
+    sleep REBOOT_GRACE_PERIOD
   end
 
   private def self.log(message : String) : Nil

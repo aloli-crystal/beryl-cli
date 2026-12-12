@@ -51,6 +51,11 @@ describe Beryl::CLI::OvhTaskWait do
       Beryl::CLI::OvhTaskWait.already_requested?(ex).should be_true
     end
 
+    it "le reconnaît sous la forme que lève vraiment le client (AuthenticationError)" do
+      ex = OvhApi::AuthenticationError.new(%(OVH API POST /dedicated/server/x/reboot → HTTP 403 : {"message":"A reboot has already been requested"}))
+      Beryl::CLI::OvhTaskWait.already_requested?(ex).should be_true
+    end
+
     it "ignore les autres erreurs" do
       Beryl::CLI::OvhTaskWait.already_requested?(OvhApi::ApiError.new("HTTP 403 : forbidden", 403)).should be_false
       Beryl::CLI::OvhTaskWait.already_requested?(OvhApi::ApiError.new("already been requested", 500)).should be_false

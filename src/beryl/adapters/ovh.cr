@@ -15,7 +15,7 @@ module Beryl::Adapter
     # --- Socle ---
 
     def boot_disk!(ref : ServerRef) : Task
-      task(ref, client.dedicated_servers.boot_from_disk(ref.value).id)
+      unless_busy(ref) { task(ref, client.dedicated_servers.boot_from_disk(ref.value).id) }
     end
 
     def inventory(ref : ServerRef) : Inventory
@@ -45,7 +45,9 @@ module Beryl::Adapter
     end
 
     def rescue!(ref : ServerRef, ssh_key : SshKeyRef) : Task
-      task(ref, client.dedicated_servers.prepare_rescue(service_name: ref.value, ssh_key_name: ssh_key.value).id)
+      unless_busy(ref) do
+        task(ref, client.dedicated_servers.prepare_rescue(service_name: ref.value, ssh_key_name: ssh_key.value).id)
+      end
     end
 
     # Tâche du serveur, ou tâche du vRack quand `context` nomme un vRack
@@ -82,11 +84,26 @@ module Beryl::Adapter
       legacy.list_vracks
     end
 
+    # Sonde de disponibilité d'OVH : coupée pendant un rescue (sinon OVH
+    # intervient sur un serveur qu'il croit en panne), remise ensuite.
+    def provider_monitoring!(ref : ServerRef, enabled : Bool) : Nil
+      client.call("PUT", "/dedicated/server/#{ref.value}", body: {"monitoring" => enabled})
+      nil
+    end
+
     def servers : Array(ServerRef)
       legacy.dedicated_server_names.map { |sn| ServerRef.new(name, sn) }
     end
 
     # --- Traductions d'états (pures) ---
+
+    # Refus d'OVH quand un redémarrage est déjà demandé. HTTP 403, que le
+    # client lève en `AuthenticationError` (pas en `ApiError`) : seul le
+    # texte d'OVH distingue ce refus d'un vrai défaut de droits.
+    def self.already_requested?(ex : Exception) : Bool
+      return false if ex.is_a?(OvhApi::ApiError) && ex.http_status != 403
+      ex.is_a?(OvhApi::Error) && ex.message.to_s.includes?("already been requested")
+    end
 
     # États d'une tâche de serveur dédié OVH.
     def self.server_state(status : String) : TaskState
@@ -106,6 +123,16 @@ module Beryl::Adapter
       when "doing"              then TaskState::Running
       else                           TaskState::Pending
       end
+    end
+
+    # Commande relancée pendant qu'un redémarrage est encore en cours chez
+    # OVH : `Busy`, avec ce redémarrage, que l'appelant attend avant de
+    # redemander.
+    private def unless_busy(ref : ServerRef, &) : Task
+      yield
+    rescue ex : OvhApi::Error
+      raise ex unless self.class.already_requested?(ex)
+      raise Busy.new(pending_task(ref) || raise ex)
     end
 
     private def server_state(status : String) : TaskState

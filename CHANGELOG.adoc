@@ -9,6 +9,30 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `boot-hd` et `reboot --hard` passent par les adaptateurs (0.7.12)
+
+* Étape 3, premier lot : `beryl boot-hd` et `beryl reboot --hard`
+  appellent `Beryl::Server` au lieu d'une branche par hébergeur.
+  `boot-hd` marche donc chez tous les hébergeurs (il était réservé à
+  OVH), et les deux commandes marchent sur un VPS OVH (elles le
+  refusaient).
+* Correction : un redémarrage déjà demandé chez OVH (HTTP 403 « A reboot
+  has already been requested ») n'était jamais reconnu, car le client
+  lève ce 403 en `AuthenticationError`, pas en `ApiError`. La commande
+  échouait sur une erreur d'authentification au lieu d'attendre le
+  redémarrage en cours puis de redemander.
+* Contrat : erreur `Busy` (redémarrage déjà en cours, avec sa tâche),
+  `Task#wait!` signale chaque changement d'état, `Task#state` traduit
+  les erreurs d'API, `Server.for` accepte `--provider`, verbe
+  `provider_monitoring!` chez OVH.
+* Commun aux commandes d'hébergeur : `ServerTask` (attente d'une tâche,
+  une ligne par état, reprise d'un redémarrage en cours) et
+  `AdapterExit` (erreurs d'adaptateur → message et code de sortie,
+  codes inchangés).
+* `boot-hd` a maintenant des specs de bout en bout (essai à blanc,
+  `--apply`, redémarrage en cours, échec de tâche, erreur d'API, fiche
+  incomplète, SSH absent).
+
 === Adaptateurs d'hébergeurs : DNS sur le modèle à rrsets, Gandi (0.7.11)
 
 * Étape 2 bis : la capacité `Dns` adopte l'unité de `beryl dns`, le

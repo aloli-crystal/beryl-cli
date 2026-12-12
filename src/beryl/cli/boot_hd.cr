@@ -1,22 +1,19 @@
 require "option_parser"
 require "./scope"
 require "./option_errors"
-require "api-ovh/ovh_api"
 require "../config"
 require "ssh"
 require "./account_utils"
 require "./credentials"
 require "./rescue"
 require "./host_keys"
-require "./machine_kind"
-require "./ovh_task_wait"
-require "./ovh_monitoring"
+require "./adapter_exit"
+require "./server_task"
 require "../i18n"
 
-# Sous-commande `beryl boot-hd <host>` : bascule OVH sur le boot
-# disque (inverse de rescue) et attend le retour SSH de l'OS installé.
-# Pas implémenté pour Scaleway (leur bascule passe par servers.reboot
-# avec un BootType différent, sémantique couverte par leur rescue).
+# Sous-commande `beryl boot-hd <host>` : redémarre le serveur sur son
+# disque (inverse de rescue), chez n'importe quel hébergeur
+# (`Beryl::Server#boot_disk!`), et attend le retour SSH de l'OS installé.
 module Beryl::CLI::BootHd
   EXIT_OK             = 0
   EXIT_USAGE          = 1
@@ -30,17 +27,16 @@ module Beryl::CLI::BootHd
 
   DEFAULT_SSH_WAIT_TIMEOUT = 10.minutes
 
-  alias OvhClientFactory = -> OvhApi::Client
+  # Serveur d'une fiche, `--provider` éventuel ; remplaçable (specs).
+  alias ServerFactory = Proc(Beryl::Config::ResolvedHost, String?, Beryl::Server)
 
-  # Levée quand la tâche OVH atteint un état terminal différent de `done`
-  # (ovhError, customerError, cancelled) ou dépasse son timeout.
-  class TaskFailed < Exception
-  end
+  DEFAULT_SERVER_FACTORY = ->(host : Beryl::Config::ResolvedHost, provider : String?) { Beryl::Server.for(host, provider: provider) }
 
   def self.run(
     config_root : String,
     args : Array(String),
-    ovh_client_factory : OvhClientFactory = -> { Beryl::CLI::Credentials.ovh_client },
+    server_factory : ServerFactory = DEFAULT_SERVER_FACTORY,
+    sleeper : Beryl::CLI::ServerTask::Sleeper = Beryl::CLI::ServerTask::DEFAULT_SLEEPER,
     wait_for_ssh : Proc(String, Int32, String, Time::Span, Time::Span, Bool) = ->Beryl::CLI::Rescue.default_wait_for_ssh(String, Int32, String, Time::Span, Time::Span),
   ) : Int32
     wait = true
@@ -87,61 +83,42 @@ module Beryl::CLI::BootHd
 
     root = Beryl::Config::Root.load(config_root)
     host = root.resolve(host_name, account_hint: account_hint, domain_hint: domain_hint)
-    return EXIT_BAD_PROVIDER if Beryl::CLI::MachineKind.refuse_vps(host, "boot-hd")
     Beryl.log_host = host.short_name
     host.apply_all_credentials_to_env!
 
-    # Résolution du provider : --provider CLI gagne, sinon celui du merge.
-    effective_provider = provider_override || host.provider
-    unless effective_provider == "ovh"
-      STDERR.puts "beryl : boot-hd n'est implémenté que pour provider `ovh` (#{host.fqdn} : #{effective_provider || "inconnu"})"
-      return EXIT_BAD_PROVIDER
-    end
-
-    service_name = host.ovh_service_name
-    unless service_name
-      STDERR.puts "beryl : champ `ovh.service_name` manquant pour #{host.fqdn}"
-      return EXIT_MISSING_CONFIG
-    end
+    server = server_factory.call(host, provider_override)
+    ref = server.ref
+    provider = server.adapter.display_name
+    monitored = server.supports?(:provider_monitoring!)
 
     if dry_run
-      log "DRY-RUN : OVHcloud → boot_from_disk(#{service_name})"
+      log "DRY-RUN : #{provider} → démarrage sur le disque (#{ref.value})"
       log "DRY-RUN : puis wait_for_ssh(#{host.ssh_host}:#{host.port} as #{user}, timeout #{timeout.total_minutes.to_i}m)" if wait
       log "Pour exécuter : #{Beryl.rerun_hint("boot-hd", all_args, replace_host: {raw.not_nil!, Beryl::CLI::AccountUtils.host_ref(host)})}"
       return EXIT_OK
     end
 
-    client = ovh_client_factory.call
-    log "1 OVH : boot_from_disk pour #{service_name}"
-    task = begin
-      client.dedicated_servers.boot_from_disk(service_name)
-    rescue ex : OvhApi::Error
-      # Commande relancée pendant qu'un redémarrage est encore en cours chez
-      # OVH. Ce redémarrage peut être celui d'un rescue (netboot lu avant
-      # notre changement) : on attend qu'il finisse, puis on redemande le
-      # démarrage sur disque.
-      raise ex unless Beryl::CLI::OvhTaskWait.already_requested?(ex)
-      pending = Beryl::CLI::OvhTaskWait.pending_reboot(client, service_name) || raise ex
-      log "1 OVH : redémarrage déjà demandé — attente de la tâche ##{pending.id} (#{pending.status}), puis nouvelle demande"
-      wait_ovh_task_done(service_name, pending, client)
-      client.dedicated_servers.boot_from_disk(service_name)
-    end
+    logger = ->(message : String) { log(message); nil }
+    log "1 #{provider} : démarrage sur le disque pour #{ref.value}"
+    # Commande relancée pendant un redémarrage encore en cours (peut-être
+    # celui d'un rescue, netboot lu avant notre changement) : on l'attend,
+    # puis on redemande le démarrage sur disque.
+    task = Beryl::CLI::ServerTask.unless_busy(server, logger, sleeper) { server.boot_disk! }
     # Le système installé reprend ses propres clés d'hôte (celles du rescue
     # partent).
     Beryl::CLI::HostKeys.forget(host, "boot-hd")
 
     if wait
-      # Poll la task jusqu'à son état terminal avant de tester SSH.
-      # Sinon on capture l'ancien contexte (rescue Linux) au lieu de
-      # l'OS installé qu'on voulait démarrer.
-      wait_ovh_task_done(service_name, task, client)
+      # Attente de la tâche avant de tester SSH : sinon on capture l'ancien
+      # contexte (rescue Linux) au lieu de l'OS installé.
+      Beryl::CLI::ServerTask.wait(server, task, logger, sleeper: sleeper)
       target = Beryl.format_ssh_target(host)
       ssh_ok = Beryl.log_step(
         "beryl boot-hd",
         "2 attente SSH sur #{target} (port #{host.port}, user #{user}, timeout #{timeout.total_minutes.to_i} min)",
       ) { wait_for_ssh.call(host.ssh_host, host.port, user, timeout, 15.seconds) }
       if ssh_ok
-        resume_ovh_monitoring(service_name, client, monitoring)
+        resume_monitoring(server, monitoring) if monitored
         EXIT_OK
       else
         STDERR.puts "beryl : timeout SSH sur #{target}"
@@ -149,7 +126,7 @@ module Beryl::CLI::BootHd
       end
     else
       log "1 commande boot-hd envoyée ; attente SSH désactivée (--no-wait)"
-      log "3 monitoring OVH laissé tel quel (remis en service seulement après un démarrage vérifié : relancez sans --no-wait)"
+      log "3 monitoring #{provider} laissé tel quel (remis en service seulement après un démarrage vérifié : relancez sans --no-wait)" if monitored
       EXIT_OK
     end
   rescue ex : Beryl::Config::Root::HostNotFound
@@ -164,37 +141,23 @@ module Beryl::CLI::BootHd
   rescue ex : Beryl::CLI::Credentials::MissingCredentials
     STDERR.puts "beryl : #{ex.message}"
     EXIT_BAD_CREDS
-  rescue ex : TaskFailed
-    STDERR.puts "beryl : #{ex.message}"
-    EXIT_TASK_FAILED
-  rescue ex : OvhApi::Error
-    STDERR.puts "beryl : erreur API OVH — #{ex.message}"
-    EXIT_API_ERROR
+  rescue ex : Beryl::Adapter::Error
+    Beryl::CLI::AdapterExit.report(ex)
   rescue ex
     STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
     EXIT_UNEXPECTED
   end
 
-  # Attend la tâche `reboot` OVH jusqu'à son état terminal (même attente que
-  # rescue, cf. `Beryl::CLI::OvhTaskWait`).
-  private def self.wait_ovh_task_done(
-    service_name : String,
-    task : OvhApi::Endpoints::Task,
-    client : OvhApi::Client,
-  ) : Nil
-    if error = Beryl::CLI::OvhTaskWait.wait("beryl boot-hd", client, service_name, task)
-      raise TaskFailed.new(error)
-    end
-  end
-
-  # Remet en service le monitoring OVH (coupé par `beryl rescue`), une fois
-  # le système installé joignable — sauf `--no-monitoring` (cf.
-  # `OvhMonitoring`). Un échec est signalé sans faire échouer boot-hd.
-  private def self.resume_ovh_monitoring(service_name : String, client : OvhApi::Client, monitoring : Bool) : Nil
-    return log("3 OVH : monitoring OVH laissé coupé (--no-monitoring)") unless monitoring
-    log "3 OVH : #{Beryl::CLI::OvhMonitoring.resume(client, service_name)}"
-  rescue ex : OvhApi::Error
-    log "3 OVH : ⚠ monitoring OVH non rétabli (#{ex.message}) — à réactiver dans l'espace client OVH"
+  # Remet en service la sonde de l'hébergeur (coupée par `beryl rescue`),
+  # une fois le système installé joignable — sauf `--no-monitoring`. Un
+  # échec est signalé sans faire échouer boot-hd.
+  private def self.resume_monitoring(server : Beryl::Server, monitoring : Bool) : Nil
+    provider = server.adapter.display_name
+    return log("3 #{provider} : monitoring laissé coupé (--no-monitoring)") unless monitoring
+    server.provider_monitoring!(true)
+    log "3 #{provider} : monitoring remis en service"
+  rescue ex : Beryl::Adapter::ApiError
+    log "3 #{provider} : ⚠ monitoring non rétabli (#{ex.message}) — à réactiver dans l'espace client"
   end
 
   private def self.log(message : String) : Nil
