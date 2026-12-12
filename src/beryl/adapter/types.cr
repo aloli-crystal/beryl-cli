@@ -37,9 +37,6 @@ module Beryl::Adapter
   # lisible, pour l'affichage seulement.
   record FirewallState, enabled : Bool, rules : Array(String) = [] of String
 
-  # Enregistrement d'une zone DNS.
-  record DnsRecord, sub : String, target : String, ttl : Int32?, type : String
-
   # Ce que l'hébergeur déclare d'un serveur, au format neutre. Un champ que
   # l'hébergeur ne fournit pas reste à nil : jamais de valeur inventée.
   record Inventory,

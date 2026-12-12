@@ -4,7 +4,8 @@ require "../providers"
 module Beryl::Adapter
   # Base commune des adaptateurs OVHcloud : serveurs dédiés (`Ovh`) et VPS
   # (`OvhVps`). Ils partagent le compte (identifiants, client), les clés
-  # SSH, la référence (`ovh.service_name`) et le reverse DNS (`/ip`).
+  # SSH, la référence (`ovh.service_name`), le reverse DNS (`/ip`) et les
+  # zones DNS (`/domain/zone`). `dns_provider: ovh` désigne `Ovh`.
   # Tout le reste diffère d'un produit à l'autre
   # (adoc/provider-adapters-architecture.adoc, « Décisions »).
   #
@@ -12,6 +13,7 @@ module Beryl::Adapter
   # le même client, y reste tant que les commandes n'ont pas migré.
   abstract class OvhBase < Abstract
     include Compute
+    include Dns
 
     api_error OvhApi::Error
     client(OvhApi::Client) { Beryl::CLI::Credentials.ovh_client }
@@ -42,6 +44,21 @@ module Beryl::Adapter
 
     def server_ref(host : Beryl::Config::ResolvedHost) : ServerRef?
       host.ovh_service_name.try { |sn| ServerRef.new(name, sn) }
+    end
+
+    # --- DNS : un rrset est l'ensemble des enregistrements (subDomain, fieldType) ---
+
+    def records(zone : String, name : String? = nil, type : String? = nil) : Array(Beryl::DnsEntry)
+      legacy.zone_records(zone, name, type)
+    end
+
+    # OVH ne publie une modification qu'au rafraîchissement de la zone.
+    def refresh_zone!(zone : String) : Nil
+      legacy.refresh_zone(zone)
+    end
+
+    def replace_rrset!(zone : String, name : String, type : String, values : Array(String), ttl : Int32? = nil) : Nil
+      legacy.replace_rrset(zone, name, type, values, ttl)
     end
 
     # --- Commun aux deux produits ---

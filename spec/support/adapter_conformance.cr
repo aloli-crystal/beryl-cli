@@ -35,6 +35,18 @@ abstract class AdapterHarness
   def task_can_fail? : Bool
     true
   end
+
+  # --- DNS (adaptateurs qui incluent `Dns`) ---
+
+  # Zone servie par le faux client.
+  def dns_zone : String
+    "example.net"
+  end
+
+  # Prépare la zone : au sommet, le rrset A vaut 192.0.2.1 et 192.0.2.9 ;
+  # `www` a aussi un A (le filtre par nom doit l'écarter).
+  def stub_dns_zone : Nil
+  end
 end
 
 # Construit une fiche jetable `provider: <nom>` et rend l'hôte résolu.
@@ -166,6 +178,43 @@ macro it_behaves_like_an_adapter(harness_class)
         err = expect_raises(Beryl::Adapter::ApiError) { Beryl::Server.new(host, a).boot_disk! }
         err.cause.should_not be_nil
       end
+    end
+
+    it "DNS : lit un rrset, filtré par nom et type" do
+      h = {{ harness_class }}.new
+      a = h.adapter
+      next unless a.is_a?(Beryl::Adapter::Dns)
+      h.stub_dns_zone
+      entries = Beryl::Zone.new(h.dns_zone, a).records("", "A")
+      entries.map { |e| {e.name, e.type} }.uniq.should eq([{"", "A"}])
+      entries.map(&.value).sort.should eq(["192.0.2.1", "192.0.2.9"])
+    end
+
+    it "DNS : remplace un rrset puis rafraîchit la zone" do
+      h = {{ harness_class }}.new
+      a = h.adapter
+      next unless a.is_a?(Beryl::Adapter::Dns)
+      h.stub_dns_zone
+      zone = Beryl::Zone.new(h.dns_zone, a)
+      zone.replace_rrset!("", "A", ["192.0.2.1", "192.0.2.2"], 600)
+      zone.replace_rrset!("old", "TXT", [] of String)
+      zone.refresh!
+    end
+
+    it "DNS : traduit une erreur d'API en Adapter::ApiError" do
+      h = {{ harness_class }}.new
+      a = h.adapter
+      next unless a.is_a?(Beryl::Adapter::Dns)
+      h.fail_next_call
+      expect_raises(Beryl::Adapter::ApiError) { Beryl::Zone.new(h.dns_zone, a).records }
+    end
+
+    it "sans capacité DNS, une zone lève Unsupported avant tout appel" do
+      h = {{ harness_class }}.new
+      a = h.adapter
+      next if a.is_a?(Beryl::Adapter::Dns)
+      h.fail_next_call
+      expect_raises(Beryl::Adapter::Unsupported, "records") { Beryl::Zone.new(h.dns_zone, a).records }
     end
 
     it "lève Unsupported pour chaque verbe facultatif absent, avant tout appel" do

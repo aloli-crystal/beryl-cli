@@ -9,6 +9,23 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Adaptateurs d'hébergeurs : DNS sur le modèle à rrsets, Gandi (0.7.11)
+
+* Étape 2 bis : la capacité `Dns` adopte l'unité de `beryl dns`, le
+  rrset. Verbes : `records` (zone, ou un rrset), `replace_rrset!`
+  (exactement ces valeurs ; vide = supprimé) et `refresh_zone!`. Les
+  enregistrements sont des `Beryl::DnsEntry`, le type de `DnsZone`.
+  `ensure_record!`, `delete_record!` et `DnsRecord` disparaissent du
+  contrat (aucune commande ne s'en servait).
+* Nouveau modèle neutre `Beryl::Zone`, pendant de `Beryl::Server` :
+  `Zone.find(zone, dns_provider)`, chaque verbe vérifie la capacité et
+  traduit les erreurs d'API.
+* Adaptateur `gandi` (Gandi LiveDNS, DNS seulement), et partie DNS de
+  la base `OvhBase` (`dns_provider: ovh`). Les deux délèguent aux
+  providers, que `beryl dns` et `dns-record` utilisent encore.
+* Conformité : lecture d'un rrset filtrée par nom et type, remplacement
+  puis rafraîchissement, erreur d'API traduite, refus sans capacité DNS.
+
 === Adaptateurs d'hébergeurs : VPS OVH, base commune OVH (0.7.10)
 
 * Dédié et VPS OVH : deux adaptateurs, `ovh` (`/dedicated/server`) et

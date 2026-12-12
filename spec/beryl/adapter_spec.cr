@@ -9,10 +9,17 @@ class Beryl::Adapter::FakeDns < Beryl::Adapter::Abstract
   adapter :fakedns, "Fake DNS"
   credential :key, env: "FAKEDNS_KEY", help: "Clé d'API"
 
-  getter records_set = [] of String
+  getter rrsets = {} of {String, String} => Array(String)
 
-  def ensure_record!(zone : String, type : String, sub : String, target : String) : Nil
-    @records_set << "#{sub}.#{zone} #{type} #{target}"
+  def records(zone : String, name : String? = nil, type : String? = nil) : Array(Beryl::DnsEntry)
+    @rrsets.flat_map do |(n, t), values|
+      next [] of Beryl::DnsEntry if (name && n != name) || (type && t != type)
+      values.map { |v| Beryl::DnsEntry.new(n, t, v) }
+    end
+  end
+
+  def replace_rrset!(zone : String, name : String, type : String, values : Array(String), ttl : Int32? = nil) : Nil
+    values.empty? ? @rrsets.delete({name, type}) : (@rrsets[{name, type}] = values)
   end
 end
 
@@ -41,8 +48,8 @@ describe Beryl::Adapter do
     a.supports?(:rescue!).should be_true
     a.supports?("reverse_dns!").should be_true
     a.supports?(:os_install!).should be_false
-    a.supports?(:ensure_record!).should be_false
-    Beryl::Adapter::FakeDns.new.supports?(:ensure_record!).should be_true
+    a.supports?(:replace_rrset!).should be_false
+    Beryl::Adapter::FakeDns.new.supports?(:replace_rrset!).should be_true
   end
 
   describe "identifiants" do

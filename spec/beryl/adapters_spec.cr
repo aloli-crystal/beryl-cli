@@ -3,6 +3,7 @@ require "../support/adapter_conformance"
 require "../support/fake_ovh_transport"
 require "../support/fake_scaleway_transport"
 require "../support/fake_dedibox_transport"
+require "../support/fake_gandi_transport"
 
 # Adaptateurs de calcul fournis par beryl, éprouvés par la spec de
 # conformité commune sur leurs faux transports HTTP.
@@ -12,6 +13,21 @@ private SCW_ID        = "11111111-2222-3333-4444-555555555555"
 private DEDIBOX_ID    = 186260
 private FAILURE_BODY  = %({"message":"boom"})
 private ADAPTERS_WAIT = ->(_span : Time::Span) { nil }
+
+# Zone OVH factice (`/domain/zone`) : deux A au sommet, un A pour `www`
+# que rend aussi le filtre `subDomain` d'OVH (beryl refiltre).
+private def stub_ovh_zone(t : FakeOvhTransport) : Nil
+  rec = ->(id : Int32, sub : String, target : String) {
+    %({"id":#{id},"zone":"example.net","subDomain":"#{sub}","fieldType":"A","target":"#{target}","ttl":0})
+  }
+  t.stub("GET", /\/domain\/zone\/example\.net\/record(\?.*)?$/, status: 200, body: "[1,2,3]")
+  t.stub("GET", /\/domain\/zone\/example\.net\/record\/1$/, status: 200, body: rec.call(1, "", "192.0.2.1"))
+  t.stub("GET", /\/domain\/zone\/example\.net\/record\/2$/, status: 200, body: rec.call(2, "", "192.0.2.9"))
+  t.stub("GET", /\/domain\/zone\/example\.net\/record\/3$/, status: 200, body: rec.call(3, "www", "192.0.2.1"))
+  t.stub("DELETE", /\/domain\/zone\/example\.net\/record\/\d+$/, status: 200, body: "")
+  t.stub("POST", /\/domain\/zone\/example\.net\/record$/, status: 200, body: rec.call(4, "", "192.0.2.2"))
+  t.stub("POST", /\/domain\/zone\/example\.net\/refresh$/, status: 200, body: "")
+end
 
 # --- OVH ---
 
@@ -51,7 +67,11 @@ class OvhHarness < AdapterHarness
   end
 
   def fail_next_call : Nil
-    {"GET", "POST", "PUT"}.each { |m| @transport.stub(m, /dedicated\/server/, status: 500, body: FAILURE_BODY) }
+    {"GET", "POST", "PUT"}.each { |m| @transport.stub(m, /dedicated\/server|domain\/zone/, status: 500, body: FAILURE_BODY) }
+  end
+
+  def stub_dns_zone : Nil
+    stub_ovh_zone(@transport)
   end
 
   private def task_json(status : String) : String
@@ -140,6 +160,58 @@ class OvhVpsHarness < AdapterHarness
   # expire.
   def task_can_fail? : Bool
     false
+  end
+
+  def stub_dns_zone : Nil
+    stub_ovh_zone(@transport)
+  end
+end
+
+# --- Gandi LiveDNS : DNS seulement ---
+
+class GandiDnsTransport < FakeGandiTransport
+  property failing = false
+
+  def request(method, url, headers, body) : {Int32, String}
+    @requests << Request.new(method, url, body)
+    return {500, FAILURE_BODY} if @failing
+    case {method, URI.parse(url).path}
+    when {"GET", /\/domains\/example\.net\/records\/@\/A$/}
+      {200, %({"rrset_name":"@","rrset_type":"A","rrset_ttl":300,"rrset_values":["192.0.2.1","192.0.2.9"]})}
+    when {"GET", /\/domains\/example\.net\/records$/}
+      {200, %([{"rrset_name":"@","rrset_type":"A","rrset_ttl":300,"rrset_values":["192.0.2.1","192.0.2.9"]},) \
+            %({"rrset_name":"www","rrset_type":"A","rrset_ttl":300,"rrset_values":["192.0.2.1"]}])}
+    when {"GET", /\/records\//}    then {404, %({"message":"not found"})}
+    when {"PUT", /\/records\//}    then {201, %({"message":"DNS Record Created"})}
+    when {"DELETE", /\/records\//} then {404, %({"message":"not found"})}
+    else                                {404, %({"message":"not found"})}
+    end
+  end
+end
+
+class GandiHarness < AdapterHarness
+  getter transport = GandiDnsTransport.new
+
+  def adapter : Beryl::Adapter::Abstract
+    a = Beryl::Adapter::Gandi.new
+    a.client = build_fake_gandi_client(@transport)
+    a
+  end
+
+  # Gandi ne sert aucun serveur : rien à référencer ni à attendre.
+  def ref_block : String
+    ""
+  end
+
+  def expected_ref : String
+    ""
+  end
+
+  def next_task_state(state : Beryl::Adapter::TaskState) : Nil
+  end
+
+  def fail_next_call : Nil
+    @transport.failing = true
   end
 end
 
@@ -259,11 +331,12 @@ it_behaves_like_an_adapter(OvhHarness)
 it_behaves_like_an_adapter(OvhVpsHarness)
 it_behaves_like_an_adapter(ScalewayHarness)
 it_behaves_like_an_adapter(DediboxHarness)
+it_behaves_like_an_adapter(GandiHarness)
 
 describe Beryl::Adapter::Ovh do
-  it "est enregistré sous `ovh`, capacité calcul" do
+  it "est enregistré sous `ovh`, capacités calcul et DNS" do
     Beryl::Adapter.find("ovh").should be_a(Beryl::Adapter::Ovh)
-    Beryl::Adapter::Ovh.new.capabilities.should eq([:compute])
+    Beryl::Adapter::Ovh.new.capabilities.should eq([:compute, :dns])
   end
 
   it "relève ses verbes facultatifs" do
@@ -390,6 +463,41 @@ describe Beryl::Adapter::OvhVps do
     h = OvhVpsHarness.new
     h.adapter.as(Beryl::Adapter::OvhVps).find_by_ip("192.0.2.40").try(&.value).should eq(OVH_VPS_SN)
     h.adapter.as(Beryl::Adapter::OvhVps).find_by_ip("192.0.2.99").should be_nil
+  end
+end
+
+describe "Beryl::Adapter — DNS" do
+  it "Gandi : enregistré sous `gandi`, DNS seulement, choisi par `dns_provider:`" do
+    Beryl::Adapter::Gandi.new.capabilities.should eq([:dns])
+    Beryl::Zone.find("example.net", "gandi").adapter.should be_a(Beryl::Adapter::Gandi)
+    Beryl::Zone.find("example.net", "ovh").adapter.should be_a(Beryl::Adapter::Ovh)
+    expect_raises(Beryl::Adapter::UnknownAdapter, "inconnu") { Beryl::Zone.find("example.net", "inconnu") }
+  end
+
+  it "Gandi : PUT du rrset entier ; supprimer un rrset absent n'est pas une erreur" do
+    h = GandiHarness.new
+    zone = Beryl::Zone.new("example.net", h.adapter)
+    zone.replace_rrset!("", "A", ["192.0.2.1", "192.0.2.2"], 600)
+    put = h.transport.last
+    {put.method, URI.parse(put.url).path.ends_with?("/records/@/A")}.should eq({"PUT", true})
+    JSON.parse(put.body)["rrset_values"].as_a.map(&.as_s).should eq(["192.0.2.1", "192.0.2.2"])
+    zone.replace_rrset!("old", "TXT", [] of String)
+    h.transport.last.method.should eq("DELETE")
+  end
+
+  it "OVH : ne réécrit que ce qui change dans le rrset, puis rafraîchit" do
+    h = OvhHarness.new
+    h.stub_dns_zone
+    zone = Beryl::Zone.new("example.net", h.adapter)
+    zone.replace_rrset!("", "A", ["192.0.2.1", "192.0.2.2"], 600)
+    zone.refresh!
+    writes = h.transport.requests.reject { |r| r.method == "GET" }
+    writes.map { |r| {r.method, r.url.sub(/\A.*\/domain\/zone\/example\.net/, "")} }
+      .should eq([{"DELETE", "/record/2"}, {"POST", "/record"}, {"POST", "/refresh"}])
+  end
+
+  it "un adaptateur de calcul seul ne sert pas de zone" do
+    expect_raises(Beryl::Adapter::Unsupported, "records") { Beryl::Zone.find("example.net", "scaleway").records }
   end
 end
 

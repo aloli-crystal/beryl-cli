@@ -3,11 +3,10 @@
 module Beryl::Adapter
   # Verbes obligatoires de chaque capacité.
   COMPUTE_VERBS = %w[boot_disk! inventory reboot! rescue! server_ref ssh_keys task_state]
-  DNS_VERBS     = %w[ensure_record!]
+  DNS_VERBS     = %w[records replace_rrset!]
 
   # Verbes facultatifs, relevés par `Abstract#defined_verbs`.
   OPTIONAL_VERBS = %w[
-    delete_record!
     edge_firewall
     edge_firewall!
     find_by_ip
@@ -16,7 +15,6 @@ module Beryl::Adapter
     private_network_attach!
     private_networks
     provider_monitoring!
-    records
     reverse_dns!
     servers
     terminate!
@@ -61,6 +59,7 @@ module Beryl::Adapter
   end
 end
 
+require "./dns_zone"
 require "./adapter/types"
 require "./adapter/errors"
 require "./adapter/abstract"
