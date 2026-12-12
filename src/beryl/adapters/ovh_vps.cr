@@ -1,4 +1,5 @@
 require "./ovh_base"
+require "./ovh_vps_rescue_mail"
 
 module Beryl::Adapter
   # Adaptateur OVHcloud, VPS (`/vps`). Servi pour `provider: ovh` avec
@@ -12,9 +13,9 @@ module Beryl::Adapter
   # disque.
   #
   # Le rescue d'un VPS ne prend pas de clé : OVH envoie par courriel un
-  # mot de passe root temporaire. Le lire et poser la clé reste, pour
-  # l'instant, à `Beryl::CLI::VpsRescue` ; le verbe `rescue_access` le
-  # reprendra à l'étape 3.
+  # lien vers le mot de passe root temporaire. `rescue_access` le lit
+  # (`OvhVpsRescueMail`) ; `beryl rescue` s'en sert une fois pour poser la
+  # clé locale.
   class OvhVps < OvhBase
     adapter :ovh_vps, "OVHcloud VPS", provider: :ovh, kind: :vps
 
@@ -26,6 +27,10 @@ module Beryl::Adapter
 
     # Attente entre la bascule et la vérification ; remplaçable (specs).
     property sleeper : Proc(Time::Span, Nil) = ->(span : Time::Span) { sleep(span); nil }
+
+    # Courriels du rescue demandé, par VPS : ceux déjà reçus avant la
+    # demande sont écartés.
+    @rescue_mails = {} of String => OvhVpsRescueMail
 
     # Aucune clé à désigner chez OVH : référence vide, ignorée par `rescue!`.
     def rescue_key(host : Beryl::Config::ResolvedHost) : SshKeyRef?
@@ -58,7 +63,16 @@ module Beryl::Adapter
       task(ref, legacy.vps_reboot!(sn) || "reboot", context: RUNNING)
     end
 
+    # Les courriels déjà reçus sont relevés avant la demande : seul un
+    # courriel postérieur portera le bon mot de passe. Un droit d'API
+    # manquant sur `/me/notification` est ainsi signalé avant tout
+    # redémarrage. VPS déjà en rescue : pas de nouveau courriel, le
+    # dernier reçu vaut.
     def rescue!(ref : ServerRef, ssh_key : SshKeyRef) : Task
+      sn = ref.value
+      mail = OvhVpsRescueMail.new(legacy, sn)
+      mail.remember_existing unless legacy.vps_state(sn) == RESCUED
+      @rescue_mails[sn] = mail
       switch_netboot(ref, "rescue", RESCUED)
     end
 
@@ -71,6 +85,14 @@ module Beryl::Adapter
     end
 
     # --- Facultatifs ---
+
+    # Root, avec le mot de passe du courriel d'OVH ; nil tant que le
+    # courriel n'est pas arrivé.
+    def rescue_access(task : Task) : RescueAccess?
+      sn = task.ref.value
+      mail = @rescue_mails[sn]? || OvhVpsRescueMail.new(legacy, sn)
+      mail.password.try { |pw| RescueAccess.new("root", pw) }
+    end
 
     def find_by_ip(ip : String) : ServerRef?
       wanted = ip.split('/').first

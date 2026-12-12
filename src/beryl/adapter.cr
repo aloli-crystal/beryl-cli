@@ -7,6 +7,7 @@ module Beryl::Adapter
 
   # Verbes facultatifs, relevés par `Abstract#defined_verbs`.
   OPTIONAL_VERBS = %w[
+    check_rescue_key!
     edge_firewall
     edge_firewall!
     find_by_ip
@@ -15,6 +16,7 @@ module Beryl::Adapter
     private_network_attach!
     private_networks
     provider_monitoring!
+    rescue_access
     reverse_dns!
     servers
     terminate!
@@ -33,11 +35,14 @@ module Beryl::Adapter
   end
 
   # Adaptateur d'une fiche : celui de `provider:` qui sert sa sorte de
-  # machine (`kind:`), sinon celui de `provider:` sans sorte déclarée.
+  # machine (`kind:`). Un adaptateur sans sorte déclarée sert les serveurs
+  # dédiés seulement : un VPS chez un hébergeur sans adaptateur VPS n'en a
+  # aucun (son API de serveurs dédiés répondrait 404).
   # Ex. `provider: ovh` + `kind: vps` → `ovh_vps` ; `kind: dedicated` → `ovh`.
   def self.for_host(provider : String, kind : String) : Abstract?
     candidates = @@registry.values.select { |a| a.provider_name == provider }
-    candidates.find { |a| a.machine_kind == kind } || candidates.find { |a| a.machine_kind.nil? }
+    candidates.find { |a| a.machine_kind == kind } ||
+      (kind == "dedicated" ? candidates.find { |a| a.machine_kind.nil? } : nil)
   end
 
   # Valeurs acceptées pour `provider:`, triées.

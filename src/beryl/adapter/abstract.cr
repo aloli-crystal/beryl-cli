@@ -34,8 +34,8 @@ module Beryl::Adapter
     # Valeur de `provider:` dans la fiche, et nom de son bloc : le nom de
     # l'adaptateur, sauf pour une variante (`ovh_vps` → `ovh`).
     abstract def provider_name : String
-    # Sorte de machine servie (`kind:` de la fiche) ; nil = adaptateur par
-    # défaut de l'hébergeur.
+    # Sorte de machine servie (`kind:` de la fiche) ; nil = serveurs
+    # dédiés (`kind: dedicated`).
     abstract def machine_kind : String?
 
     # Variables d'environnement attendues, pour `beryl init`.

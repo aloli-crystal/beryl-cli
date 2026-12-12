@@ -9,6 +9,36 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `rescue` passe par les adaptateurs (0.7.13)
+
+* Étape 3, deuxième lot : `beryl rescue` appelle `Beryl::Server` au lieu
+  d'une branche par hébergeur (OVH dédié, VPS OVH, Scaleway, Dedibox).
+  Même déroulé partout : vérifications, monitoring de l'hébergeur coupé,
+  rescue, attente de la tâche (et de la chute de sshd si la tâche ne
+  prouve pas le redémarrage), attente SSH, puis root rendu joignable par
+  la clé locale.
+* Contrat : `RescueAccess`, le moyen d'entrer sur le rescue que donne
+  l'hébergeur (root par clé, root par mot de passe, ou un autre
+  utilisateur promu root par sudo), porté par la tâche ou rendu par le
+  verbe `rescue_access` ; `confirms_reboot?` ; verbe facultatif
+  `check_rescue_key!` (Scaleway : clé locale parmi celles de
+  l'installation, vérifiée avant tout redémarrage) ; erreurs
+  `RescueFailed` et `UnsupportedKind` ; `Server#with_ref` (`--server-id`).
+* `Beryl::CLI::RescueKey` remplace les promotions propres à Scaleway et
+  Dedibox et la pose de clé de `VpsRescue` (retiré) ; la lecture du
+  courriel d'OVH devient `Beryl::Adapter::OvhVpsRescueMail`.
+* Correction : depuis la 0.7.12, une fiche `kind: vps` chez un
+  hébergeur sans adaptateur VPS (Scaleway, Dedibox) tombait sur son
+  adaptateur de serveurs dédiés. Elle est maintenant refusée par un
+  message clair.
+* Correction : une fiche VPS OVH incomplète citait `ovh_vps.service_name`
+  au lieu de `ovh.service_name`.
+* Scaleway retrouve la zone d'un serveur désigné par son seul UUID ;
+  Dedibox ne s'arrête plus sur un refus du redémarrage de rescue (l'API
+  le renvoie parfois à tort : la chute de sshd tranche).
+* `rescue` a maintenant des specs de bout en bout, sur le faux hébergeur
+  et sur l'adaptateur VPS OVH. Plafond des textes en dur : 1 108.
+
 === `boot-hd` et `reboot --hard` passent par les adaptateurs (0.7.12)
 
 * Étape 3, premier lot : `beryl boot-hd` et `beryl reboot --hard`

@@ -12,6 +12,10 @@ module FakeCloud
     property fail_next = false
     # Prochaine action refusée : redémarrage déjà en cours (`Busy`).
     property busy_next = false
+    # Moyen d'entrer porté par la tâche de rescue (nil : root par clé).
+    property rescue_access : Beryl::Adapter::RescueAccess? = nil
+    # Faux : l'état de la tâche ne prouve pas le redémarrage.
+    property confirms_reboot = true
 
     def call(what : String) : String
       if @fail_next
@@ -49,7 +53,11 @@ class Beryl::Adapter::FakeCloud < Beryl::Adapter::Abstract
   end
 
   def rescue!(ref : ServerRef, ssh_key : SshKeyRef) : Task
-    unless_busy(ref) { task(ref, client.call("rescue #{ref.value} key=#{ssh_key.value}")) }
+    unless_busy(ref) { task(ref, client.call("rescue #{ref.value} key=#{ssh_key.value}"), access: client.rescue_access) }
+  end
+
+  def confirms_reboot? : Bool
+    client.confirms_reboot
   end
 
   def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil

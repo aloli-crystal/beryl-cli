@@ -1,5 +1,6 @@
 require "html"
 require "uri"
+require "../adapter"
 require "../providers/ovh"
 require "../i18n"
 
@@ -10,7 +11,7 @@ require "../i18n"
 # beryl n'ouvre jamais ce lien : il en extrait l'identifiant du secret et
 # le donne à l'API d'OVH (`POST /secret/retrieve`). Un lien forgé dans un
 # courriel ne peut donc pas l'envoyer ailleurs.
-class Beryl::CLI::VpsRescueMail
+class Beryl::Adapter::OvhVpsRescueMail
   # Nombre de courriels récents relus quand le VPS était déjà en rescue.
   RECENT = 50
 
@@ -20,9 +21,6 @@ class Beryl::CLI::VpsRescueMail
   OVH_HOST = /(?:\A|\.)(?:ovh\.(?:ca|com|net)|ovhcloud\.com)\z/i
   TOKEN    = /\A[A-Za-z0-9_\-]{16,}\z/
   URL      = /https?:\/\/[^\s"'<>]+/
-
-  class Failed < Exception
-  end
 
   @known : Set(Int64)? = nil
   @seen = Set(Int64).new
@@ -41,9 +39,9 @@ class Beryl::CLI::VpsRescueMail
   def password : String?
     mail = find_mail
     return unless mail
-    id = VpsRescueMail.secret_id(mail[:body])
+    id = OvhVpsRescueMail.secret_id(mail[:body])
     unless id
-      raise Failed.new(I18n.t("rescue.vps.link_unknown", links: VpsRescueMail.masked_links(mail[:body]).join(", ").presence || "-"))
+      raise RescueFailed.new(I18n.t("rescue.vps.link_unknown", links: OvhVpsRescueMail.masked_links(mail[:body]).join(", ").presence || "-"))
     end
     begin
       secret = @provider.retrieve_secret(id)
@@ -51,7 +49,7 @@ class Beryl::CLI::VpsRescueMail
       # Message de l'API écarté : il pourrait reprendre l'identifiant.
       secret = nil
     end
-    secret || raise Failed.new(I18n.t("rescue.vps.secret_unavailable", service: @service))
+    secret || raise RescueFailed.new(I18n.t("rescue.vps.secret_unavailable", service: @service))
   end
 
   # Identifiant du secret dans le premier lien OVH qui en porte un.
@@ -114,6 +112,6 @@ class Beryl::CLI::VpsRescueMail
   private def email_ids : Array(Int64)
     @provider.email_ids
   rescue OvhApi::AuthenticationError
-    raise Failed.new(I18n.t("rescue.vps.mail_forbidden"))
+    raise RescueFailed.new(I18n.t("rescue.vps.mail_forbidden"))
   end
 end

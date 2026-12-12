@@ -12,6 +12,32 @@ module Beryl::Adapter
     end
   end
 
+  # Moyen d'entrer sur un rescue démarré, pour y rendre root joignable par
+  # la clé locale (`beryl rescue`) :
+  #
+  # * `root`, sans mot de passe : root entre déjà par clé (OVH dédié) ;
+  # * `root`, avec mot de passe : on se connecte par mot de passe pour
+  #   poser la clé (VPS OVH, mot de passe lu dans le courriel d'OVH) ;
+  # * un autre utilisateur : il entre par clé, puis `sudo` (avec
+  #   `password` s'il est donné) promeut root (Scaleway, Dedibox).
+  #
+  # `password` ne va jamais au journal ni sur une ligne de commande.
+  record RescueAccess, user : String = "root", password : String? = nil do
+    # Vrai si root entre déjà par clé : rien à faire.
+    def root_by_key? : Bool
+      user == "root" && password.nil?
+    end
+
+    # Masque le mot de passe (`inspect`, journal, messages d'erreur).
+    def inspect(io : IO) : Nil
+      io << "RescueAccess(" << user << (password ? ", password: ***" : "") << ')'
+    end
+
+    def to_s(io : IO) : Nil
+      inspect(io)
+    end
+  end
+
   # Référence d'une clé SSH du panel, telle que l'adaptateur l'attend pour
   # un rescue : label OVH, UUID Scaleway…
   record SshKeyRef, value : String
@@ -56,14 +82,16 @@ module Beryl::Adapter
   # un état terminal. `sleeper` est remplaçable dans les specs.
   #
   # `context` : donnée propre à l'adaptateur, opaque pour beryl (état
-  # attendu, file de tâches à interroger…).
+  # attendu, file de tâches à interroger…). `access` : moyen d'entrer sur
+  # le rescue, quand l'hébergeur le donne dès la demande (Dedibox).
   class Task
+    getter access : RescueAccess?
     getter adapter : Compute
     getter context : String?
     getter id : String
     getter ref : ServerRef
 
-    def initialize(@adapter : Compute, @id : String, @ref : ServerRef, @context : String? = nil)
+    def initialize(@adapter : Compute, @id : String, @ref : ServerRef, @context : String? = nil, @access : RescueAccess? = nil)
     end
 
     # État de la tâche ; une erreur d'API devient `ApiError`.

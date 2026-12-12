@@ -97,6 +97,8 @@ class DynamicOvhVpsTransport < FakeOvhTransport
     stub("GET", /\/vps\/#{vps}\/ips$/, status: 200, body: %(["192.0.2.40","2001:db8:0:0:0:0:0:40"]))
     stub("GET", /\/vps\/#{vps}\/ips\/2001/, status: 200, body: %({"gateway":"2001:db8::1"}))
     stub("GET", /me\/sshKey\/admin$/, status: 200, body: %({"keyName":"admin","key":"ssh-ed25519 AAAA admin@initech.example"}))
+    # Aucun courriel reçu : le rescue relève l'historique avant de redémarrer.
+    stub("GET", /\/email\/history$/, status: 200, body: "[]")
   end
 
   # Remet le VPS dans un état donné (ex. déjà en rescue).
@@ -221,9 +223,14 @@ class DynamicScalewayTransport < FakeScalewayTransport
   property failing = false
   property outcome : String? = nil # "done", "failed" ou nil (en cours)
   getter last_boot = "normal"
+  # Clés posées à l'installation (`install.ssh_key_ids`).
+  property install_keys = [] of String
 
   def request(method, url, headers, body) : {Int32, String}
     return {500, FAILURE_BODY} if @failing
+    if method == "GET" && (m = url.match(/\/ssh-keys\/([\w-]+)$/))
+      return {200, %({"id":"#{m[1]}","name":"#{m[1]}","public_key":"ssh-ed25519 #{m[1].upcase}KEY #{m[1]}@initech.example"})}
+    end
     if method == "POST" && url.ends_with?("/reboot")
       @last_boot = body.includes?("rescue") ? "rescue" : "normal"
       return {200, server_json("stopping")}
@@ -242,6 +249,7 @@ class DynamicScalewayTransport < FakeScalewayTransport
 
   private def server_json(status : String) : String
     %({"id":"#{SCW_ID}","status":"#{status}","name":"srv1","offer_name":"EM-A115X","zone":"fr-par-2",) \
+    %("install":{"ssh_key_ids":#{@install_keys.to_json}},) \
     %("ips":[{"id":"ip-1","address":"192.0.2.30","version":"IPv4"},{"id":"ip-2","address":"2001:db8::30","version":"IPv6"}]})
   end
 end
@@ -333,6 +341,19 @@ it_behaves_like_an_adapter(ScalewayHarness)
 it_behaves_like_an_adapter(DediboxHarness)
 it_behaves_like_an_adapter(GandiHarness)
 
+describe "Beryl::Adapter.for_host" do
+  it "n'emploie l'adaptateur sans sorte que pour un serveur dédié" do
+    Beryl::Adapter.for_host("scaleway", "dedicated").should be_a(Beryl::Adapter::Scaleway)
+    Beryl::Adapter.for_host("scaleway", "vps").should be_nil
+  end
+
+  it "VPS chez un hébergeur sans adaptateur VPS : erreur claire" do
+    with_adapter_host("scaleway", "kind: vps\nscaleway:\n  server_id: #{SCW_ID}\n") do |host|
+      expect_raises(Beryl::Adapter::UnsupportedKind, /vps/) { Beryl::Server.for(host) }
+    end
+  end
+end
+
 describe Beryl::Adapter::Ovh do
   it "est enregistré sous `ovh`, capacités calcul et DNS" do
     Beryl::Adapter.find("ovh").should be_a(Beryl::Adapter::Ovh)
@@ -413,7 +434,6 @@ describe Beryl::Adapter::OvhVps do
   it "sert `provider: ovh` avec `kind: vps` ; le dédié garde `ovh`" do
     Beryl::Adapter.for_host("ovh", "vps").should be_a(Beryl::Adapter::OvhVps)
     Beryl::Adapter.for_host("ovh", "dedicated").should be_a(Beryl::Adapter::Ovh)
-    Beryl::Adapter.for_host("scaleway", "vps").should be_a(Beryl::Adapter::Scaleway)
     Beryl::Adapter.provider_names.should_not contain("ovh_vps")
   end
 
@@ -425,7 +445,7 @@ describe Beryl::Adapter::OvhVps do
   end
 
   it "relève les verbes de la base commune (reverse DNS) et pas le vRack" do
-    Beryl::Adapter::OvhVps.new.defined_verbs.should eq(%w[find_by_ip reverse_dns! servers])
+    Beryl::Adapter::OvhVps.new.defined_verbs.should eq(%w[find_by_ip rescue_access reverse_dns! servers])
   end
 
   it "rescue : bascule le mode de démarrage, puis redémarre" do
@@ -452,6 +472,14 @@ describe Beryl::Adapter::OvhVps do
       Beryl::Server.new(host, h.adapter).rescue!
     end
     {h.transport.netboot_changes, h.transport.reboots}.should eq({1, 0})
+  end
+
+  it "rescue_access : rien tant que le courriel d'OVH n'est pas arrivé" do
+    h = OvhVpsHarness.new
+    with_adapter_host("ovh", h.ref_block) do |host|
+      server = Beryl::Server.new(host, h.adapter)
+      server.rescue_access(server.rescue!).should be_nil
+    end
   end
 
   it "reboot! redémarre toujours, sur le disque" do
@@ -529,6 +557,42 @@ describe Beryl::Adapter::Scaleway do
     end
   end
 
+  it "rescue : on entre en `rescue`, par clé, puis sudo ; la tâche ne prouve pas le redémarrage" do
+    h = ScalewayHarness.new
+    with_adapter_host("scaleway", h.ref_block) do |host|
+      server = Beryl::Server.new(host, h.adapter)
+      server.rescue_access(server.rescue!).should eq(Beryl::Adapter::RescueAccess.new("rescue"))
+      server.confirms_reboot?.should be_false
+    end
+  end
+
+  it "vérifie que le rescue acceptera la clé locale (clés de l'installation)" do
+    h = ScalewayHarness.new
+    h.transport.install_keys = ["k1", "k2"]
+    with_adapter_host("scaleway", h.ref_block) do |host|
+      server = Beryl::Server.new(host, h.adapter)
+      server.check_rescue_key!("ssh-ed25519 K2KEY autre-commentaire")
+      error = expect_raises(Beryl::Adapter::RescueFailed) { server.check_rescue_key!("ssh-ed25519 AUTRE moi@initech.example") }
+      error.message.to_s.should contain("scaleway-reinstall")
+    end
+  end
+
+  it "refuse un serveur installé sans clé SSH" do
+    h = ScalewayHarness.new
+    with_adapter_host("scaleway", h.ref_block) do |host|
+      expect_raises(Beryl::Adapter::RescueFailed, /install.ssh_key_ids/) do
+        Beryl::Server.new(host, h.adapter).check_rescue_key!("ssh-ed25519 AAAA moi@initech.example")
+      end
+    end
+  end
+
+  it "retrouve la zone d'un serveur désigné par son seul UUID" do
+    h = ScalewayHarness.new
+    with_adapter_host("scaleway", "scaleway:\n  server_id: #{SCW_ID}\n") do |host|
+      Beryl::Server.new(host, h.adapter).rescue!.ref.zone.should eq("fr-par-2")
+    end
+  end
+
   it "ne tient le rescue pour fini qu'à l'état `rescue`" do
     Beryl::Adapter::Scaleway.server_state("ready", "rescue").running?.should be_true
     Beryl::Adapter::Scaleway.server_state("rescue", "rescue").done?.should be_true
@@ -557,6 +621,15 @@ describe Beryl::Adapter::Dedibox do
     with_adapter_host("dedibox", h.ref_block) do |host|
       Beryl::Server.new(host, h.adapter).rescue!.context.should eq("rescue")
       h.transport.last_boot.should eq("rescue")
+    end
+  end
+
+  it "rescue : on entre en `sd-<id>` par clé, puis sudo avec le mot de passe de l'API" do
+    h = DediboxHarness.new
+    with_adapter_host("dedibox", h.ref_block) do |host|
+      server = Beryl::Server.new(host, h.adapter)
+      server.rescue_access(server.rescue!).should eq(Beryl::Adapter::RescueAccess.new("sd-1", "-"))
+      server.confirms_reboot?.should be_false
     end
   end
 end

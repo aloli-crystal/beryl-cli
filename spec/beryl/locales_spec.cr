@@ -14,7 +14,7 @@ private PLACEHOLDER = /%\{(\w+)\}/
 # un fichier est migré, baissez-le au « reste N » qu'affiche cette spec.
 # Ligne sans texte à traduire (gabarit, erreur interne) : commentaire
 # `# i18n: <raison>` en fin de ligne, ignorée ici.
-private HARD_CODED_CEILING = 1144
+private HARD_CODED_CEILING = 1108
 private HARD_CODED_LINE    = /(STDERR\.puts|\bputs|\bprint|\bp\.on|raise [A-Za-z:]+\.new)\b.*"/
 
 private def source_files : Array(String)

@@ -11,7 +11,9 @@ module Beryl
     getter adapter : Adapter::Abstract
     getter host : Config::ResolvedHost
 
-    def initialize(@host : Config::ResolvedHost, @adapter : Adapter::Abstract)
+    # `ref_override` : référence imposée (option `--server-id`), à la place
+    # de celle de la fiche.
+    def initialize(@host : Config::ResolvedHost, @adapter : Adapter::Abstract, @ref_override : Adapter::ServerRef? = nil)
     end
 
     # Serveur d'une fiche résolue, avec l'adaptateur de `provider:` qui
@@ -19,8 +21,11 @@ module Beryl
     # fiche (option `--provider` des commandes).
     def self.for(host : Config::ResolvedHost, provider : String? = nil) : Server
       name = provider || host.provider || raise Adapter::NotDeclared.new(host.fqdn)
-      adapter = Adapter.for_host(name, host.kind) || raise Adapter::UnknownAdapter.new(name, Adapter.provider_names)
-      new(host, adapter)
+      if adapter = Adapter.for_host(name, host.kind)
+        return new(host, adapter)
+      end
+      raise Adapter::UnsupportedKind.new(name, host.kind, host.fqdn) if Adapter.provider_names.includes?(name)
+      raise Adapter::UnknownAdapter.new(name, Adapter.provider_names)
     end
 
     # Serveur nommé, résolu dans la configuration.
@@ -32,6 +37,14 @@ module Beryl
       @host.fqdn
     end
 
+    # Le même serveur, désigné par `value` chez l'hébergeur plutôt que par
+    # la fiche (serveur pas encore déclaré, option `--server-id`). `zone` :
+    # celle que l'on connaît, à défaut celle de la fiche.
+    def with_ref(value : String, zone : String? = nil) : Server
+      zone ||= compute("server_ref").server_ref(@host).try(&.zone)
+      Server.new(@host, @adapter, Adapter::ServerRef.new(@adapter.name, value, zone))
+    end
+
     def supports?(verb : String | Symbol) : Bool
       @adapter.supports?(verb)
     end
@@ -39,8 +52,9 @@ module Beryl
     # Référence du serveur chez l'hébergeur ; `MissingRef` si la fiche ne
     # la donne pas.
     def ref : Adapter::ServerRef
+      return @ref_override.not_nil! if @ref_override
       c = compute("server_ref")
-      c.server_ref(@host) || raise Adapter::MissingRef.new(@adapter.name, c.ref_field, fqdn)
+      c.server_ref(@host) || raise Adapter::MissingRef.new(@adapter.provider_name, c.ref_field, fqdn)
     end
 
     # Clé SSH du rescue déclarée dans la fiche ; nil si absente.
@@ -72,12 +86,29 @@ module Beryl
     def rescue!(ssh_key : Adapter::SshKeyRef? = nil) : Adapter::Task
       call("rescue!") do |c|
         key = ssh_key || c.rescue_key(@host) ||
-              raise Adapter::MissingRef.new(@adapter.name, "ssh_key_name", fqdn) # i18n: nom de champ
+              raise Adapter::MissingRef.new(@adapter.provider_name, "ssh_key_name", fqdn) # i18n: nom de champ
         c.rescue!(ref, key)
       end
     end
 
+    # Moyen d'entrer sur le rescue lancé par `task` ; nil s'il n'est pas
+    # encore connu (cf. `Adapter::Compute#rescue_access`).
+    def rescue_access(task : Adapter::Task) : Adapter::RescueAccess?
+      c = compute("rescue_access")
+      @adapter.guard { c.rescue_access(task) }
+    end
+
+    # Vrai si la fin d'une tâche prouve le redémarrage
+    # (cf. `Adapter::Compute#confirms_reboot?`).
+    def confirms_reboot? : Bool
+      compute("rescue!").confirms_reboot?
+    end
+
     # --- Facultatifs ---
+
+    def check_rescue_key!(public_key : String) : Nil
+      call("check_rescue_key!") { |c| c.check_rescue_key!(ref, public_key) }
+    end
 
     def edge_firewall(ip : String) : Adapter::FirewallState
       call("edge_firewall") { |c| c.edge_firewall(ip) }

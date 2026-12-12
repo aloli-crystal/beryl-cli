@@ -60,10 +60,15 @@ module Beryl::Adapter
       boot_disk!(ref)
     end
 
+    # Le rescue Dedibox s'ouvre à `sd-<id>`, par les clés du compte ; le
+    # mot de passe rendu par `prepare_rescue` sert à `sudo` pour promouvoir
+    # root. Un refus du redémarrage (`false`) n'arrête pas : l'API le
+    # renvoie parfois alors que le serveur redémarre bel et bien (constaté
+    # sur le terrain) ; la commande guette la chute de sshd, qui tranche.
     def rescue!(ref : ServerRef, ssh_key : SshKeyRef) : Task
-      client.servers.prepare_rescue(id(ref))
-      refused!(ref) unless client.servers.reboot(id(ref), reason: "beryl rescue")
-      task(ref, ref.value, context: "rescue")
+      creds = client.servers.prepare_rescue(id(ref))
+      client.servers.reboot(id(ref), reason: "beryl rescue")
+      task(ref, ref.value, context: "rescue", access: RescueAccess.new(creds.login, creds.password))
     end
 
     def ssh_keys : Array(Beryl::SshKeyInfo)
@@ -72,6 +77,11 @@ module Beryl::Adapter
 
     def task_state(task : Task) : TaskState
       client.servers.info(id(task.ref)).boot_mode == task.context ? TaskState::Done : TaskState::Running
+    end
+
+    # Le mode de démarrage change dès la demande, avant le redémarrage.
+    def confirms_reboot? : Bool
+      false
     end
 
     # --- Facultatifs ---

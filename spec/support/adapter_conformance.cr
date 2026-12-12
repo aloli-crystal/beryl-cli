@@ -66,6 +66,7 @@ end
 # Appel de chaque verbe facultatif de `Beryl::Server`, pour vérifier qu'un
 # verbe absent lève `Unsupported`.
 OPTIONAL_SERVER_CALLS = {
+  "check_rescue_key!"       => ->(s : Beryl::Server) { s.check_rescue_key!("ssh-ed25519 AAAA srv1@initech.example"); nil },
   "edge_firewall"           => ->(s : Beryl::Server) { s.edge_firewall("192.0.2.1"); nil },
   "edge_firewall!"          => ->(s : Beryl::Server) { s.edge_firewall!("192.0.2.1", true); nil },
   "os_install!"             => ->(s : Beryl::Server) { s.os_install!("freebsd"); nil },

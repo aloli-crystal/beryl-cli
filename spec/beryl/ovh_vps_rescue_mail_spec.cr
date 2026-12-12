@@ -1,6 +1,6 @@
-require "../../spec_helper"
-require "../../support/fake_ovh_transport"
-require "../../../src/beryl/cli/vps_rescue_mail"
+require "../spec_helper"
+require "../support/fake_ovh_transport"
+require "../../src/beryl/adapters/ovh_vps_rescue_mail"
 
 private SERVICE = "vps-0000.vps.ovh.ca"
 private TOKEN   = "abcdef0123456789abcdef"
@@ -14,15 +14,15 @@ private def stub_ids(transport, ids)
   transport.stub("GET", /\/email\/history$/, status: 200, body: ids.to_json)
 end
 
-private def mail_for(transport) : Beryl::CLI::VpsRescueMail
-  Beryl::CLI::VpsRescueMail.new(Beryl::Providers::Ovh.new(build_fake_ovh_client(transport)), SERVICE)
+private def mail_for(transport) : Beryl::Adapter::OvhVpsRescueMail
+  Beryl::Adapter::OvhVpsRescueMail.new(Beryl::Providers::Ovh.new(build_fake_ovh_client(transport)), SERVICE)
 end
 
 private def secret_requests(transport)
   transport.requests.select(&.url.ends_with?("/secret/retrieve"))
 end
 
-describe Beryl::CLI::VpsRescueMail do
+describe Beryl::Adapter::OvhVpsRescueMail do
   it "prend le dernier courriel de rescue de ce VPS et échange son lien contre le mot de passe" do
     transport = FakeOvhTransport.new
     stub_ids(transport, [1, 2, 3, 4])
@@ -57,7 +57,7 @@ describe Beryl::CLI::VpsRescueMail do
   it "droit d'API manquant : dit de régénérer la clé" do
     transport = FakeOvhTransport.new
     transport.stub("GET", /\/email\/history$/, status: 403, body: %({"message":"This call has not been granted"}))
-    expect_raises(Beryl::CLI::VpsRescueMail::Failed, /regen-credentials/) { mail_for(transport).remember_existing }
+    expect_raises(Beryl::Adapter::RescueFailed, /regen-credentials/) { mail_for(transport).remember_existing }
   end
 
   it "secret indisponible : échoue sans répéter l'identifiant" do
@@ -65,7 +65,7 @@ describe Beryl::CLI::VpsRescueMail do
     stub_ids(transport, [1])
     stub_mail(transport, 1, "[#{SERVICE}] Redémarrage en mode rescue [xx1-ovh]", "https://www.ovh.com/secret?id=#{TOKEN}")
     transport.stub("POST", /\/secret\/retrieve$/, status: 404, body: %({"message":"#{TOKEN} not found"}))
-    error = expect_raises(Beryl::CLI::VpsRescueMail::Failed, /indisponible/) { mail_for(transport).password }
+    error = expect_raises(Beryl::Adapter::RescueFailed, /indisponible/) { mail_for(transport).password }
     error.message.to_s.should_not contain(TOKEN)
   end
 
@@ -73,7 +73,7 @@ describe Beryl::CLI::VpsRescueMail do
     transport = FakeOvhTransport.new
     stub_ids(transport, [1])
     stub_mail(transport, 1, "[#{SERVICE}] Redémarrage en mode rescue [xx1-ovh]", "https://www.ovh.com/voir/#{TOKEN}?cle=abc")
-    error = expect_raises(Beryl::CLI::VpsRescueMail::Failed) { mail_for(transport).password }
+    error = expect_raises(Beryl::Adapter::RescueFailed) { mail_for(transport).password }
     error.message.to_s.should contain("https://www.ovh.com/voir/…?cle=…")
     error.message.to_s.should_not contain(TOKEN)
   end
@@ -85,11 +85,11 @@ describe Beryl::CLI::VpsRescueMail do
         "https://www.ovh.com/manager/#/secret?id=#{TOKEN}",
         "<a href=\"https://www.ovh.com/secret/#{TOKEN}\">lien</a>",
         "https://www.ovh.com/manager/#/secret/#{TOKEN}.",
-      ].each { |body| Beryl::CLI::VpsRescueMail.secret_id(body).should eq(TOKEN) }
+      ].each { |body| Beryl::Adapter::OvhVpsRescueMail.secret_id(body).should eq(TOKEN) }
     end
 
     it "ignore un lien qui n'est pas chez OVH" do
-      Beryl::CLI::VpsRescueMail.secret_id("https://ovh.com.example/secret?id=#{TOKEN}").should be_nil
+      Beryl::Adapter::OvhVpsRescueMail.secret_id("https://ovh.com.example/secret?id=#{TOKEN}").should be_nil
     end
   end
 end

@@ -9,10 +9,14 @@ adapter:
   missing_ref: "%{fqdn}: field `%{field}` missing from the host file, cannot identify the server at the hosting provider"
   not_declared: "%{fqdn}: no `provider:` in the host file (nor in its group or domain)"
   reboot_refused: "%{adapter}: the hosting provider refused to reboot server %{server}"
+  scaleway:
+    key_not_installed: "Scaleway: your local key is not among those server %{id} puts on its rescue (installation keys: %{keys}). Scaleway only puts there the keys given at installation. Fix with `beryl scaleway-reinstall <company>/%{id}` (reinstalls the system: new or disposable server only)"
+    no_install_keys: "Scaleway: server %{id} was not installed with SSH keys (empty `install.ssh_key_ids`): its rescue would be unreachable. Fix with `beryl scaleway-reinstall <company>/%{id}` (reinstalls the system: new or disposable server only)"
   task_failed: "%{adapter}: task %{id} failed at the hosting provider (server %{ref})"
   task_timeout: "%{adapter}: task %{id} not finished after %{minutes} min"
   unknown: "unknown hosting provider adapter \"%{name}\" (known: %{known})"
   unsupported: "%{adapter}: \"%{verb}\" not available at this hosting provider"
+  unsupported_kind: "%{fqdn}: beryl does not drive \"%{kind}\" machines at %{provider} yet"
 build-status:
   bench:
     read_failed: "beryl: cannot read %{host} (exit %{code}): %{message}"

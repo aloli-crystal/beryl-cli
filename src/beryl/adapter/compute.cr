@@ -37,7 +37,31 @@ module Beryl::Adapter
       ref_value(host, "ssh_key_name").try { |v| SshKeyRef.new(v) }
     end
 
+    # Moyen d'entrer sur le rescue lancé par `task` (cf. `RescueAccess`) ;
+    # nil s'il n'est pas encore connu (courriel pas encore arrivé) : la
+    # commande redemande. Par défaut, celui que porte la tâche, sinon root
+    # par clé.
+    def rescue_access(task : Task) : RescueAccess?
+      task.access || RescueAccess.new
+    end
+
+    # Vrai si la fin de la tâche prouve que le serveur a redémarré. Faux
+    # quand l'état suivi change dès la demande (mode de démarrage Dedibox,
+    # statut Scaleway) : la commande guette alors la chute de sshd, pour ne
+    # pas parler à l'ancien système.
+    def confirms_reboot? : Bool
+      true
+    end
+
     # --- Facultatifs ---
+
+    # Vérifie, avant tout redémarrage, que le rescue acceptera la clé
+    # publique donnée (`RescueFailed` sinon). Pour les hébergeurs qui
+    # posent sur le rescue des clés choisies ailleurs (Scaleway : celles de
+    # l'installation).
+    def check_rescue_key!(ref : ServerRef, public_key : String) : Nil
+      unsupported!("check_rescue_key!")
+    end
 
     def edge_firewall(ip : String) : FirewallState
       unsupported!("edge_firewall")
@@ -84,8 +108,8 @@ module Beryl::Adapter
     end
 
     # Construit une tâche rattachée à cet adaptateur.
-    protected def task(ref : ServerRef, id : String | Int, context : String? = nil) : Task
-      Task.new(self, id.to_s, ref, context)
+    protected def task(ref : ServerRef, id : String | Int, context : String? = nil, access : RescueAccess? = nil) : Task
+      Task.new(self, id.to_s, ref, context, access)
     end
 
     private def unsupported!(verb : String) : NoReturn

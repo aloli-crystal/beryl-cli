@@ -42,7 +42,6 @@ module Beryl::Adapter
     end
   end
 
-  # Tâche déclarée en échec par l'hébergeur.
   # L'hébergeur refuse : un redémarrage du serveur est déjà en cours
   # (commande relancée trop tôt). `task` est ce redémarrage : l'attendre,
   # puis redemander.
@@ -54,6 +53,12 @@ module Beryl::Adapter
     end
   end
 
+  # Le rescue est démarré mais on ne peut pas y entrer (mot de passe
+  # introuvable, clé locale absente des clés que l'hébergeur y pose…).
+  class RescueFailed < Error
+  end
+
+  # Tâche déclarée en échec par l'hébergeur.
   class TaskFailed < Error
     getter task : Task
 
@@ -75,6 +80,14 @@ module Beryl::Adapter
   class UnknownAdapter < Error
     def initialize(name : String, known : Array(String))
       super(I18n.t("adapter.unknown", name: name, known: known.join(", ")))
+    end
+  end
+
+  # L'hébergeur est connu, mais aucun adaptateur ne sert cette sorte de
+  # machine (`kind:`).
+  class UnsupportedKind < Error
+    def initialize(provider : String, kind : String, fqdn : String)
+      super(I18n.t("adapter.unsupported_kind", provider: provider, kind: kind, fqdn: fqdn))
     end
   end
 
