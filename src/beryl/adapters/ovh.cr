@@ -150,6 +150,12 @@ module Beryl::Adapter
       legacy.dedicated_server_names.map { |sn| ServerRef.new(name, sn) }
     end
 
+    # Tâche vRack : pas de commentaire lu.
+    def task_comment(task : Task) : String?
+      return if task.context
+      client.dedicated_servers.task(task.ref.value, task.id.to_i64).comment
+    end
+
     # Plus de renouvellement : OVH supprime le serveur à son échéance
     # (`renew.deleteAtExpiration`). Rien n'est remboursé ; la période en
     # cours et un engagement restent dus.

@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Commentaire de l'hébergeur sur une tâche en échec (0.7.23)
+
+* Verbe facultatif `task_comment` (OVH : champ `comment` de la tâche du
+  serveur) et `Task#comment`, lu en best-effort (affichage seulement).
+* `TaskFailed` cite le commentaire tel quel quand l'hébergeur en donne un
+  (`rescue`, `boot-hd`, `reboot`, `bootstrap`…), et `os-install` aussi :
+  la cause d'un échec n'est plus perdue depuis le passage par les
+  adaptateurs.
+
 === `beryl os-install` passe par les adaptateurs (0.7.22)
 
 * Étape 5 des adaptateurs, quatrième lot : `os-install` ne contient plus
@@ -22,8 +31,7 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
   étapes passent dans `Adapter::OvhOsInstall`. Un refus de l'hébergeur
   est une `Adapter::Refused`, affichée avant toute écriture.
 * Messages neutres : « catalogue de l'hébergeur », référence du serveur
-  au lieu du `service_name` OVH. Une tâche en échec renvoie aux étapes
-  affichées (le commentaire propre à OVH n'est plus lu).
+  au lieu du `service_name` OVH.
 
 === `beryl dns` : adresses relues chez l'hébergeur (0.7.21)
 

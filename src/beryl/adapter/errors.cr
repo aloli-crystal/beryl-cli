@@ -77,8 +77,9 @@ module Beryl::Adapter
   class TaskFailed < Error
     getter task : Task
 
-    def initialize(@task : Task)
-      super(I18n.t("adapter.task_failed", adapter: @task.adapter.name, id: @task.id, ref: @task.ref.value))
+    # `comment` : celui de l'hébergeur, cité tel quel s'il en donne un.
+    def initialize(@task : Task, comment : String? = nil)
+      super(comment ? I18n.t("adapter.task_failed_comment", adapter: @task.adapter.name, id: @task.id, ref: @task.ref.value, comment: comment) : I18n.t("adapter.task_failed", adapter: @task.adapter.name, id: @task.id, ref: @task.ref.value))
     end
   end
 

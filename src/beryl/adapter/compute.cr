@@ -150,6 +150,12 @@ module Beryl::Adapter
       unsupported!("servers")
     end
 
+    # Commentaire de l'hébergeur sur une tâche (cause d'un échec…), tel
+    # quel ; nil s'il n'en donne pas.
+    def task_comment(task : Task) : String?
+      unsupported!("task_comment")
+    end
+
     # Résilie le serveur : il n'est plus renouvelé et l'hébergeur le
     # supprime à son échéance. Réversible par `cancel_termination!` tant
     # que l'échéance n'est pas passée.

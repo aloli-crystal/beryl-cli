@@ -205,7 +205,11 @@ module Beryl::CLI::OsInstall
         return EXIT_OK
       end
       if state.failed?
-        STDERR.puts I18n.t("os-install.failed", host: host.fqdn, task: task.id)
+        if comment = task.comment
+          STDERR.puts I18n.t("os-install.failed_comment", host: host.fqdn, task: task.id, comment: comment)
+        else
+          STDERR.puts I18n.t("os-install.failed", host: host.fqdn, task: task.id)
+        end
         return EXIT_FAILED
       end
       if Time.instant > deadline

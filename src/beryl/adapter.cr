@@ -26,6 +26,7 @@ module Beryl::Adapter
     rescue_access
     reverse_dns!
     servers
+    task_comment
     terminate!
   ]
 

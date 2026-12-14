@@ -372,7 +372,7 @@ describe Beryl::Adapter::Ovh do
 
   it "relève ses verbes facultatifs" do
     Beryl::Adapter::Ovh.new.defined_verbs.should eq(
-      %w[billing cancel_termination! edge_firewall edge_firewall! find_by_ip os_images os_install! os_install_plan os_install_progress pending_task private_network_attach! private_networks provider_monitoring provider_monitoring! public_addresses reverse_dns! servers terminate!]
+      %w[billing cancel_termination! edge_firewall edge_firewall! find_by_ip os_images os_install! os_install_plan os_install_progress pending_task private_network_attach! private_networks provider_monitoring provider_monitoring! public_addresses reverse_dns! servers task_comment terminate!]
     )
   end
 
@@ -469,6 +469,19 @@ describe Beryl::Adapter::Ovh do
     bodies.first.should eq(JSON.parse(
       %({"renew":{"automatic":true,"deleteAtExpiration":true,"forced":false,"manualPayment":false,"period":1}})))
     bodies.last["renew"]["deleteAtExpiration"].as_bool.should be_false
+  end
+
+  it "cite le commentaire d'OVH sur une tâche en échec (TaskFailed, Task#comment)" do
+    h = OvhHarness.new
+    sn = Regex.escape(OVH_SN)
+    h.transport.stub("GET", /dedicated\/server\/#{sn}\/task\/77$/, status: 200,
+      body: %({"taskId":77,"function":"reinstallServer","status":"customerError","comment":"Aucun disque compatible"}))
+    with_adapter_host("ovh", h.ref_block) do |host|
+      task = Beryl::Adapter::Task.new(h.adapter.as(Beryl::Adapter::Compute), "77", Beryl::Server.new(host, h.adapter).ref)
+      task.comment.should eq "Aucun disque compatible"
+      ex = expect_raises(Beryl::Adapter::TaskFailed) { task.wait!(timeout: 1.second, interval: 0.seconds, sleeper: ADAPTER_SPEC_NO_WAIT) }
+      ex.message.not_nil!.should end_with "— Aucun disque compatible"
+    end
   end
 
   it "lit les adresses publiques : IPv4, bloc IPv6 routé et son adresse ::1" do

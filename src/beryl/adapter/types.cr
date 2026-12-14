@@ -167,6 +167,17 @@ module Beryl::Adapter
       a.is_a?(Abstract) ? a.guard { a.task_state(self) } : a.task_state(self)
     end
 
+    # Commentaire de l'hébergeur sur la tâche (cause d'un échec…), tel
+    # quel ; nil s'il n'en donne pas, ou s'il est illisible : il ne sert
+    # qu'à l'affichage.
+    def comment : String?
+      a = @adapter
+      return unless a.is_a?(Abstract) && a.supports?("task_comment")
+      a.guard { a.task_comment(self) }.presence
+    rescue Error
+      nil
+    end
+
     # Attend la fin de la tâche. Lève `TaskFailed` si l'hébergeur la
     # déclare en échec, `TaskTimeout` au-delà de `timeout`. `on_state` est
     # appelé à chaque changement d'état, le premier compris (journal).
@@ -183,7 +194,7 @@ module Beryl::Adapter
         on_state.try(&.call(current)) if current != last
         last = current
         return self if current.done?
-        raise TaskFailed.new(self) if current.failed?
+        raise TaskFailed.new(self, comment) if current.failed?
         raise TaskTimeout.new(self, timeout) if Time.instant >= deadline
         sleeper.call(interval)
       end
