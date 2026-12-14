@@ -53,7 +53,10 @@ module Beryl::Adapter
       reboot_to(ref, ScalewayApi::Endpoints::Baremetal::BootType::Normal, "ready")
     end
 
+    # Une référence sans zone (serveur désigné par son seul UUID) est
+    # cherchée dans toutes les zones.
     def inventory(ref : ServerRef) : Inventory
+      ref = zoned(ref)
       srv = client.baremetal.servers.get(ref.value, zone: ref.zone)
       v4 = srv.ips.find { |ip| !ip.address.includes?(':') }
       v6 = srv.ips.find(&.address.includes?(':'))
@@ -114,6 +117,44 @@ module Beryl::Adapter
         .try { |s| ServerRef.new(name, s.id, s.zone) }
     end
 
+    # Images de la zone du serveur, en noms courts (`debian_12`,
+    # `ubuntu_24.04`) : nom et version de l'OS Scaleway, en minuscules.
+    def os_images(ref : ServerRef) : Array(String)
+      oses(zoned(ref)).keys.sort
+    end
+
+    # Installation avec TOUTES les clés SSH du projet : Scaleway ne pose sur
+    # son rescue que les clés de l'installation. La tâche est finie quand le
+    # serveur revient à `ready`.
+    def os_install!(ref : ServerRef, request : OsInstall) : Task
+      ref = zoned(ref)
+      os = oses(ref)[request.image]? || raise Refused.new(I18n.t("adapter.scaleway.os_install.unknown_image", image: request.image))
+      keys = project_keys(request)
+      install = ScalewayApi::Endpoints::Baremetal::Install.new(os_id: os.id, hostname: request.hostname, ssh_key_ids: keys.map(&.id))
+      srv = client.baremetal.servers.install(server_id: ref.value, install: install, zone: ref.zone)
+      task(ref, srv.id, context: "ready")
+    end
+
+    # Lit les clés du projet (refus si la clé locale n'y est pas), sans rien
+    # écrire.
+    def os_install_plan(ref : ServerRef, request : OsInstall) : Array(String)
+      ref = zoned(ref)
+      keys = project_keys(request)
+      [
+        I18n.t("adapter.scaleway.os_install.keys", count: keys.size, names: keys.map(&.name).join(", ")),
+        I18n.t("adapter.scaleway.os_install.default_storage"),
+        "POST /baremetal/v1/zones/#{ref.zone}/servers/#{ref.value}/install", # i18n: format
+      ]
+    end
+
+    # État de l'installation (`install.status`), seule étape que Scaleway
+    # expose.
+    def os_install_progress(ref : ServerRef) : Array({String, String})
+      ref = zoned(ref)
+      status = client.baremetal.servers.get(ref.value, zone: ref.zone).raw.dig?("install", "status").try(&.as_s?)
+      status ? [{I18n.t("adapter.scaleway.os_install.step"), status}] : [] of {String, String}
+    end
+
     def servers : Array(ServerRef)
       client.baremetal.servers.list.map { |s| ServerRef.new(name, s.id, s.zone) }
     end
@@ -126,9 +167,36 @@ module Beryl::Adapter
       TaskState::Running
     end
 
+    # Nom court d'une image : nom et version, en minuscules, séparateurs
+    # ramenés à `_` (pur).
+    def self.image_slug(name : String, version : String?) : String
+      "#{name} #{version}".downcase.gsub(/[^a-z0-9.]+/, "_").strip('_')
+    end
+
     # Partie base64 d'une clé publique (`ssh-ed25519 <base64> commentaire`).
     def self.key_body(public_key : String) : String?
       public_key.strip.split(/\s+/)[1]?
+    end
+
+    # OS de la zone, par nom court.
+    private def oses(ref : ServerRef) : Hash(String, ScalewayApi::Endpoints::Baremetal::Os)
+      client.baremetal.oses.list(zone: ref.zone).to_h { |o| {self.class.image_slug(o.name, o.version), o} }
+    end
+
+    # Clés du projet ; refus si la fiche décrit des disques (beryl ne sait
+    # pas encore les traduire chez Scaleway), sans projet (`SCW_DEFAULT_PROJECT_ID`), sans clé,
+    # ou si la clé locale de la demande n'y est pas : le rescue serait
+    # injoignable.
+    private def project_keys(request : OsInstall) : Array(ScalewayApi::Endpoints::SshKey)
+      raise Refused.new(I18n.t("adapter.scaleway.os_install.pools")) unless request.pools.empty?
+      raise Refused.new(I18n.t("adapter.scaleway.os_install.no_project")) unless client.default_project_id.presence
+      keys = client.ssh_keys.list
+      raise Refused.new(I18n.t("adapter.scaleway.os_install.no_keys")) if keys.empty?
+      local = self.class.key_body(request.ssh_key)
+      if local && keys.none? { |k| self.class.key_body(k.public_key) == local }
+        raise Refused.new(I18n.t("adapter.scaleway.os_install.key_not_in_project", comment: request.ssh_key.split.last))
+      end
+      keys
     end
 
     private def reboot_to(ref : ServerRef, boot_type : ScalewayApi::Endpoints::Baremetal::BootType, expected : String,

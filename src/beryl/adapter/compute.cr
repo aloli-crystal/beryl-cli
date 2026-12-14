@@ -101,7 +101,8 @@ module Beryl::Adapter
       unsupported!("os_install!")
     end
 
-    # Lignes du plan d'installation (disques, requête), sans appel à l'API.
+    # Lignes du plan d'installation (disques, clés, requête) : rien n'est
+    # écrit chez l'hébergeur (il peut être lu).
     # Lève `Refused` comme `os_install!`.
     def os_install_plan(ref : ServerRef, request : OsInstall) : Array(String)
       unsupported!("os_install_plan")

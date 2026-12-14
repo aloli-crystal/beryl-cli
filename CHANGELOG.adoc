@@ -9,6 +9,24 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl scaleway-reinstall` passe par l'adaptateur Scaleway (0.7.24)
+
+* Étape 5 des adaptateurs, cinquième lot. L'adaptateur Scaleway sait
+  installer : `os_images` (images de la zone en noms courts, `debian_13`,
+  `ubuntu_24.04_lts`), `os_install!` (avec toutes les clés SSH du projet),
+  `os_install_plan`, `os_install_progress`. `beryl os-install` marche donc
+  aussi sur un serveur Scaleway en `os: linux`.
+* `scaleway-reinstall` reste une commande à part, avec ses garde-fous :
+  pas de fiche ni d'`os: linux` exigés (`<société>/<UUID>`), REINSTALL à
+  taper ; nouveau : un serveur `protected: true` est refusé, et la clé
+  locale doit être dans le projet (sinon le rescue serait injoignable),
+  vérifié dès l'essai à blanc.
+* Image : `--os-prefix`, sinon Debian, sinon Ubuntu, la plus récente du
+  préfixe. L'OS de l'installation précédente n'est plus repris par défaut.
+* Messages dans les locales ; plafond des textes en dur abaissé à 1058.
+* `Adapter::Scaleway#inventory` trouve la zone d'un serveur désigné par son
+  seul UUID.
+
 === Commentaire de l'hébergeur sur une tâche en échec (0.7.23)
 
 * Verbe facultatif `task_comment` (OVH : champ `comment` de la tâche du

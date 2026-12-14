@@ -39,6 +39,17 @@ adapter:
   scaleway:
     key_not_installed: "Scaleway : votre clé locale n'est pas parmi celles que le serveur %{id} pose sur son rescue (clés de l'installation : %{keys}). Scaleway n'y met que les clés posées à l'installation. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
     no_install_keys: "Scaleway : le serveur %{id} n'a pas été installé avec des clés SSH (`install.ssh_key_ids` vide) : son rescue serait injoignable. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
+    os_install:
+      default_storage: "disques : partitionnement par défaut de l'image"
+      key_not_in_project: "votre clé locale (%{comment}) n'est pas dans le projet Scaleway : ajoutez-la (console, Identity and Access Management, SSH keys), sinon le rescue serait injoignable"
+      keys:
+        one: "clés SSH : %{count} clé du projet (%{names})"
+        other: "clés SSH : les %{count} clés du projet (%{names})"
+      no_keys: "aucune clé SSH dans le projet Scaleway : ajoutez-en une avant de réinstaller, sinon le rescue serait injoignable"
+      no_project: "SCW_DEFAULT_PROJECT_ID manquant dans le coffre (`<société>.scaleway`) : il faut le projet pour lister ses clés SSH. C'est l'UUID dans l'adresse d'un projet de la console (console.scaleway.com/project/<UUID>/…), ou « Default Project ID » dans Organization, Settings"
+      pools: "`linux.zfs` : beryl ne sait pas encore demander ces disques à Scaleway (partitionnement par défaut de l'image seulement)"
+      step: "installation Scaleway"
+      unknown_image: "image %{image} inconnue dans la zone du serveur"
   task_failed: "%{adapter} : la tâche %{id} a échoué chez l'hébergeur (serveur %{ref})"
   task_failed_comment: "%{adapter} : la tâche %{id} a échoué chez l'hébergeur (serveur %{ref}) — %{comment}"
   task_timeout: "%{adapter} : la tâche %{id} n'est pas terminée au bout de %{minutes} min"
@@ -818,9 +829,34 @@ rescue:
     mail_forbidden: "la clé OVH de beryl ne peut pas lire les courriels du compte : beryl add-provider ovh --account=<société> --regen-credentials --apply"
     secret_unavailable: "mot de passe du rescue de %{service} indisponible chez OVH (lien expiré ou déjà consulté ?) : repassez le VPS en mode normal, puis relancez beryl rescue"
 scaleway-reinstall:
+  aborted: "beryl : abandon"
+  confirm: "Exécuter l'installation ? Tapez `REINSTALL` pour confirmer :"
+  dry_run: "DRY-RUN : rien n'est envoyé (--apply pour réinstaller)"
+  images: "  Images de la zone du serveur :"
+  missing_host: "beryl : hôte non précisé. USAGE : beryl scaleway-reinstall <host>"
+  next: "l'installation prend en général 10 à 15 minutes ; ensuite : beryl rescue %{target} --provider=scaleway"
+  no_image: "beryl : aucune image ne commence par « %{prefix} » dans la zone du serveur."
+  no_images: "  Aucune image listée dans cette zone (réponse vide)."
+  not_scaleway: "%{host} : provider %{provider}, pas un serveur Scaleway"
   option:
     non-interactive: "Pas de prompt de confirmation (à combiner avec --yes)"
-    os-prefix: "Slug OS Scaleway à installer (défaut : %{default_os_prefix})"
+    os-prefix: "Début du nom de l'image à installer (défaut : %{default_os_prefix})"
+  plan:
+    hostname: "nom d'hôte : %{hostname}"
+    image: "image : %{image}"
+    title: "Plan de réinstallation Scaleway : %{ref}"
+    warning: "ATTENTION : le disque va être entièrement ÉCRASÉ par l'installation Scaleway."
+  protected: "%{host} : serveur protégé (protected: true), rien n'est lancé"
+  retry: "  Relancez par exemple avec : beryl scaleway-reinstall %{target} --os-prefix=%{prefix}"
+  shortcut: "id=%{id} → IP %{ip} (zone %{zone}) (lu chez Scaleway)"
+  started: "installation lancée sur %{ref} (serveur %{task})"
+  usage: |-
+    USAGE : beryl scaleway-reinstall <host> [options]
+
+    Réinstalle un serveur Elastic Metal Scaleway avec les clés SSH
+    actuellement déclarées dans le projet. DESTRUCTIF : le système installé
+    sur le disque est écrasé. À n'utiliser que sur un serveur neuf ou dont le
+    contenu peut être perdu.
 scan:
   option:
     apply: "Applique : écrit le host.yml (chemin auto), puis propose le DNS (sinon : dry-run, prévisualise sans rien modifier)"
