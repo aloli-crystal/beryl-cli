@@ -9,6 +9,14 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Zone vRack : serveurs hors vRack écartés (0.7.18)
+
+* Un serveur sans IP vRack d'un domaine dont le `_defaults.yml` pose
+  `vrack-interface: { ip: "{{ vrack_ip }}" }` (VPS, hôte Linux) prenait ce
+  gabarit pour son IP : il entrait dans la zone interne avec un
+  `local-data-ptr` illisible, unbound refusait la configuration et ne
+  redémarrait plus sur le bastion. Le gabarit n'est plus pris pour une IP.
+
 === Alias de service dans la zone vRack (0.7.17)
 
 * `vrack.aliases` dans la fiche (liste YAML ou chaîne à virgules) : noms de

@@ -378,6 +378,15 @@ describe Beryl::Config::ResolvedHost do
     rh.ssh_host_is_provider_name?.should be_false
   end
 
+  # Sans IP, le host est écarté de la zone vRack (`VrackZone.peers`) ; avant
+  # 0.7.18, le gabarit y entrait tel quel et cassait unbound sur les bastions.
+  it "vrack-interface en gabarit ({{ vrack_ip }}) → aucune IP vRack" do
+    rh = Beryl::Config::Root.load(fixture("ssh-host-override")).resolve("outsider")
+    rh.vrack_ips.should be_empty
+    rh.vrack_ip.should be_nil
+    rh.hidden?.should be_false
+  end
+
   it "passe `proxy_jump:` à ssh via un ProxyCommand vers le bastion vRack" do
     rh = Beryl::Config::Root.load(fixture("ssh-host-override")).resolve("clientvm")
     rh.proxy_jump.should eq("deploy@bastion.example.net")

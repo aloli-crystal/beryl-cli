@@ -914,7 +914,10 @@ module Beryl::Config
       arr.each do |entry|
         args = entry.as_h?.try(&.[YAML::Any.new("vrack-interface")]?).try(&.as_h?)
         next unless args
-        if ip = args[YAML::Any.new("ip")]?.try(&.as_s?)
+        # Un gabarit (`ip: "{{ vrack_ip }}"`, posé par le `_defaults.yml` d'un
+        # domaine) renvoie à la valeur cherchée ici : ce n'est pas une IP. Le
+        # host n'en a alors aucune (serveur hors vRack du même domaine).
+        if (ip = args[YAML::Any.new("ip")]?.try(&.as_s?)) && !ip.includes?("{{")
           return ip
         end
       end

@@ -1,0 +1,6 @@
+provider: local
+user: admin
+# Serveur hors vRack d'un domaine dont le `_defaults.yml` pose
+# `vrack-interface` en gabarit : aucune IP vRack.
+apply_recipes:
+  - vrack-interface: { iface: auto, ip: "{{ vrack_ip }}", netmask: 255.255.255.0 }
