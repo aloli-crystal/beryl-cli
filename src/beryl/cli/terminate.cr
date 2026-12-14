@@ -3,7 +3,6 @@ require "./scope"
 require "./option_errors"
 require "../config"
 require "./adapter_scope"
-require "./credentials"
 require "./info"
 require "../i18n"
 
@@ -96,7 +95,7 @@ module Beryl::CLI::Terminate
       code = EXIT_API_ERROR unless change(server, undo)
     end
     code
-  rescue ex : Beryl::CLI::Credentials::MissingCredentials
+  rescue ex : Beryl::Adapter::AuthError
     STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   end

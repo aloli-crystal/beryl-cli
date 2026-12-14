@@ -3,7 +3,6 @@ require "./scope"
 require "./option_errors"
 require "../config"
 require "./adapter_scope"
-require "./credentials"
 require "../i18n"
 
 # Sous-commande `beryl firewall <portée> [on|off] [--apply] [--debug]` :
@@ -75,7 +74,7 @@ module Beryl::CLI::Firewall
     end
     puts "\n#{I18n.t("firewall.apply_hint", scope: scope, state: wanted)}" if wanted && dry_run
     code
-  rescue ex : Beryl::CLI::Credentials::MissingCredentials
+  rescue ex : Beryl::Adapter::AuthError
     STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   end

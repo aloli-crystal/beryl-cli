@@ -3,7 +3,6 @@ require "./scope"
 require "./option_errors"
 require "api-ovh/ovh_api"
 require "../config"
-require "./credentials"
 require "../i18n"
 
 # Sous-commande `beryl ovh-credentials <société>[,…] [--apply]` : révoque
@@ -95,7 +94,7 @@ module Beryl::CLI::OvhCredentials
   # essai à blanc). Faux sur erreur.
   private def revoke_account(root : Beryl::Config::Root, account : String, dry_run : Bool) : Bool
     root.env_file.apply_all_to_env(account, overwrite: true)
-    client = Beryl::CLI::Credentials.ovh_client
+    client = Beryl::Adapter::Ovh.new.client
     current = client.auth.current_credential
     puts I18n.t("ovh-credentials.kept", account: account, id: current.credential_id.to_s, application: current.application_id.to_s)
     old = others(client, current)
@@ -119,7 +118,7 @@ module Beryl::CLI::OvhCredentials
       end
     end
     ok
-  rescue ex : Beryl::CLI::Credentials::MissingCredentials
+  rescue ex : Beryl::Adapter::AuthError
     STDERR.puts I18n.t("ovh-credentials.no_key", account: account, message: ex.message)
     false
   rescue ex : OvhApi::Error

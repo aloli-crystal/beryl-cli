@@ -1,3 +1,4 @@
+require "api-dedibox/dedibox_api"
 require "../adapter"
 require "../providers"
 
@@ -15,7 +16,8 @@ module Beryl::Adapter
 
     adapter :dedibox, "Scaleway Dedibox"
     api_error DediboxApi::ApiError
-    client(DediboxApi::Client) { Beryl::CLI::Credentials.dedibox_client }
+    # Jeton Bearer (console.online.net → API).
+    client(DediboxApi::Client) { DediboxApi::Client.new(token: required_env("DEDIBOX_TOKEN")) }
     server_ref :server_id
 
     # --- Identifiants : ceux du provider, source unique ---

@@ -1,4 +1,4 @@
-require "../cli/credentials"
+require "api-dedibox/dedibox_api"
 
 module Beryl::Providers
   # Provider Dedibox / Online.net pour beryl. Les serveurs sont
@@ -16,7 +16,7 @@ module Beryl::Providers
   #
   # Le client Dedibox est injectable via le constructeur pour les
   # tests. En production, on laisse le défaut et `client` résout à
-  # la demande via `Credentials.dedibox_client`.
+  # la demande par l'adaptateur (`Beryl::Adapter::Dedibox#client`).
   class Dedibox < Beryl::Provider
     include Beryl::ComputeProvider
 
@@ -24,7 +24,7 @@ module Beryl::Providers
     end
 
     private def client : DediboxApi::Client
-      @injected_client || Beryl::CLI::Credentials.dedibox_client
+      @injected_client || Beryl::Adapter::Dedibox.new.client
     end
 
     def name : String

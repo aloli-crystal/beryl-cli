@@ -1,3 +1,4 @@
+require "api-ovh/ovh_api"
 require "../adapter"
 require "../providers"
 require "./ovh_firewall"
@@ -16,7 +17,18 @@ module Beryl::Adapter
     include Compute
     include Dns
 
-    client(OvhApi::Client) { Beryl::CLI::Credentials.ovh_client }
+    # Client signé (HMAC) : clés de l'application et consumer key, point
+    # d'entrée `OVH_ENDPOINT` (défaut : eu).
+    client(OvhApi::Client) do
+      endpoint = optional_env("OVH_ENDPOINT") || "eu"
+      OvhApi::Client.new(
+        application_key: required_env("OVH_APPLICATION_KEY"),
+        application_secret: required_env("OVH_APPLICATION_SECRET"),
+        consumer_key: required_env("OVH_CONSUMER_KEY"),
+        endpoint: Beryl::Providers::Ovh.endpoint_symbol(endpoint) ||
+                  raise(Error.new(I18n.t("adapter.ovh.bad_endpoint", endpoint: endpoint.inspect))),
+      )
+    end
 
     # Erreurs de l'API traduites en `ApiError` ; un refus faute de droits
     # de la clé (« not been granted ») en `Forbidden`, pour que la commande

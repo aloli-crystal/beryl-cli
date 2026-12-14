@@ -4,7 +4,6 @@ require "./option_errors"
 require "../config"
 require "../zone"
 require "../adapters"
-require "./credentials"
 require "./info"
 require "../apply/primitives/netif6"
 require "../i18n"
@@ -101,7 +100,7 @@ module Beryl::CLI::DnsPurge
       puts "\n#{I18n.t("dns.purge.apply_hint", scope: scope, zone_arg: zone_arg, name_arg: name_arg)}"
     end
     code
-  rescue ex : Beryl::CLI::Credentials::MissingCredentials | Beryl::Adapter::UnknownAdapter
+  rescue ex : Beryl::Adapter::AuthError | Beryl::Adapter::UnknownAdapter
     STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   end

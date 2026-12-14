@@ -9,6 +9,18 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Clients d'API construits par les adaptateurs (0.7.33)
+
+* Étape 6 des adaptateurs, lot 8. `Beryl::CLI::Credentials` est retiré :
+  chaque adaptateur construit son client d'après ses propres identifiants
+  (`required_env` / `optional_env`), lus dans le `.env` du compte ou dans
+  `env=`. Avant, le client lisait l'ENV du processus et ignorait `env=`.
+* Identifiant absent : `Adapter::AuthError` (qui nomme la variable et
+  renvoie à `beryl init`) au lieu de `Credentials::MissingCredentials` ;
+  mêmes codes de sortie. `OVH_ENDPOINT` inconnu : refus clair.
+* Les fournisseurs historiques (`Beryl::Providers::*`) et
+  `ovh-credentials` prennent le client de l'adaptateur.
+
 === `beryl scan --dns` par les adaptateurs (0.7.32)
 
 * Étape 6 des adaptateurs, lot 7 (dernier de `scan`). `scan --dns` passe

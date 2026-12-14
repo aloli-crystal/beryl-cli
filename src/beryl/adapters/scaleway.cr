@@ -1,3 +1,4 @@
+require "api-scaleway/scaleway_api"
 require "../adapter"
 require "../providers"
 
@@ -16,7 +17,14 @@ module Beryl::Adapter
 
     UUID_RX = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
     api_error ScalewayApi::Error
-    client(ScalewayApi::Client) { Beryl::CLI::Credentials.scaleway_client }
+    # Clé secrète ; zone et projet par défaut facultatifs.
+    client(ScalewayApi::Client) do
+      ScalewayApi::Client.new(
+        secret_key: required_env("SCW_SECRET_KEY"),
+        default_zone: optional_env("SCW_DEFAULT_ZONE") || ScalewayApi::DEFAULT_ZONE,
+        default_project_id: optional_env("SCW_DEFAULT_PROJECT_ID"),
+      )
+    end
 
     # --- Identifiants : ceux du provider, source unique ---
 

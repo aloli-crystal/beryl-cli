@@ -1,15 +1,15 @@
-require "../cli/credentials"
+require "api-ovh/ovh_api"
 require "../cli/dns_setup"
 require "../i18n"
 
 module Beryl::Providers
   # Provider OVHcloud pour beryl. Encapsule la détection des credentials
-  # (via `Beryl::CLI::Credentials.ovh_client`) et le listing des clés
+  # (client de l'adaptateur `Beryl::Adapter::Ovh`) et le listing des clés
   # SSH enregistrées dans le compte.
   #
   # Le client OVH est injectable via le constructeur pour les tests.
   # En production, on laisse le défaut `nil` et `client` résout à
-  # la demande via `Credentials.ovh_client`.
+  # la demande par l'adaptateur (`Beryl::Adapter::Ovh#client`).
   class Ovh < Beryl::Provider
     include Beryl::DnsProvider
     include Beryl::ComputeProvider
@@ -18,7 +18,7 @@ module Beryl::Providers
     end
 
     private def client : OvhApi::Client
-      @injected_client || Beryl::CLI::Credentials.ovh_client
+      @injected_client || Beryl::Adapter::Ovh.new.client
     end
 
     def name : String
@@ -722,7 +722,7 @@ module Beryl::Providers
       temp_client = OvhApi::Client.new(
         application_key: app_key,
         application_secret: app_secret,
-        endpoint: endpoint_symbol(endpoint),
+        endpoint: self.class.endpoint_symbol(endpoint) || raise(I18n.t("adapter.ovh.bad_endpoint", endpoint: endpoint.inspect)),
       )
       result = temp_client.auth.request_consumer_key(rules)
 
@@ -777,7 +777,7 @@ module Beryl::Providers
         application_key: app_key,
         application_secret: app_secret,
         consumer_key: consumer_key,
-        endpoint: endpoint_symbol(endpoint),
+        endpoint: self.class.endpoint_symbol(endpoint) || raise(I18n.t("adapter.ovh.bad_endpoint", endpoint: endpoint.inspect)),
       )
     end
 
@@ -811,7 +811,7 @@ module Beryl::Providers
     # `OvhApi::Client`. Les String pures sont interprétées comme
     # URLs par le shard, donc on doit mapper explicitement les noms
     # courts vers leurs symboles.
-    private def endpoint_symbol(endpoint : String) : Symbol
+    def self.endpoint_symbol(endpoint : String) : Symbol?
       case endpoint
       when "eu"            then :eu
       when "ca"            then :ca
@@ -820,8 +820,6 @@ module Beryl::Providers
       when "kimsufi_ca"    then :kimsufi_ca
       when "soyoustart_eu" then :soyoustart_eu
       when "soyoustart_ca" then :soyoustart_ca
-      else
-        raise "OVH_ENDPOINT invalide : #{endpoint.inspect} (eu|ca|us|kimsufi_*|soyoustart_*)"
       end
     end
 

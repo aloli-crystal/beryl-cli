@@ -11,6 +11,7 @@ adapter:
   missing_ref: "%{fqdn} : champ `%{field}` absent de la fiche, impossible de désigner le serveur chez l'hébergeur"
   not_declared: "%{fqdn} : aucun `provider:` dans la fiche (ni dans son groupe ou son domaine)"
   ovh:
+    bad_endpoint: "OVH_ENDPOINT invalide : %{endpoint} (eu|ca|us|kimsufi_eu|kimsufi_ca|soyoustart_eu|soyoustart_ca)"
     debug:
       empty: "← (réponse vide)"
       error: "← erreur : %{message}"

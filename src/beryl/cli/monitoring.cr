@@ -3,7 +3,6 @@ require "./scope"
 require "./option_errors"
 require "../config"
 require "./adapter_scope"
-require "./credentials"
 require "./info"
 require "../i18n"
 
@@ -62,7 +61,7 @@ module Beryl::CLI::Monitoring
     end
     puts "\n#{I18n.t("monitoring.apply_hint", scope: scope, state: state)}" if state && dry_run
     code
-  rescue ex : Beryl::CLI::Credentials::MissingCredentials
+  rescue ex : Beryl::Adapter::AuthError
     STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   end

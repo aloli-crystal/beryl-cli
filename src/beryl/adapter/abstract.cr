@@ -102,6 +102,17 @@ module Beryl::Adapter
       env_value(spec.name).presence || spec.default || raise AuthError.new(name, spec.name)
     end
 
+    # Variable d'identifiant de l'hébergeur (`.env` du compte, ou `env=`),
+    # pour construire le client : `AuthError` si elle manque.
+    protected def required_env(var : String) : String
+      env_value(var).presence || raise AuthError.new(name, var)
+    end
+
+    # Variable d'identifiant facultative ; nil si absente ou vide.
+    protected def optional_env(var : String) : String?
+      env_value(var).presence
+    end
+
     # Exécute un appel à l'API en traduisant ses erreurs en `ApiError`.
     # Redéfini par la macro `api_error`.
     def guard(&)

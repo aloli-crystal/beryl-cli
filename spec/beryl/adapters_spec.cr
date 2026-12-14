@@ -762,3 +762,29 @@ describe Beryl::Adapter::Dedibox do
     end
   end
 end
+
+describe "Beryl::Adapter — client construit d'après les identifiants de l'adaptateur" do
+  it "identifiant absent : AuthError, qui nomme la variable" do
+    ovh = Beryl::Adapter::Ovh.new
+    ovh.env = {"OVH_APPLICATION_KEY" => "ak"}
+    expect_raises(Beryl::Adapter::AuthError, /OVH_APPLICATION_SECRET/) { ovh.client }
+    dedibox = Beryl::Adapter::Dedibox.new
+    dedibox.env = {} of String => String
+    expect_raises(Beryl::Adapter::AuthError, /DEDIBOX_TOKEN/) { dedibox.client }
+  end
+
+  it "point d'entrée OVH inconnu : refus clair" do
+    ovh = Beryl::Adapter::Ovh.new
+    ovh.env = {"OVH_APPLICATION_KEY" => "ak", "OVH_APPLICATION_SECRET" => "as", "OVH_CONSUMER_KEY" => "ck", "OVH_ENDPOINT" => "mars"}
+    expect_raises(Beryl::Adapter::Error, /OVH_ENDPOINT invalide : "mars"/) { ovh.client }
+  end
+
+  it "identifiants présents (env= du compte, pas l'ENV du processus) : client construit" do
+    scw = Beryl::Adapter::Scaleway.new
+    scw.env = {"SCW_SECRET_KEY" => "sk"}
+    scw.client.should be_a(ScalewayApi::Client)
+    dedibox = Beryl::Adapter::Dedibox.new
+    dedibox.env = {"DEDIBOX_TOKEN" => "tk"}
+    dedibox.client.should be_a(DediboxApi::Client)
+  end
+end

@@ -1,4 +1,4 @@
-require "../cli/credentials"
+require "api-scaleway/scaleway_api"
 
 module Beryl::Providers
   # Provider Scaleway Elastic Metal pour beryl. Les clés SSH sont
@@ -8,7 +8,7 @@ module Beryl::Providers
   #
   # Le client Scaleway est injectable via le constructeur pour les
   # tests. En production, on laisse le défaut et `client` résout à la
-  # demande via `Credentials.scaleway_client`.
+  # demande par l'adaptateur (`Beryl::Adapter::Scaleway#client`).
   class Scaleway < Beryl::Provider
     include Beryl::ComputeProvider
 
@@ -16,7 +16,7 @@ module Beryl::Providers
     end
 
     private def client : ScalewayApi::Client
-      @injected_client || Beryl::CLI::Credentials.scaleway_client
+      @injected_client || Beryl::Adapter::Scaleway.new.client
     end
 
     def name : String
