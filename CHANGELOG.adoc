@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `build-status --bench` : passage en cours pris pour un passage arrêté (0.7.30)
+
+* Journal du banc dont la dernière ligne n'a pas de retour à la ligne
+  (`freebsd-update` pendant la création d'une jail : « Applying
+  patches... ») : le repère `@@RUNNING` s'y collait, le passage en cours
+  était affiché « au repos » et « arrêté avant sa fin ». La lecture
+  ajoute un retour à la ligne après chaque fichier lu.
+* Lignes du journal coupées à 160 caractères (« … ») : la barre de
+  progression de `freebsd-update` tient sur une ligne de plusieurs
+  milliers de caractères.
+
 === Banc poudriere : journaux de testport dans `logs.tar.gz` (0.7.29)
 
 * Les journaux de `poudriere testport` étaient cherchés sous

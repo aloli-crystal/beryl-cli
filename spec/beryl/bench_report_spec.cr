@@ -173,6 +173,30 @@ describe Beryl::BenchReport do
     Beryl::BenchReport.render("h", r.now, r.benches).should_not contain("arrêté avant sa fin")
   end
 
+  it "remote_script : un retour à la ligne après chaque fichier (dernière ligne sans \\n)" do
+    s = Beryl::BenchReport.remote_script
+    s.should contain("tail -n 5 \"$d/log\"; echo; }")
+    s.should contain("cat \"$b/summary\"; echo; }")
+    s.should contain("cat \"$d/summary\"; echo; }")
+  end
+
+  it "parse : journal sans \\n final (freebsd-update en cours) → passage en cours reconnu, ligne coupée" do
+    # Sortie réelle (fondor, 14 déc. 2026) une fois le `echo` ajouté.
+    progress = "Fetching 2063 patches." + (10..2060).step(10).map { |n| "...#{n}" }.join + ". done."
+    text = "@@NOW 1797249500\n@@BENCH papilip\n@@LOG 1797249480\nInspecting system... done.\n#{progress}\n" \
+           "Applying patches... \n@@RUNNING 1797249426\n@@SUMMARY 1797245000\nbanc papilip : x\n== b @ 1234567ab\nOK 15.1 www/y\n\n@@STATUS\n@@END\n"
+    r = Beryl::BenchReport.parse(text)
+    b = r.benches.first
+    b.running?.should be_true
+    b.last_pass_unfinished?.should be_false
+    out = Beryl::BenchReport.render("h", r.now, r.benches)
+    out.should contain("PASSAGE EN COURS")
+    out.should_not contain("arrêté avant sa fin")
+    out.should contain("    Applying patches...")
+    out.lines.max_of(&.size).should be <= Beryl::BenchReport::LINE_MAX + 4
+    out.should contain("…\n")
+  end
+
   it "render : aucun banc" do
     Beryl::BenchReport.render("h", 0, [] of Beryl::BenchReport::Bench).should contain("Aucun banc trouvé")
   end

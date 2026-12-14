@@ -25,6 +25,16 @@ module Beryl::BenchReport
   # création des jails…).
   TAIL_LINES = 5
 
+  # Longueur affichée d'une ligne du journal : les barres de progression
+  # (`freebsd-update` : « Fetching 2063 patches.....10....20… ») tiennent
+  # sur une seule ligne de plusieurs milliers de caractères.
+  LINE_MAX = 160
+
+  # Ligne coupée à LINE_MAX caractères, « … » ajouté si coupée. Pur.
+  def clip(line : String) : String
+    line.size > LINE_MAX ? "#{line[0, LINE_MAX - 1]}…" : line
+  end
+
   # Repère écrit par le script du banc avant chaque testport.
   MARK = /\Atestport (?<origin>\S+) sur (?<jail>\S+) \((?<at>[^)]*)\)\z/
 
@@ -95,7 +105,7 @@ module Beryl::BenchReport
       for d in #{root}/*/; do
         [ -f "$d/run.sh" ] || continue
         echo "@@BENCH $(basename "$d")"
-        [ -f "$d/log" ] && { echo "@@LOG $(mtime "$d/log")"; tail -n #{TAIL_LINES} "$d/log"; }
+        [ -f "$d/log" ] && { echo "@@LOG $(mtime "$d/log")"; tail -n #{TAIL_LINES} "$d/log"; echo; }
         if [ -f "$d/lock" ]; then
           echo "@@RUNNING $(mtime "$d/lock")"
           for b in "$d"/branches/*/; do
@@ -103,10 +113,10 @@ module Beryl::BenchReport
             echo "@@BRANCH $(cat "$b/branch" 2>/dev/null) $(cat "$b/commit" 2>/dev/null)"
             start=$(grep -an '^testport ' "$b/run.log" | tail -n 1 | cut -d: -f1)
             [ -n "$start" ] && tail -n +"$start" "$b/run.log" | grep -aE #{pattern}
-            [ -s "$b/summary" ] && { echo "@@BRANCHSUM"; cat "$b/summary"; }
+            [ -s "$b/summary" ] && { echo "@@BRANCHSUM"; cat "$b/summary"; echo; }
           done
         fi
-        [ -f "$d/summary" ] && { echo "@@SUMMARY $(mtime "$d/summary")"; cat "$d/summary"; }
+        [ -f "$d/summary" ] && { echo "@@SUMMARY $(mtime "$d/summary")"; cat "$d/summary"; echo; }
       done
       echo '@@STATUS'
       poudriere status -H -f -l 2>/dev/null
@@ -231,11 +241,11 @@ module Beryl::BenchReport
           h.render_body(io, cur, all, sort)
         elsif b.running? && !b.log_tail.empty?
           io << "\n  " << I18n.t("build-status.bench.last_lines", path: "#{Beryl::Apply::PoudriereTestport.state_dir(b.name)}/log") << '\n'
-          b.log_tail.each { |l| io << "    " << l << '\n' }
+          b.log_tail.each { |l| io << "    " << clip(l) << '\n' }
         elsif b.last_pass_unfinished?
           io << "\n  " << I18n.t("build-status.bench.last_pass_unfinished", date: h.date(b.log_mtime, location),
             path: "#{Beryl::Apply::PoudriereTestport.state_dir(b.name)}/log") << '\n'
-          b.log_tail.each { |l| io << "    " << l << '\n' }
+          b.log_tail.each { |l| io << "    " << clip(l) << '\n' }
         end
         if b.running? && !b.branch_summary.empty?
           io << "\n  " << I18n.t("build-status.bench.branch_results") << '\n'
