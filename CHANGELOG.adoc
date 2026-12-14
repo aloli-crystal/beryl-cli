@@ -9,6 +9,21 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Raccourci `<société>/<ID>` par les adaptateurs (0.7.26)
+
+* Étape 6 des adaptateurs (nettoyage), premier lot. Le raccourci de
+  `rescue`, `scan` et `scaleway-reinstall` ne connaît plus les clients
+  d'API : l'adaptateur reconnaît la forme de l'identifiant
+  (`ref_from_id` : UUID Scaleway, entier Dedibox ; aucun chez OVH),
+  complète la référence (`located` : zone Scaleway, cherchée dans toutes
+  les zones) et donne l'IP par son inventaire.
+* `rescue` : les trois fabriques de clients (`ovh_client_factory`…) sont
+  remplacées par une fabrique d'adaptateur (`fresh`).
+* Messages : `provider-shortcut.no_ip` et `.resolved` remplacent les
+  messages propres à chaque hébergeur ; « UUID introuvable dans les
+  zones » passe dans l'adaptateur Scaleway. Plafond des textes en dur à
+  1055.
+
 === `beryl vrack` passe par les adaptateurs (0.7.25)
 
 * Étape 5 des adaptateurs, dernier lot : `beryl vrack` demande à

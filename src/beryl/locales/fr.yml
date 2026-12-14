@@ -41,6 +41,7 @@ adapter:
   scaleway:
     key_not_installed: "Scaleway : votre clé locale n'est pas parmi celles que le serveur %{id} pose sur son rescue (clés de l'installation : %{keys}). Scaleway n'y met que les clés posées à l'installation. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
     no_install_keys: "Scaleway : le serveur %{id} n'a pas été installé avec des clés SSH (`install.ssh_key_ids` vide) : son rescue serait injoignable. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
+    not_found: "Scaleway UUID %{id} : introuvable dans les zones connues (%{zones})"
     os_install:
       default_storage: "disques : partitionnement par défaut de l'image"
       key_not_in_project: "votre clé locale (%{comment}) n'est pas dans le projet Scaleway : ajoutez-la (console, Identity and Access Management, SSH keys), sinon le rescue serait injoignable"
@@ -778,9 +779,8 @@ prep-rescue:
     pubkey: "Fichier de clé publique SSH (défaut : %{default_pubkey})"
     public: "Raccourci pour --bind 0.0.0.0 (exposer à internet)"
 provider-shortcut:
-  dedibox_no_ip: "Dedibox %{id} : aucune IP publique trouvée via l'API"
-  scaleway_no_ip: "Scaleway UUID %{id} : trouvé dans la zone %{zone}, mais aucune IP attachée"
-  scaleway_not_found: "Scaleway UUID %{id} : introuvable dans les zones connues (%{zones})"
+  no_ip: "%{provider} %{id} : aucune IP publique déclarée par l'hébergeur"
+  resolved: "%{provider} : id=%{id} → IP %{ip}%{zone} (lu chez l'hébergeur)"
 reboot:
   option:
     hard: "Reboot via API hébergeur (power cycle). Marche même si sshd ne répond plus."
@@ -850,7 +850,6 @@ scaleway-reinstall:
     warning: "ATTENTION : le disque va être entièrement ÉCRASÉ par l'installation Scaleway."
   protected: "%{host} : serveur protégé (protected: true), rien n'est lancé"
   retry: "  Relancez par exemple avec : beryl scaleway-reinstall %{target} --os-prefix=%{prefix}"
-  shortcut: "id=%{id} → IP %{ip} (zone %{zone}) (lu chez Scaleway)"
   started: "installation lancée sur %{ref} (serveur %{task})"
   usage: |-
     USAGE : beryl scaleway-reinstall <host> [options]

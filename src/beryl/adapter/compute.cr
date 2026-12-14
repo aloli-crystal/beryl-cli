@@ -31,6 +31,21 @@ module Beryl::Adapter
     # État d'une tâche lancée par cet adaptateur.
     abstract def task_state(task : Task) : TaskState
 
+    # Référence d'un serveur désigné par son seul identifiant chez
+    # l'hébergeur (raccourci `<société>/<ID>`), sans appel à l'API ; nil si
+    # `id` n'en a pas la forme, ou si l'hébergeur n'a pas de tel raccourci
+    # (le nom du serveur suffit).
+    def ref_from_id(id : String) : ServerRef?
+      nil
+    end
+
+    # Référence complétée de ce que l'hébergeur exige en plus de
+    # l'identifiant (zone…), quitte à le lui demander. Par défaut, telle
+    # quelle.
+    def located(ref : ServerRef) : ServerRef
+      ref
+    end
+
     # Clé SSH du rescue lue dans la fiche (`<adaptateur>.ssh_key_name`).
     # Un adaptateur qui la range ailleurs redéfinit cette méthode.
     def rescue_key(host : Beryl::Config::ResolvedHost) : SshKeyRef?

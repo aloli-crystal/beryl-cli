@@ -222,14 +222,11 @@ module Beryl::CLI::Scan
     scaleway_zone_override : String? = nil
     if (po = provider_override) && (acct = account_hint)
       root.env_file.apply_all_to_env(acct, overwrite: true)
-      resolved = Beryl::CLI::ProviderShortcut.resolve(
-        host_name, po,
-        dedibox_factory: -> { Beryl::CLI::Credentials.dedibox_client },
-        scaleway_factory: -> { Beryl::CLI::Credentials.scaleway_client },
-      )
+      registered = Beryl::Adapter.find(po) || raise Beryl::Adapter::UnknownAdapter.new(po, Beryl::Adapter.names)
+      shortcut = registered.class.new
+      resolved = Beryl::CLI::ProviderShortcut.resolve(host_name, shortcut)
       if resolved
-        log "#{po} : id=#{host_name} → IP #{resolved[:ip]}" \
-            "#{resolved[:zone] ? " (zone #{resolved[:zone]})" : ""} (résolu via API)"
+        log Beryl::CLI::ProviderShortcut.message(shortcut, host_name, resolved)
         host_name = resolved[:ip]
         server_id_flag ||= resolved[:server_id]
         scaleway_zone_override = resolved[:zone]

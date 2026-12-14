@@ -99,6 +99,11 @@ module Beryl::Adapter
       client.servers.list.map { |sid| ServerRef.new(name, sid.to_s) }
     end
 
+    # Raccourci `<société>/<ID>` : l'identifiant entier du serveur.
+    def ref_from_id(id : String) : ServerRef?
+      id.matches?(/\A\d+\z/) ? ServerRef.new(name, id) : nil
+    end
+
     private def id(ref : ServerRef) : Int32
       ref.value.to_i? || raise InvalidRef.new(name, ref_field, ref.value)
     end

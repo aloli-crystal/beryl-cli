@@ -2,6 +2,7 @@ require "option_parser"
 require "./account_utils"
 require "./adapter_scope"
 require "./option_errors"
+require "./provider_shortcut"
 require "./os_install"
 require "./scope"
 require "../adapters"
@@ -40,8 +41,6 @@ module Beryl::CLI::ScalewayReinstall
   # Préfixes essayés sans `--os-prefix` : Debian, base de tout le flux
   # beryl (rescues Linux), puis Ubuntu.
   DEFAULT_OS_PREFIXES = %w[debian ubuntu]
-
-  UUID_RX = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
 
   # `fresh` : construction de l'adaptateur (specs : faux client).
   def self.run(config_root : String, args : Array(String), confirm_io : IO = STDIN,
@@ -89,13 +88,13 @@ module Beryl::CLI::ScalewayReinstall
     # sa zone et son IP sont lues chez Scaleway (identifiants de la société
     # chargés d'abord).
     ref_override : Beryl::Adapter::ServerRef? = nil
-    if (acct = account_hint) && host_name.matches?(UUID_RX)
+    if acct = account_hint
       root.env_file.apply_all_to_env(acct, overwrite: true)
-      inv = adapter.as(Beryl::Adapter::Compute).inventory(Beryl::Adapter::ServerRef.new(adapter.name, host_name))
-      ip = inv.ipv4 || raise Beryl::Adapter::InvalidRef.new(adapter.name, "server_id", host_name)
-      log I18n.t("scaleway-reinstall.shortcut", id: host_name, ip: ip, zone: inv.datacenter || "?")
-      ref_override = Beryl::Adapter::ServerRef.new(adapter.name, host_name, inv.datacenter)
-      host_name = ip
+      if resolved = Beryl::CLI::ProviderShortcut.resolve(host_name, adapter)
+        log Beryl::CLI::ProviderShortcut.message(adapter, host_name, resolved)
+        ref_override = Beryl::Adapter::ServerRef.new(adapter.name, resolved[:server_id], resolved[:zone])
+        host_name = resolved[:ip]
+      end
     end
 
     host = root.resolve(host_name, account_hint: account_hint, domain_hint: domain_hint)
@@ -153,7 +152,7 @@ module Beryl::CLI::ScalewayReinstall
   rescue ex : Beryl::Config::Root::HostNotFound | Beryl::Config::Root::AmbiguousHost
     STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
-  rescue ex : Beryl::Adapter::Refused | Beryl::Adapter::AuthError | Beryl::Adapter::InvalidRef | Beryl::Adapter::MissingRef
+  rescue ex : Beryl::Adapter::Refused | Beryl::Adapter::AuthError | Beryl::Adapter::InvalidRef | Beryl::Adapter::MissingRef | Beryl::CLI::ProviderShortcut::NotFound
     STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_MISSING_CONFIG
   rescue ex : Beryl::Adapter::Error

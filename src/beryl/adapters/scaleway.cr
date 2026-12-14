@@ -13,6 +13,8 @@ module Beryl::Adapter
     include Compute
 
     adapter :scaleway, "Scaleway Elastic Metal"
+
+    UUID_RX = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
     api_error ScalewayApi::Error
     client(ScalewayApi::Client) { Beryl::CLI::Credentials.scaleway_client }
 
@@ -32,8 +34,23 @@ module Beryl::Adapter
 
     # --- Référence : `scaleway.server_id` (UUID) et `scaleway.zone` ---
 
+    # Référence avec sa zone. Sans zone dans la fiche (serveur désigné par
+    # son seul UUID), on la cherche dans toutes les zones : la zone par
+    # défaut du client mènerait à un 404 pour un serveur situé ailleurs.
+    def located(ref : ServerRef) : ServerRef
+      return ref if ref.zone
+      srv = client.baremetal.servers.find_any_zone(ref.value) ||
+            raise Error.new(I18n.t("adapter.scaleway.not_found", id: ref.value, zones: ScalewayApi::ZONES.join(", ")))
+      ServerRef.new(name, ref.value, srv.zone)
+    end
+
     def ref_field : String
       "server_id"
+    end
+
+    # Raccourci `<société>/<UUID>`.
+    def ref_from_id(id : String) : ServerRef?
+      id.matches?(UUID_RX) ? ServerRef.new(name, id) : nil
     end
 
     def server_ref(host : Beryl::Config::ResolvedHost) : ServerRef?
@@ -56,7 +73,7 @@ module Beryl::Adapter
     # Une référence sans zone (serveur désigné par son seul UUID) est
     # cherchée dans toutes les zones.
     def inventory(ref : ServerRef) : Inventory
-      ref = zoned(ref)
+      ref = located(ref)
       srv = client.baremetal.servers.get(ref.value, zone: ref.zone)
       v4 = srv.ips.find { |ip| !ip.address.includes?(':') }
       v6 = srv.ips.find(&.address.includes?(':'))
@@ -102,7 +119,7 @@ module Beryl::Adapter
     # pas. Comparaison par la partie base64 de la clé, stable quand le
     # commentaire change.
     def check_rescue_key!(ref : ServerRef, public_key : String) : Nil
-      srv = client.baremetal.servers.get(ref.value, zone: zoned(ref).zone)
+      srv = client.baremetal.servers.get(ref.value, zone: located(ref).zone)
       ids = srv.raw.dig?("install", "ssh_key_ids").try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
       raise RescueFailed.new(I18n.t("adapter.scaleway.no_install_keys", id: ref.value)) if ids.empty?
       keys = ids.map { |kid| client.ssh_keys.get(kid) }
@@ -120,14 +137,14 @@ module Beryl::Adapter
     # Images de la zone du serveur, en noms courts (`debian_12`,
     # `ubuntu_24.04`) : nom et version de l'OS Scaleway, en minuscules.
     def os_images(ref : ServerRef) : Array(String)
-      oses(zoned(ref)).keys.sort
+      oses(located(ref)).keys.sort
     end
 
     # Installation avec TOUTES les clés SSH du projet : Scaleway ne pose sur
     # son rescue que les clés de l'installation. La tâche est finie quand le
     # serveur revient à `ready`.
     def os_install!(ref : ServerRef, request : OsInstall) : Task
-      ref = zoned(ref)
+      ref = located(ref)
       os = oses(ref)[request.image]? || raise Refused.new(I18n.t("adapter.scaleway.os_install.unknown_image", image: request.image))
       keys = project_keys(request)
       install = ScalewayApi::Endpoints::Baremetal::Install.new(os_id: os.id, hostname: request.hostname, ssh_key_ids: keys.map(&.id))
@@ -138,7 +155,7 @@ module Beryl::Adapter
     # Lit les clés du projet (refus si la clé locale n'y est pas), sans rien
     # écrire.
     def os_install_plan(ref : ServerRef, request : OsInstall) : Array(String)
-      ref = zoned(ref)
+      ref = located(ref)
       keys = project_keys(request)
       [
         I18n.t("adapter.scaleway.os_install.keys", count: keys.size, names: keys.map(&.name).join(", ")),
@@ -150,7 +167,7 @@ module Beryl::Adapter
     # État de l'installation (`install.status`), seule étape que Scaleway
     # expose.
     def os_install_progress(ref : ServerRef) : Array({String, String})
-      ref = zoned(ref)
+      ref = located(ref)
       status = client.baremetal.servers.get(ref.value, zone: ref.zone).raw.dig?("install", "status").try(&.as_s?)
       status ? [{I18n.t("adapter.scaleway.os_install.step"), status}] : [] of {String, String}
     end
@@ -201,18 +218,9 @@ module Beryl::Adapter
 
     private def reboot_to(ref : ServerRef, boot_type : ScalewayApi::Endpoints::Baremetal::BootType, expected : String,
                           access : RescueAccess? = nil) : Task
-      ref = zoned(ref)
+      ref = located(ref)
       srv = client.baremetal.servers.reboot(server_id: ref.value, boot_type: boot_type, zone: ref.zone)
       task(ref, srv.id, context: expected, access: access)
-    end
-
-    # Référence avec sa zone. Sans zone dans la fiche (serveur désigné par
-    # son seul UUID), on la cherche dans toutes les zones : la zone par
-    # défaut du client mènerait à un 404 pour un serveur situé ailleurs.
-    private def zoned(ref : ServerRef) : ServerRef
-      return ref if ref.zone
-      srv = client.baremetal.servers.find_any_zone(ref.value) || raise InvalidRef.new(name, ref_field, ref.value)
-      ServerRef.new(name, ref.value, srv.zone)
     end
 
     # Provider sans client : métadonnées, lisibles avant que les
