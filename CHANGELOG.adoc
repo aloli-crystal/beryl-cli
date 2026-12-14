@@ -9,6 +9,22 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl scan` : référence et inventaire par les adaptateurs (0.7.29)
+
+* Étape 6 des adaptateurs, lot 4 (premier de `scan`). La référence du
+  serveur et son inventaire passent par l'adaptateur de son hébergeur :
+  `--server-id` ou raccourci, sinon la fiche, sinon la recherche par
+  l'IP publique (`find_by_ip`), puis `inventory` pour la gamme et le
+  matériel. Avant, seuls les serveurs dédiés OVH étaient cherchés par
+  IP et inventoriés ; c'est maintenant le cas de tout hébergeur qui le
+  permet (VPS OVH, Scaleway, Dedibox).
+* `render_yaml` écrit le bloc de l'hébergeur d'après son adaptateur
+  (`<hébergeur>:` + champ de référence + zone), au lieu d'un cas par
+  hébergeur. Identifiant entier (Dedibox) toujours écrit nu.
+* Toujours best-effort : identifiants absents ou API muette → valeurs de
+  la fiche conservées. Messages dans `fr.yml` (`scan.provider.*`) ;
+  plafond des textes en dur à 1042.
+
 === `beryl info --refresh` par les adaptateurs (0.7.28)
 
 * Étape 6 des adaptateurs, lot 3. `--refresh` ne parle plus à l'API OVH

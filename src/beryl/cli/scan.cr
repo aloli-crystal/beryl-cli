@@ -14,6 +14,7 @@ require "./dns_setup"
 require "./account_utils"
 require "./dns_apply"
 require "./provider_shortcut"
+require "./adapter_scope"
 require "./config_git"
 require "./raid_controller"
 require "./machine_kind"
@@ -385,23 +386,14 @@ module Beryl::CLI::Scan
     # modèle signalés, cf. `mix_models`.
     pools = mix_models(pools, disks)
 
-    # OVH + service_name inconnu (host scanné par FQDN/IP) → on le résout
-    # via l'API (match de l'IP). INDISPENSABLE : sans service_name, le
-    # bootstrap ne peut pas faire boot_from_disk → le serveur revient en
-    # rescue (cf. garde-fou bootstrap).
-    ovh_sn_override = nil
-    ovh_commercial_override = nil
-    ovh_hardware_override = nil
-    if (provider_override || host.provider) == "ovh"
-      ovh_sn_override = resolve_ovh_service_name(host) if host.ovh_service_name.nil?
-      if effective_sn = (ovh_sn_override || host.ovh_service_name)
-        ovh_commercial_override, ovh_hardware_override = fetch_ovh_specs(host, effective_sn)
-      end
-    end
+    # Référence du serveur chez son hébergeur (fiche, --server-id, sinon
+    # recherche par son IP publique) et son inventaire (gamme, matériel).
+    # INDISPENSABLE : sans référence, le bootstrap ne peut pas repasser le
+    # serveur sur son disque → il revient en rescue (cf. garde-fou
+    # bootstrap).
+    scan_ref, scan_inventory = provider_facts(host, provider_override, server_id_flag, scaleway_zone_override)
     yaml = render_yaml(host, short, pools,
-      provider_override: provider_override, server_id_override: server_id_flag,
-      scaleway_zone_override: scaleway_zone_override, ovh_service_name_override: ovh_sn_override,
-      ovh_commercial_override: ovh_commercial_override, ovh_hardware_override: ovh_hardware_override)
+      provider_override: provider_override, ref: scan_ref, inventory: scan_inventory)
     target = resolve_write_target(write_path, write_auto, config_root, host.account_name, host.domain_name, short,
       existing: host.virtual ? nil : host.node.source_path)
 
@@ -1150,11 +1142,8 @@ module Beryl::CLI::Scan
     short : String,
     pools : Array(PoolSpec),
     provider_override : String? = nil,
-    server_id_override : String? = nil,
-    scaleway_zone_override : String? = nil,
-    ovh_service_name_override : String? = nil,
-    ovh_commercial_override : String? = nil,
-    ovh_hardware_override : Beryl::HardwareSpec? = nil,
+    ref : Beryl::Adapter::ServerRef? = nil,
+    inventory : Beryl::Adapter::Inventory? = nil,
   ) : String
     String.build do |io|
       io << "# Généré par `beryl scan` le " << Beryl.format_timestamp(Time.local) << '\n'
@@ -1171,34 +1160,7 @@ module Beryl::CLI::Scan
       io << "kind: vps\n" if host.vps?
       if effective_provider
         io << "provider: " << yaml_scalar(effective_provider) << '\n'
-        case effective_provider
-        when "ovh"
-          if sn = (ovh_service_name_override || host.ovh_service_name)
-            io << "ovh:\n  service_name: " << yaml_scalar(sn) << '\n'
-            # Gamme commerciale dans `inventory:`. Repli sur la valeur
-            # existante si l'API n'a rien renvoyé (pas d'écrasement).
-            if cn = (ovh_commercial_override || host.inventory.commercial_range)
-              io << "inventory:\n  commercial_range: " << yaml_scalar(cn) << '\n'
-            end
-          end
-        when "scaleway"
-          sid = server_id_override || host.scaleway_server_id
-          if sid
-            io << "scaleway:\n  server_id: " << yaml_scalar(sid) << '\n'
-            # Priorité à la zone découverte par le shortcut : c'est
-            # la source autoritaire (l'API a confirmé que ce server_id
-            # vit dans cette zone), plus fiable que le YAML parent.
-            if zone = scaleway_zone_override || host.scaleway_zone
-              io << "  zone: " << yaml_scalar(zone) << '\n'
-            end
-          end
-        when "dedibox"
-          sid = server_id_override || host.dedibox_server_id
-          if sid
-            # Nu exprès : ID entier Dedibox (`dedibox_server_id` lit l'entier natif).
-            io << "dedibox:\n  server_id: " << sid << '\n'
-          end
-        end
+        provider_block(io, host, effective_provider, ref, inventory)
       end
       # Pas de `hostname:` : le nom se déduit du fichier de la fiche.
       io << "\nfreebsd:\n"
@@ -1215,7 +1177,7 @@ module Beryl::CLI::Scan
       end
       # Bloc `hardware:` (specs déclarées par le provider) — alimente `beryl
       # info` hors-ligne. Fallback sur l'existant si l'API n'a rien renvoyé.
-      if hw = (ovh_hardware_override || host.hardware)
+      if hw = (inventory.try(&.hardware) || host.hardware)
         io << "\nhardware:             # specs provider (beryl info) — ne pas éditer à la main\n"
         # Clés par ordre alphabétique, comme `beryl fmt` et `info --refresh`.
         io << "  cores: " << hw.cores << '\n'
@@ -1328,47 +1290,80 @@ module Beryl::CLI::Scan
     YAML::Any.new(merged)
   end
 
-  # Récupère (nom commercial, specs matériel) OVH pour un service_name connu.
-  # Best-effort : {nil, nil} si credentials absents / API muette → render_yaml
-  # retombe alors sur les valeurs déjà présentes dans le host.yml (pas d'écrasement
-  # destructif). JAMAIS bloquant.
-  private def self.fetch_ovh_specs(
-    host : Beryl::Config::ResolvedHost, service_name : String,
-  ) : Tuple(String?, Beryl::HardwareSpec?)
-    return {nil, nil} if host.vps?
-    host.apply_all_credentials_to_env!
-    ovh = Beryl::Providers::Ovh.new
-    return {nil, nil} unless ovh.available?
-    STDERR.puts "  → specs OVH (gamme commerciale + matériel) via l'API…"
-    {ovh.commercial_range(service_name), ovh.server_hardware(service_name)}
-  rescue ex
-    STDERR.puts "  ⚠ specs OVH indisponibles (#{ex.message}) — valeurs existantes conservées."
-    {nil, nil}
+  # Bloc de l'hébergeur dans la fiche : `<hébergeur>:` avec la référence du
+  # serveur (son champ, et sa zone s'il en a une), puis la gamme dans
+  # `inventory:`. Sans référence, ou hébergeur sans adaptateur : rien.
+  private def self.provider_block(io : IO, host : Beryl::Config::ResolvedHost, provider : String,
+                                  ref : Beryl::Adapter::ServerRef?, inventory : Beryl::Adapter::Inventory?) : Nil
+    compute = Beryl::Adapter.for_host(provider, host.kind).as?(Beryl::Adapter::Compute)
+    return unless compute
+    ref ||= compute.server_ref(host)
+    return unless ref
+    io << compute.provider_name << ":\n  " << compute.ref_field << ": " << ref_scalar(ref.value) << '\n'
+    ref.zone.try { |zone| io << "  zone: " << yaml_scalar(zone) << '\n' }
+    # Gamme commerciale : repli sur la valeur existante si l'API n'a rien
+    # renvoyé (pas d'écrasement).
+    if cn = (inventory.try(&.commercial_range) || host.inventory.commercial_range)
+      io << "inventory:\n  commercial_range: " << yaml_scalar(cn) << '\n'
+    end
   end
 
-  # Résout le service_name OVH d'un host scanné par FQDN/IP, via l'API
-  # (match de l'IP principale). nil si non joignable, credentials absents,
-  # IP non résolue, ou aucun match. JAMAIS bloquant.
-  private def self.resolve_ovh_service_name(host : Beryl::Config::ResolvedHost) : String?
-    return if host.vps?
-    # IP PUBLIQUE (rescue_ssh_host), jamais le vRack : l'API OVH matche un
-    # serveur sur son IP publique, pas sur une IP vRack privée.
-    ip = resolve_host_ipv4(host.rescue_ssh_host)
-    return unless ip
-    host.apply_all_credentials_to_env!
-    ovh = Beryl::Providers::Ovh.new
-    return unless ovh.available?
-    STDERR.puts "  → résolution du service_name OVH via l'API (IP #{ip})…"
-    sn = ovh.find_dedicated_server_by_ip(ip)
-    if sn
-      STDERR.puts "  ✓ service_name OVH = #{sn}"
-    else
-      STDERR.puts "  ⚠ aucun serveur dédié OVH avec l'IP #{ip} — `ovh.service_name` à mettre à la main."
+  # Identifiant entier (Dedibox) écrit nu, comme les fiches existantes ;
+  # le reste par `yaml_scalar`. Pur.
+  def self.ref_scalar(value : String) : String
+    value.matches?(/\A[1-9][0-9]*\z/) ? value : yaml_scalar(value)
+  end
+
+  # Référence du serveur chez son hébergeur et son inventaire, pour la
+  # fiche. Référence : `id` (--server-id, raccourci), sinon la fiche, sinon
+  # la recherche par l'IP PUBLIQUE (`rescue_ssh_host`, jamais le vRack).
+  # Inventaire : best-effort, nil si identifiants absents ou API muette ;
+  # `render_yaml` retombe alors sur les valeurs de la fiche. JAMAIS
+  # bloquant. `fresh` : specs.
+  def self.provider_facts(
+    host : Beryl::Config::ResolvedHost, provider : String?, id : String?, zone : String?,
+    fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
+    resolve_ip : Proc(String, String?) = ->(name : String) { resolve_host_ipv4(name) },
+  ) : {Beryl::Adapter::ServerRef?, Beryl::Adapter::Inventory?}
+    server = begin
+      registered = Beryl::Server.for(host, provider)
+      Beryl::Server.new(host, fresh.call(registered.adapter))
+    rescue Beryl::Adapter::Error
+      return {nil, nil}
     end
-    sn
-  rescue ex
-    STDERR.puts "  ⚠ résolution service_name OVH impossible (#{ex.message}) — à mettre à la main."
-    nil
+    return {nil, nil} unless server.adapter.is_a?(Beryl::Adapter::Compute)
+    server = server.with_ref(id, zone) if id
+    adapter = server.adapter
+    name = adapter.display_name
+    unless adapter.available?
+      STDERR.puts I18n.t("scan.provider.no_credentials", provider: name)
+      return {server.ref?, nil}
+    end
+    unless server.ref?
+      found = find_by_public_ip(server, resolve_ip) || return {nil, nil}
+      server = server.with_ref(found.value, found.zone)
+    end
+    STDERR.puts I18n.t("scan.provider.inventory", provider: name)
+    {server.ref, server.inventory}
+  rescue ex : Beryl::Adapter::Error
+    STDERR.puts I18n.t("scan.provider.inventory_failed", provider: server.try(&.adapter.display_name).to_s, message: ex.message)
+    {server.try(&.ref?), nil}
+  end
+
+  # Serveur de l'hébergeur qui porte l'IP publique de la fiche ; nil (avec
+  # un message) s'il n'y en a pas.
+  private def self.find_by_public_ip(server : Beryl::Server, resolve_ip : Proc(String, String?)) : Beryl::Adapter::ServerRef?
+    return unless server.supports?("find_by_ip")
+    adapter = server.adapter
+    ip = resolve_ip.call(server.host.rescue_ssh_host) || return
+    STDERR.puts I18n.t("scan.provider.lookup", provider: adapter.display_name, ip: ip)
+    ref = adapter.guard { adapter.as(Beryl::Adapter::Compute).find_by_ip(ip) }
+    if ref
+      STDERR.puts I18n.t("scan.provider.found", field: adapter.as(Beryl::Adapter::Compute).ref_field, value: ref.value)
+    else
+      STDERR.puts I18n.t("scan.provider.not_found", provider: adapter.display_name, ip: ip)
+    end
+    ref
   end
 
   # Résout une IPv4 depuis un host : déjà une IP → tel quel ; sinon DNS (A).

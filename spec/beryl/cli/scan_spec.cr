@@ -37,14 +37,14 @@ describe Beryl::CLI::Scan do
       yaml.should contain("provider: ovh")
     end
 
-    it "écrit inventory.commercial_range + bloc hardware: depuis les overrides OVH" do
+    it "écrit inventory.commercial_range + bloc hardware: depuis l'inventaire de l'hébergeur" do
       root = Beryl::Config::Root.load(File.join(FIXTURES, "multi-provider-domain"))
       host = root.resolve("loulou", domain_hint: "initech.example")
       hw = Beryl::HardwareSpec.new(cpu: "AMD EPYC 4344P", cores: 8, threads: 16,
         ram_gb: 64, disks: ["2 x 960 GB SSD", "4 x 7680 GB SSD"], raid: "9361-4i")
       yaml = Beryl::CLI::Scan.render_yaml(host, "loulou", single_zroot([sample_disk]),
-        ovh_service_name_override: "ns1.eu", ovh_commercial_override: "Advance-2",
-        ovh_hardware_override: hw)
+        ref: Beryl::Adapter::ServerRef.new("ovh", "ns1.eu"),
+        inventory: Beryl::Adapter::Inventory.new(commercial_range: "Advance-2", hardware: hw))
       YAML.parse(yaml)["inventory"]["commercial_range"].as_s.should eq("Advance-2")
       YAML.parse(yaml)["ovh"].as_h.keys.map(&.as_s).should eq(["service_name"])
       yaml.should contain("hardware:")
