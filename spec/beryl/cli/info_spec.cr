@@ -194,12 +194,6 @@ describe Beryl::CLI::Info do
     end
   end
 
-  describe ".ovh_block" do
-    it "ne garde que ce qui identifie le serveur chez OVH" do
-      Beryl::CLI::Info.ovh_block("ns1.eu").should eq(["ovh:", "  service_name: ns1.eu"])
-    end
-  end
-
   describe ".inventory_block" do
     inv = Beryl::Adapter::Inventory
 

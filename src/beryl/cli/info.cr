@@ -835,12 +835,6 @@ module Beryl::CLI
       lines.join('\n')
     end
 
-    # Lignes du bloc `ovh:` : ce qui identifie le serveur chez OVH. Le reste
-    # va dans `inventory:` (`inventory_block`).
-    def self.ovh_block(service_name : String) : Array(String)
-      ["ovh:", "  service_name: #{yaml_text(service_name)}"]
-    end
-
     # Lignes du bloc neutre `inventory:`, quel que soit l'hébergeur. Clés par
     # ordre alphabétique, comme `beryl fmt` : un refresh ne réordonne pas le
     # bloc. Un champ inconnu de l'hébergeur n'est pas écrit.

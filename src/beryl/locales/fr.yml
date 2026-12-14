@@ -872,7 +872,17 @@ scaleway-reinstall:
     sur le disque est écrasé. À n'utiliser que sur un serveur neuf ou dont le
     contenu peut être perdu.
 scan:
-  discover_api_error: "erreur de l'API OVH — %{message}"
+  discover:
+    candidates: "%{account} : %{count} serveur(s) %{provider} sans fiche par référence, sur %{total} — lecture des inventaires…"
+    exists: "  ↷ %{ref} → %{short} : %{path} existe déjà, ignoré."
+    known_by_ip: "  ↷ %{ref} : IP %{ip} déjà dans une fiche (sans référence), ignoré."
+    listing: "%{account} : liste des serveurs %{provider} (API)…"
+    no_credentials: "beryl : aucun identifiant d'hébergeur qui liste ses serveurs pour %{account} (voir `beryl add-provider`)."
+    none: "%{account} : aucun nouveau serveur %{provider} (%{total} déjà connu(s))."
+    range_unknown: gamme ?
+    summary: "%{count} squelette(s) écrit(s) sous %{path}."
+    would_write: "  [dry-run] écrirait %{path} (%{summary})"
+    written: "  ✓ %{ref} → %{short}.host.yml (%{summary})"
   option:
     apply: "Applique : écrit le host.yml (chemin auto), puis propose le DNS (sinon : dry-run, prévisualise sans rien modifier)"
     discover: "Découvre les serveurs OVH du compte et écrit un host.yml minimal par NOUVEAU serveur (société : positionnel ou --account). Sans SSH ni rescue."

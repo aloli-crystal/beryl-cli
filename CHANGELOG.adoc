@@ -9,6 +9,23 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl scan` : disques annoncés et `--discover` par les adaptateurs (0.7.31)
+
+* Étape 6 des adaptateurs, lot 6 (troisième de `scan`).
+* Avertissement « l'hébergeur déclare N disques, l'OS en voit moins » :
+  tiré de l'inventaire déjà lu avant le scan des disques (`disks`),
+  sans appel de plus, pour tout hébergeur qui le donne. Avant : OVH
+  seulement, par un second appel à l'API.
+* `--discover <société>` : parcourt chaque adaptateur qui liste ses
+  serveurs (`servers`) et dont la société a les identifiants (OVH dédiés
+  et VPS, Scaleway, Dedibox), au lieu d'OVH seul. Serveur déjà connu :
+  par la référence de sa fiche, ou par son IP (fiche sans référence).
+  Squelette écrit d'après l'adaptateur (`kind`, `provider`, bloc de
+  l'hébergeur avec zone, `inventory:`). Erreur d'un hébergeur : signalée,
+  les autres continuent (sortie 7).
+* `Info.ovh_block` retiré (plus d'appelant). Plafond des textes en dur à
+  1024.
+
 === `beryl scan` : invite d'identifiant et erreurs communes (0.7.30)
 
 * Étape 6 des adaptateurs, lot 5 (deuxième de `scan`).

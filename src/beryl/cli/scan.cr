@@ -277,7 +277,7 @@ module Beryl::CLI::Scan
         STDERR.puts
         STDERR.puts "Disques détectés sur #{host.fqdn} :"
         STDERR.puts disks_table(disks)
-        if (warning = disk_inventory_warning_for(host, effective_provider, disks))
+        if (warning = scan_inventory.try(&.disks).try { |inv| disk_inventory_warning(inv, disks) })
           STDERR.puts
           STDERR.puts warning
         end
@@ -576,25 +576,6 @@ module Beryl::CLI::Scan
       io << "   peut alors bloquer ~60 s par tentative au boot (serveur instable / retombe\n"
       io << "   en rescue). Vérifiez `dmesg | grep -iE 'nvme|ata|pcie'` AVANT de bootstrapper."
     end
-  end
-
-  # Variante « branchée » : récupère l'inventaire OVH pour ce host et
-  # délègue à `disk_inventory_warning`. nil si non-OVH, pas de service_name,
-  # credentials absents, ou API indisponible — JAMAIS bloquant (un souci
-  # d'API ou de droits ne doit pas casser le scan).
-  private def self.disk_inventory_warning_for(host : Beryl::Config::ResolvedHost, provider_name : String?, detected : Array(Disk)) : String?
-    return unless provider_name == "ovh"
-    return if host.vps? # pas d'inventaire matériel pour une machine virtuelle
-    service = host.ovh_service_name
-    return unless service
-    host.apply_all_credentials_to_env!
-    ovh = Beryl::Providers::Ovh.new
-    return unless ovh.available?
-    inv = ovh.hardware_disk_inventory(service)
-    return unless inv
-    disk_inventory_warning(inv, detected)
-  rescue
-    nil
   end
 
   # Propose la reconstruction RAID quand un contrôleur matériel est détecté.
@@ -1405,9 +1386,11 @@ module Beryl::CLI::Scan
   # Domaine cible : si la société n'en a qu'UN, il est choisi d'office ;
   # si plusieurs, on prend `--domain` s'il est fourni, sinon on DEMANDE
   # (interactif) ou on REFUSE en `--non-interactive`.
-  private def self.discover_servers(root : Beryl::Config::Root, config_root : String,
-                                    account : String, domain_hint : String?,
-                                    non_interactive : Bool, dry_run : Bool) : Int32
+  def self.discover_servers(root : Beryl::Config::Root, config_root : String,
+                            account : String, domain_hint : String?,
+                            non_interactive : Bool, dry_run : Bool,
+                            fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
+                            resolve_ip : Proc(String, String?) = ->(name : String) { resolve_host_ipv4(name) }) : Int32
     acct = root.account?(account)
     unless acct
       STDERR.puts "beryl : société inconnue : #{account}. Connues : #{root.accounts.keys.sort.join(", ")}"
@@ -1435,75 +1418,83 @@ module Beryl::CLI::Scan
       end
 
     root.env_file.apply_all_to_env(account, overwrite: true)
-    ovh = Beryl::Providers::Ovh.new
-    unless ovh.available?
-      STDERR.puts "beryl : credentials OVH absents pour #{account} (voir `beryl add-provider`)."
+    # Adaptateurs qui listent leurs serveurs et dont la société a les
+    # identifiants (OVH : dédiés et VPS, deux adaptateurs).
+    adapters = Beryl::Adapter.all.compact_map do |registered|
+      next unless registered.is_a?(Beryl::Adapter::Compute) && registered.supports?("servers")
+      adapter = fresh.call(registered)
+      adapter if adapter.available?
+    end
+    if adapters.empty?
+      STDERR.puts I18n.t("scan.discover.no_credentials", account: account)
       return EXIT_BAD_CREDS
     end
 
-    puts "#{account} : liste des serveurs OVH (API)…"
-    # Dédiés et VPS : un VPS se reconnaît à sa présence dans `GET /vps`.
-    vps = ovh.vps_names
-    all = ovh.dedicated_server_names + vps
-    index = ovh.ip_to_service_index
-    known = Beryl::CLI::Info.scoped_hosts(root, account).select(&.provider.==("ovh")).compact_map do |h|
-      h.ovh_service_name || ((ip = resolve_host_ipv4(h.ssh_host)) ? index[ip]? : nil)
+    # Déjà connus : par la référence de leur fiche, sinon par l'IP de leur
+    # nom (fiche sans référence).
+    known = Set({String, String}).new
+    known_ips = Set(String).new
+    Beryl::CLI::Info.scoped_hosts(root, account).each do |h|
+      ref = begin
+        Beryl::Server.for(h).ref?
+      rescue Beryl::Adapter::Error
+        nil
+      end
+      if ref
+        known << {ref.adapter, ref.value}
+      elsif ip = resolve_ip.call(h.ssh_host)
+        known_ips << ip
+      end
     end
-    new_servers = all.reject { |sn| known.includes?(sn) }.sort
 
-    if new_servers.empty?
-      puts "#{account} : aucun nouveau serveur (#{all.size} déjà connu(s))."
-      return EXIT_OK
-    end
-    puts "#{account} : #{new_servers.size} nouveau(x) serveur(s) sur #{all.size} — récupération des métadonnées…"
-
+    code = EXIT_OK
     written = 0
     planned = [] of String
     existing = root.all_hosts_by_fqdn.values.map do |e|
       {account: e[:account].name, domain: e[:domain].name, short: e[:node].name}
     end
-    new_servers.each do |sn|
-      is_vps = vps.includes?(sn)
-      if is_vps
-        v = ovh.vps_detail(sn)
-        detail = {commercial: v[:commercial], datacenter: v[:datacenter], rack: nil, ipv4: v[:ipv4]}
-        ipv6_block = nil
-        ipv6 = v[:ipv6]
-        ipv6_gateway = v[:ipv6_gateway]
-        price = ovh.price(sn, "/vps")
-        display = v[:display_name]
-      else
-        detail = ovh.server_detail(sn)
-        ipv6_block = ovh.ipv6_block(sn)
-        ipv6 = ipv6_block.try { |b| Beryl::Providers::Ovh.host_ipv6(b) }
-        ipv6_gateway = ovh.ipv6_gateway(sn)
-        price = ovh.price(sn)
-        display = ovh.server_display_name(sn)
-      end
-      short = discover_short_name(display, sn, domain)
-      path = File.join(config_root, account, domain, "#{short}.host.yml")
-      if File.exists?(path)
-        puts "  ↷ #{sn} → #{short} : #{path} existe déjà, ignoré."
+    adapters.each do |adapter|
+      name = adapter.display_name
+      puts I18n.t("scan.discover.listing", account: account, provider: name)
+      all = adapter.guard { adapter.as(Beryl::Adapter::Compute).servers }
+      candidates = all.reject { |r| known.includes?({r.adapter, r.value}) }.sort_by(&.value)
+      if candidates.empty?
+        puts I18n.t("scan.discover.none", account: account, provider: name, total: all.size)
         next
       end
-      planned << Beryl::CLI::AccountUtils.host_ref(short, account, domain, existing)
-      if dry_run
-        puts "  [dry-run] écrirait #{path} (#{detail[:commercial] || "gamme ?"}#{price ? ", #{price}" : ""})"
-        next
+      puts I18n.t("scan.discover.candidates", account: account, provider: name, count: candidates.size, total: all.size)
+      candidates.each do |ref|
+        inv = adapter.guard { adapter.as(Beryl::Adapter::Compute).inventory(ref) }
+        if (ip = inv.ipv4) && known_ips.includes?(ip)
+          puts I18n.t("scan.discover.known_by_ip", ref: ref.value, ip: ip)
+          next
+        end
+        short = discover_short_name(inv.display_name, ref.value, domain)
+        path = File.join(config_root, account, domain, "#{short}.host.yml")
+        summary = "#{inv.commercial_range || I18n.t("scan.discover.range_unknown")}#{inv.price.try { |pr| ", #{pr}" }}" # i18n: format
+        if File.exists?(path)
+          puts I18n.t("scan.discover.exists", ref: ref.value, short: short, path: path)
+          next
+        end
+        planned << Beryl::CLI::AccountUtils.host_ref(short, account, domain, existing)
+        if dry_run
+          puts I18n.t("scan.discover.would_write", path: path, summary: summary)
+          next
+        end
+        Dir.mkdir_p(File.dirname(path))
+        Beryl::CLI::Fmt.write(path, discover_skeleton(short, domain, adapter, ref, inv))
+        written += 1
+        puts I18n.t("scan.discover.written", ref: ref.value, short: short, summary: summary)
       end
-      Dir.mkdir_p(File.dirname(path))
-      Beryl::CLI::Fmt.write(path, discover_skeleton(short, domain, sn, detail, ipv6, price, ipv6_gateway, ipv6_block, is_vps))
-      written += 1
-      puts "  ✓ #{sn} → #{short}.host.yml (#{detail[:commercial] || "gamme ?"}#{price ? ", #{price}" : ""})"
+    rescue ex : Beryl::Adapter::Error
+      STDERR.puts I18n.t("common.error", message: ex.message)
+      code = EXIT_API_ERROR
     end
 
     puts
-    puts "#{written} squelette(s) écrit(s) sous #{config_root}/#{account}/#{domain}/."
+    puts I18n.t("scan.discover.summary", count: written, path: "#{config_root}/#{account}/#{domain}/")
     puts discover_next_steps(account, planned, dry_run)
-    EXIT_OK
-  rescue ex : OvhApi::Error
-    STDERR.puts I18n.t("scan.discover_api_error", message: ex.message)
-    EXIT_API_ERROR
+    code
   end
 
   # Demande interactivement dans quel domaine placer les host.yml
@@ -1555,29 +1546,27 @@ module Beryl::CLI::Scan
     end.chomp
   end
 
-  # Squelette host.yml minimal : en-tête + provider + bloc ovh (API, sans
-  # rescue) + inventaire. Réutilise `Info.ovh_block` et `Info.inventory_block`. Les disques/ZFS/hardware seront
-  # ajoutés plus tard par `beryl scan <host> --apply`.
-  private def self.discover_skeleton(short : String, domain : String, service_name : String,
-                                     detail : NamedTuple(commercial: String?, datacenter: String?, rack: String?, ipv4: String?),
-                                     ipv6 : String?, price : Beryl::Adapter::Price?,
-                                     ipv6_gateway : String? = nil, ipv6_block : String? = nil,
-                                     vps : Bool = false) : String
+  # Squelette host.yml minimal : en-tête, sorte de machine, hébergeur, bloc
+  # de l'hébergeur (référence et zone) et inventaire neutre, d'après
+  # l'adaptateur (API, sans rescue). Disques/ZFS/hardware : ajoutés plus
+  # tard par `beryl scan <host> --apply`.
+  def self.discover_skeleton(short : String, domain : String, adapter : Beryl::Adapter::Abstract,
+                             ref : Beryl::Adapter::ServerRef, inv : Beryl::Adapter::Inventory) : String
+    compute = adapter.as(Beryl::Adapter::Compute)
     stamp = Time.local.to_s("%d/%m/%Y %Hh%Mm%S")
     lines = [
       "# #{short}.#{domain}",
       "# Généré par `beryl scan --discover` le #{stamp} — SQUELETTE minimal.",
-      "# Métadonnées OVH via API (sans rescue). Complétez disques/ZFS/hardware",
-      "# via `beryl scan #{short}.#{domain} --apply` en mode rescue.",
+      "# Métadonnées de l'hébergeur via son API (sans rescue). Complétez",
+      "# disques/ZFS/hardware via `beryl scan #{short}.#{domain} --apply` en mode rescue.",
       "",
       "installed: false # sauté par update/upgrade/os-upgrade ; retiré par `beryl bootstrap`",
     ]
-    lines << "kind: vps" if vps
-    lines << "provider: ovh"
-    lines.concat(Beryl::CLI::Info.ovh_block(service_name))
-    lines.concat(Beryl::CLI::Info.inventory_block(Beryl::Adapter::Inventory.new(
-      commercial_range: detail[:commercial], datacenter: detail[:datacenter], ipv4: detail[:ipv4],
-      ipv6: ipv6, ipv6_block: ipv6_block, ipv6_gateway: ipv6_gateway, price: price, rack: detail[:rack])))
+    adapter.machine_kind.try { |kind| lines << "kind: #{kind}" }
+    lines << "provider: #{adapter.provider_name}"
+    lines << "#{adapter.provider_name}:" << "  #{compute.ref_field}: #{ref_scalar(ref.value)}"
+    ref.zone.try { |zone| lines << "  zone: #{yaml_scalar(zone)}" }
+    lines.concat(Beryl::CLI::Info.inventory_block(inv))
     lines.join('\n') + "\n"
   end
 
