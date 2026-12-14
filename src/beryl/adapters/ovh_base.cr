@@ -46,6 +46,10 @@ module Beryl::Adapter
       meta.bootstrap_credentials_if_needed(env, force_regen: force_regen, interactive: interactive)
     end
 
+    def bootstrap_plan : String?
+      "appel `POST /auth/credential` avec #{meta.required_access_rules.size} droits → URL de validation à ouvrir dans le navigateur" # i18n: aide add-provider
+    end
+
     def credentials : Array(Beryl::EnvVarSpec)
       meta.credentials_env_vars
     end

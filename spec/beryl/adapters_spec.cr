@@ -788,3 +788,30 @@ describe "Beryl::Adapter — client construit d'après les identifiants de l'ada
     dedibox.client.should be_a(DediboxApi::Client)
   end
 end
+
+describe "Beryl::Adapter — hébergeur vu par init, add-provider et add-domain" do
+  it "for_provider : l'adaptateur des serveurs dédiés, pas une variante" do
+    Beryl::Adapter.for_provider("ovh").should be_a(Beryl::Adapter::Ovh)
+    Beryl::Adapter.for_provider("gandi").should be_a(Beryl::Adapter::Gandi)
+    Beryl::Adapter.for_provider("ovh_vps").should be_nil
+    Beryl::Adapter.for_provider("inconnu").should be_nil
+  end
+
+  it "provider_capabilities : toutes variantes réunies" do
+    Beryl::Adapter.provider_capabilities("ovh").should eq([:compute, :dns])
+    Beryl::Adapter.provider_capabilities("gandi").should eq([:dns])
+    Beryl::Adapter.provider_capabilities("scaleway").should eq([:compute])
+    Beryl::Adapter.provider_capabilities("inconnu").should be_empty
+  end
+
+  it "ssh_key_settings : ssh_key_name chez OVH, rien où toutes les clés sont posées" do
+    Beryl::Adapter::Ovh.new.ssh_key_settings("admin").should eq({"ssh_key_name" => "admin"})
+    Beryl::Adapter::Scaleway.new.ssh_key_settings("uuid").should be_empty
+    Beryl::Adapter::Dedibox.new.ssh_key_settings("42").should be_empty
+  end
+
+  it "bootstrap_plan : OVH annonce la génération de la consumer key, les autres rien" do
+    Beryl::Adapter::Ovh.new.bootstrap_plan.to_s.should contain("POST /auth/credential")
+    Beryl::Adapter::Scaleway.new.bootstrap_plan.should be_nil
+  end
+end

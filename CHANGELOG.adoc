@@ -9,6 +9,22 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== La CLI sur le registre des adaptateurs (0.7.35)
+
+* Fonte de `Beryl::Provider`, lot 1. `beryl init`, `add-provider`,
+  `add-domain` et la primitive `dns-record` passent par les adaptateurs :
+  identifiants, aide, amorçage, clés SSH, capacités. Le registre
+  `Beryl::Providers` n'a plus d'appelant dans la CLI.
+* `Beryl::Adapter.for_provider` (adaptateur principal d'un hébergeur) et
+  `provider_capabilities` (toutes variantes réunies).
+* `Compute#ssh_key_settings` remplace `ssh_key_yaml_fragment` ; Scaleway
+  n'écrit plus `scaleway.ssh_key_ids` (lu par personne : le rescue pose
+  les clés du projet), et un bloc vide n'est plus écrit.
+* `Abstract#bootstrap_plan` : l'essai à blanc d'`add-provider` annonce
+  l'amorçage sans test sur le nom de l'hébergeur.
+* `dns-record` écrit par `Beryl::Zone`, sur un adaptateur neuf (identifiants
+  du compte de l'hôte).
+
 === Petits retraits de l'étape 6 (0.7.34)
 
 * Étape 6 des adaptateurs, lot 9. Retirés, faute d'appelant :

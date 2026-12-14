@@ -75,6 +75,11 @@ module Beryl::Adapter
       SshKeyRef.new("")
     end
 
+    # Rien à écrire dans le fichier du domaine, pour la même raison.
+    def ssh_key_settings(key_id : String) : Hash(String, String | Array(String))
+      {} of String => String | Array(String)
+    end
+
     # --- Socle ---
 
     # Un redémarrage normal démarre sur le disque.

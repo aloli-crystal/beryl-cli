@@ -1071,12 +1071,13 @@ module Beryl::CLI::Apply
     if mode.set? && dns_current?(fqdn, type, values)
       return {false, I18n.t("apply.dns_record.in_place", line: line)}
     end
-    provider = Beryl::Providers.find(provider_name)
-    unless provider && provider.capable_of?(:dns)
+    # Adaptateur neuf : son client lit les identifiants du compte de l'hôte.
+    adapter = Beryl::Adapter.find(provider_name).try(&.class.new)
+    unless adapter.is_a?(Beryl::Adapter::Dns)
       raise Beryl::Apply::Primitive::PrimitiveError.new(I18n.t("apply.dns_record.not_dns_provider", provider: provider_name))
     end
-    dns = provider.as(Beryl::DnsProvider)
-    before = dns.zone_records(zone.name, sub, type).map(&.value)
+    dns = Beryl::Zone.new(zone.name, adapter)
+    before = dns.records(sub, type).map(&.value)
     after = Beryl::DnsZone.apply_mode(mode, type, before, values)
     change = Beryl::DnsZone::Change.new(sub, type, before, after)
     if change.added.empty? && change.removed.empty?
@@ -1084,8 +1085,8 @@ module Beryl::CLI::Apply
     elsif dry_run
       {true, I18n.t("apply.dns_record.would_change", line: line, added: change.added.size, removed: change.removed.size)}
     else
-      dns.replace_rrset(zone.name, sub, type, after)
-      dns.refresh_zone(zone.name)
+      dns.replace_rrset!(sub, type, after)
+      dns.refresh!
       {true, I18n.t("apply.dns_record.changed", line: line, added: change.added.size, removed: change.removed.size)}
     end
   end

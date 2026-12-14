@@ -62,6 +62,12 @@ module Beryl::Adapter
       env
     end
 
+    # Ce que fera `bootstrap_credentials`, pour l'essai à blanc de
+    # `beryl add-provider` ; nil s'il ne fait rien.
+    def bootstrap_plan : String?
+      nil
+    end
+
     # Aide affichée par `beryl init` (droits à cocher…) ; nil si aucune.
     def help_details : String?
       nil

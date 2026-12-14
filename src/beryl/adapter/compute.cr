@@ -54,6 +54,14 @@ module Beryl::Adapter
       nil
     end
 
+    # Réglages à écrire sous `<adaptateur>:` dans le fichier du domaine
+    # (`beryl add-domain`) pour que le rescue sache quelle clé poser,
+    # `key_id` venant de `ssh_keys`. Par défaut, `ssh_key_name` ; vide pour
+    # un hébergeur qui injecte toutes ses clés.
+    def ssh_key_settings(key_id : String) : Hash(String, String | Array(String))
+      {"ssh_key_name" => key_id} of String => String | Array(String)
+    end
+
     # Clé SSH du rescue lue dans la fiche (`<adaptateur>.ssh_key_name`).
     # Un adaptateur qui la range ailleurs redéfinit cette méthode.
     def rescue_key(host : Beryl::Config::ResolvedHost) : SshKeyRef?

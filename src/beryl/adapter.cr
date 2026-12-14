@@ -55,6 +55,19 @@ module Beryl::Adapter
       (kind == "dedicated" ? candidates.find { |a| a.machine_kind.nil? } : nil)
   end
 
+  # Adaptateur principal d'un hébergeur (valeur de `provider:`) : celui des
+  # serveurs dédiés, sinon le premier. Sert aux identifiants, partagés par
+  # toutes ses variantes (`ovh`, `ovh_vps`).
+  def self.for_provider(provider : String) : Abstract?
+    candidates = all.select { |a| a.provider_name == provider }
+    candidates.find { |a| a.machine_kind.nil? } || candidates.first?
+  end
+
+  # Capacités d'un hébergeur, toutes variantes réunies, triées.
+  def self.provider_capabilities(provider : String) : Array(Symbol)
+    all.select { |a| a.provider_name == provider }.flat_map(&.capabilities).uniq!.sort!
+  end
+
   # Valeurs acceptées pour `provider:`, triées.
   def self.provider_names : Array(String)
     @@registry.values.map(&.provider_name).uniq!.sort!

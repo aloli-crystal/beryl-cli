@@ -19,7 +19,7 @@ require "../i18n"
 # Si une seule société existe dans `~/.config/beryl/`, `--account` peut être
 # omis : beryl auto-détecte.
 #
-# Pour OVH, beryl déclenche le hook `bootstrap_credentials_if_needed`
+# Pour OVH, beryl déclenche le hook `bootstrap_credentials`
 # qui génère une consumer key avec les access rules exactes via
 # `POST /auth/credential`. Pour Scaleway (pas d'auto-gen côté API),
 # beryl affiche la liste des permissions IAM à cocher dans la console.
@@ -80,9 +80,9 @@ module Beryl::CLI::AddProvider
     end
 
     # Résout le provider dans le catalogue
-    provider = Beryl::Providers.find(provider_name)
+    provider = Beryl::Adapter.for_provider(provider_name)
     unless provider
-      known = Beryl::CLI::AccountUtils.implemented_providers.map(&.name).sort
+      known = Beryl::Adapter.provider_names
       STDERR.puts "beryl : provider « #{provider_name} » inconnu dans ce build."
       STDERR.puts "        Providers disponibles : #{known.join(", ")}."
       return EXIT_USAGE
@@ -104,21 +104,18 @@ module Beryl::CLI::AddProvider
       env_file_stub = Beryl::Config::EnvFile.load(env_path)
       pre_existing = Beryl::CLI::AccountUtils.collect_pre_existing(
         provider,
-        env_file_stub.for_account_provider(account, provider.name).dup,
+        env_file_stub.for_account_provider(account, provider.provider_name).dup,
       )
       STDERR.puts
-      STDERR.puts "DRY-RUN : actions `beryl add-provider #{account}/#{provider.name}` prévues :"
+      STDERR.puts "DRY-RUN : actions `beryl add-provider #{account}/#{provider.provider_name}` prévues :"
       STDERR.puts "  - Création dossier société (si absent) : #{account_dir}"
-      STDERR.puts "  - Demande des variables requises : #{provider.credentials_env_vars.reject(&.optional).map(&.name).join(", ")}"
+      STDERR.puts "  - Demande des variables requises : #{provider.credentials.reject(&.optional).map(&.name).join(", ")}"
       unless pre_existing.empty?
         STDERR.puts "  - Note : credentials pré-existants détectés (#{pre_existing.keys.join(", ")})"
         STDERR.puts "           → beryl demanderait confirmation avant de les réutiliser"
       end
-      if provider.name == "ovh"
-        STDERR.puts "  - Hook OVH : appel `POST /auth/credential` avec #{provider.as(Beryl::Providers::Ovh).required_access_rules.size} access rules"
-        STDERR.puts "              → URL de validation à ouvrir dans le navigateur"
-      end
-      STDERR.puts "  - Écriture : #{env_path}[#{account}][#{provider.name}]"
+      provider.bootstrap_plan.try { |plan| STDERR.puts "  - Amorçage #{provider.display_name} : #{plan}" }
+      STDERR.puts "  - Écriture : #{env_path}[#{account}][#{provider.provider_name}]"
       STDERR.puts
       STDERR.puts "DRY-RUN : aucune action exécutée."
       STDERR.puts "Pour exécuter : #{Beryl.rerun_hint("add-provider", all_args)}"
@@ -143,11 +140,11 @@ module Beryl::CLI::AddProvider
     # l'API à partir de `SCW_SECRET_KEY` + `SCW_DEFAULT_ORGANIZATION_ID`
     # collectés ci-dessus. Évite à l'opérateur d'aller fouiller la
     # console pour le copier-coller.
-    if provider.name == "scaleway"
+    if provider.provider_name == "scaleway"
       autodiscover_scaleway_project_id(account, env_file, env_path, non_interactive)
     end
 
-    STDERR.puts "[beryl add-provider] 2 Credentials posés dans #{env_path}[#{account}][#{provider.name}]."
+    STDERR.puts "[beryl add-provider] 2 Credentials posés dans #{env_path}[#{account}][#{provider.provider_name}]."
     # Auto-commit défensif : `.env.yml` est en clair et gitignore dans le
     # dépôt de config (un `.gitignore` défensif existe côté acme/beryl-config).
     # `ConfigGit.commit` ne force jamais `git add -f` : le fichier ignoré
@@ -157,7 +154,7 @@ module Beryl::CLI::AddProvider
     # qui sera versionné par `env migrate`/`env edit`.
     Beryl::CLI::ConfigGit.commit(
       [env_path],
-      "add-provider : #{account}/#{provider.name}",
+      "add-provider : #{account}/#{provider.provider_name}",
       no_commit,
     )
     EXIT_OK
@@ -174,13 +171,13 @@ module Beryl::CLI::AddProvider
   private def self.regen_in_vault(
     vault_path : String,
     account : String,
-    provider : Beryl::Provider,
+    provider : Beryl::Adapter::Abstract,
     non_interactive : Bool,
     no_commit : Bool,
     dry_run : Bool,
   ) : Int32
     providers = Beryl::Config::EnvFile.load_vault(vault_path)
-    current = providers[provider.name]?.try(&.dup) || {} of String => String
+    current = providers[provider.provider_name]?.try(&.dup) || {} of String => String
 
     if dry_run
       STDERR.puts "[beryl add-provider] DRY-RUN : régénérerait les credentials #{provider.display_name} dans le coffre #{vault_path}."
@@ -188,17 +185,17 @@ module Beryl::CLI::AddProvider
     end
 
     STDERR.puts "[beryl add-provider] coffre chiffré détecté → régénération dans #{vault_path}"
-    updated = provider.bootstrap_credentials_if_needed(
+    updated = provider.bootstrap_credentials(
       current,
       force_regen: true,
       interactive: !non_interactive,
     )
-    providers[provider.name] = updated
+    providers[provider.provider_name] = updated
     Beryl::Config::EnvFile.write_vault(vault_path, providers)
     STDERR.puts "[beryl add-provider] credentials #{provider.display_name} régénérés dans le coffre #{vault_path}."
     Beryl::CLI::ConfigGit.commit(
       [vault_path],
-      "add-provider regen : #{account}/#{provider.name}",
+      "add-provider regen : #{account}/#{provider.provider_name}",
       no_commit,
     )
     EXIT_OK
