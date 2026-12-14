@@ -674,6 +674,9 @@ os-upgrade:
     reboot: "Avec --apply : reboot + attente du retour SSH (pour enchaîner une flotte)"
     status: "État de la dernière tâche (ou de TÂCHE)"
     to: "Release cible X.Y (défaut : dernière de la branche courante)"
+  repos:
+    checked: "%{fqdn} : dépôts par mineure prêts pour %{target} (%{repos})"
+    missing: "%{fqdn} : montée vers %{target} REFUSÉE — dépôt(s) sans set %{target} : %{repos}. Construire d'abord cette mineure (`releases` du builder), puis relancer."
 ovh-credentials:
   api_error: "%{account} : erreur API OVH — %{message}"
   apply_hint: "(dry-run) Pour révoquer : beryl ovh-credentials %{scope} --apply"

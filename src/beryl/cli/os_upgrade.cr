@@ -337,12 +337,70 @@ module Beryl::CLI::OsUpgrade
     log "#{host.fqdn} : ⚠ `local_unbound setup` a échoué (#{res.stderr.strip.lines.last?}) — vérifiez le DNS après reboot." unless res.success?
   end
 
+  # Dépôts activés de `pkg -vv` → {nom => url}. Pur.
+  def self.enabled_repo_urls(output : String) : Hash(String, String)
+    urls = {} of String => String
+    disabled = [] of String
+    name = ""
+    output.each_line do |line|
+      if m = line.match(/\A\s+(\S+): \{\s*\z/)
+        name = m[1]
+      elsif name.empty?
+        next
+      elsif m = line.match(/\A\s+url\s*:\s*"([^"]*)"/)
+        urls[name] = m[1]
+      elsif (m = line.match(/\A\s+enabled\s*:\s*([A-Za-z]+)/)) && %w[no false off].includes?(m[1].downcase)
+        disabled << name
+      end
+    end
+    urls.reject { |n, _| disabled.includes?(n) }
+  end
+
+  # Dépôts dont l'URL change avec la mineure : comparaison de `pkg -vv`
+  # tel quel et avec `VERSION_MINOR` forcé à la cible → {nom => url cible}.
+  # Pur.
+  def self.minor_dependent_repos(current : String, forced : String) : Hash(String, String)
+    now = enabled_repo_urls(current)
+    enabled_repo_urls(forced).select { |n, u| now[n]? && now[n] != u }
+  end
+
+  # Vrai si chaque dépôt qui suit la mineure sert déjà `target` (meta.conf
+  # joignable depuis le serveur, comme pkg le lirait). Faux + message sinon.
+  private def self.minor_repos_ready?(shell, host, target : String, target_minor : Int32) : Bool
+    current = shell.exec("pkg -vv", raise_on_error: false).stdout
+    forced = shell.exec("env VERSION_MINOR=#{target_minor} pkg -vv", raise_on_error: false).stdout
+    repos = minor_dependent_repos(current, forced)
+    return true if repos.empty?
+    missing = repos.reject do |_, url|
+      http = url.sub(/\Apkg\+/, "")
+      next true unless http.matches?(/\Ahttps?:\/\//) # file://… : non vérifiable ici
+      shell.exec("fetch -q -T 20 -o /dev/null #{Process.quote("#{http}/meta.conf")}", raise_on_error: false).success?
+    end
+    if missing.empty?
+      log I18n.t("os-upgrade.repos.checked", fqdn: host.fqdn, target: target, repos: repos.keys.join(", "))
+      return true
+    end
+    list = missing.map { |n, u| "#{n} (#{u})" }.join(", ")
+    STDERR.puts I18n.t("os-upgrade.repos.missing", fqdn: host.fqdn, target: target, repos: list)
+    Beryl::CLI::FleetJob.report(Beryl::CLI::FleetJob::FAILED, I18n.t("os-upgrade.repos.missing", fqdn: host.fqdn, target: target, repos: list))
+    false
+  end
+
   # ── PKGBASE : repoint `base_release_<minor>` + pkg upgrade (+ reboot) ────────
   private def self.pkgbase_upgrade(config_root, shell, host, cur_major, cur_minor, target, tk, ck, apply, reboot) : Int32
     target_minor = tk[1]
     branch = "base_release_#{target_minor}"
 
     return pkgbase_patch(config_root, shell, host, target, apply, reboot) if tk == ck
+
+    # GARDE-FOU : chaque dépôt dont l'URL suit la mineure (`${VERSION_MINOR}`,
+    # ex. le dépôt maison `${ABI}-${VERSION_MINOR}`) doit déjà servir la
+    # mineure visée — sinon, après la montée, ses paquets manqueraient (ou,
+    # sans ce verrou, viendraient d'une autre mineure). Vérifié AVANT tout
+    # changement, en dry-run comme en --apply.
+    if tk[0] == ck[0]
+      return EXIT_FAILED unless minor_repos_ready?(shell, host, target, target_minor)
+    end
 
     # Localise le fichier de conf du dépôt FreeBSD-base (beryl : /usr/local/etc/
     # pkg/repos/FreeBSD-base.conf ; on cherche large). SudoShell → `sh -c`.

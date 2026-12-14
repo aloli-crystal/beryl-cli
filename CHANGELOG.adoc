@@ -9,6 +9,32 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Un dépôt pkg par mineure : 15.1 et 15.2 cohabitent (0.7.16)
+
+* Le 12 déc., le builder est monté seul en 15.2 (publiée sur les miroirs
+  avant son annonce du 15 déc.) et aurait repointé `FreeBSD:15:amd64`,
+  suivi par tout le parc en 15.1 : pkg ne contrôle l'ABI qu'au majeur.
+* `poudriere-build` construit TOUTES les mineures maintenues du majeur,
+  chacune dans sa jail : celles publiées sur le miroir ou listées dans la
+  table des versions supportées (freebsd.org/security), à partir de la
+  plus ancienne maintenue. Une nouvelle mineure est construite dès sa
+  publication (`FreebsdRelease.maintained`).
+* Un alias PAR MINEURE (`FreeBSD:15:amd64-1`, `-2`…), pour des clients en
+  `${ABI}-${VERSION_MINOR}` : chaque serveur ne voit que le set de SA
+  mineure. L'alias du majeur reste publié sur la plus ancienne mineure
+  maintenue : ramené aussitôt s'il visait une mineure plus récente,
+  RETIRÉ si aucun set sûr n'existe. Migration sans rebuild : l'alias de
+  mineure est posé sur le set que servait déjà l'alias du majeur.
+* Fin de vie : une mineure sortie de la table est retirée du builder
+  (alias, puis `poudriere jail -d -C all`), une fois la plus ancienne
+  mineure maintenue construite. Détection indisponible : mineures
+  présentes reconstruites, rien d'ajouté ni de retiré.
+* Le build planifié reconstruit toutes les mineures maintenues au dernier
+  `beryl sync`.
+* `os-upgrade` (pkgbase, même majeur) : refuse la montée si un dépôt dont
+  l'URL suit `${VERSION_MINOR}` ne sert pas encore la mineure visée
+  (`meta.conf` lu depuis le serveur), en essai à blanc comme en `--apply`.
+
 === CI de nouveau verte : `log_host` remis à zéro entre les specs (0.7.15)
 
 * La CI GitHub échouait depuis la 0.7.7 (FreeBSD) et la 0.7.10 (Linux),

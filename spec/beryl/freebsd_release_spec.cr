@@ -48,3 +48,48 @@ describe Beryl::FreebsdRelease do
     end
   end
 end
+
+# Extrait représentatif de https://www.freebsd.org/security/ : la prose cite
+# un `releng/…` en exemple (à IGNORER), seule la table compte.
+private SECURITY = <<-HTML
+  <p>The Security Branch tags have names like <code>releng/13.9</code>.</p>
+  <h2 id="sup">Supported FreeBSD releases</h2>
+  <table><tbody>
+  <tr><td><p>stable/15</p></td><td><p>n/a</p></td></tr>
+  <tr><td><p>releng/15.1</p></td><td><p>15.1-RELEASE</p></td></tr>
+  <tr><td><p>stable/14</p></td><td><p>n/a</p></td></tr>
+  <tr><td><p>releng/14.5</p></td><td><p>14.5-RELEASE</p></td></tr>
+  <tr><td><p>releng/14.4</p></td><td><p>14.4-RELEASE</p></td></tr>
+  </tbody></table>
+  <p>Branch names like releng/12.4 are retired.</p>
+  HTML
+
+describe "Beryl::FreebsdRelease (mineures maintenues)" do
+  it "parse_supported : lit la seule table des versions supportées" do
+    Beryl::FreebsdRelease.parse_supported(SECURITY).should eq(["14.4", "14.5", "15.1"])
+  end
+
+  it "parse_supported : table introuvable → vide" do
+    Beryl::FreebsdRelease.parse_supported("<html>maintenance</html>").should be_empty
+  end
+
+  it "maintained : mineure publiée avant son annonce incluse, mineure en fin de vie exclue" do
+    available = ["14.3", "14.4", "15.0", "15.1", "15.2"]
+    Beryl::FreebsdRelease.maintained(15, available, ["14.4", "14.5", "15.1"]).should eq(["15.1", "15.2"])
+    Beryl::FreebsdRelease.maintained(14, available, ["14.4", "14.5", "15.1"]).should eq(["14.4", "14.5"])
+  end
+
+  it "maintained : 15.1 sortie de la table (fin de vie) → retirée" do
+    Beryl::FreebsdRelease.maintained(15, ["15.0", "15.1", "15.2"], ["15.2"]).should eq(["15.2"])
+  end
+
+  it "maintained : aucune mineure du majeur dans la table → nil (rien à conclure)" do
+    Beryl::FreebsdRelease.maintained(16, ["16.0"], ["15.1"]).should be_nil
+    Beryl::FreebsdRelease.maintained(15, ["15.1"], [] of String).should be_nil
+  end
+
+  it "maintained_minors : réunit miroir et table" do
+    fetcher = ->(url : String) { url == Beryl::FreebsdRelease::SECURITY_URL ? SECURITY : LISTING }
+    Beryl::FreebsdRelease.maintained_minors(15, fetcher).should eq(["15.1"])
+  end
+end

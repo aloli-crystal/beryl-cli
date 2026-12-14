@@ -13,18 +13,39 @@ describe Beryl::Apply::PoudriereBuild do
     Beryl::Apply::PoudriereBuild.set_name("15.1", "amd64", "default").should eq("fbsd151amd64-default")
   end
 
-  it "set_version : reconstruit la version depuis le nom de set" do
-    Beryl::Apply::PoudriereBuild.set_version("fbsd151amd64-default", "15", "amd64", "default").should eq("15.1")
-    Beryl::Apply::PoudriereBuild.set_version("fbsd1510amd64-default", "15", "amd64", "default").should eq("15.10")
-    Beryl::Apply::PoudriereBuild.set_version("autre-chose", "15", "amd64", "default").should be_nil
+  it "minor_alias_name : alias de la mineure, tel que pkg le détend (${ABI}-${VERSION_MINOR})" do
+    Beryl::Apply::PoudriereBuild.minor_alias_name("15.1", "amd64").should eq("FreeBSD:15:amd64-1")
+    Beryl::Apply::PoudriereBuild.minor_alias_name("15.10", "amd64").should eq("FreeBSD:15:amd64-10")
   end
 
-  it "build_script : jail conditionnelle, bulk overlay, repoint alias ABI" do
+  it "existing_minors : jails poudriere et alias de mineure présents, du seul majeur" do
+    jails = "fbsd151amd64 15.1-RELEASE-p8 amd64 http 2026-06-17 /j\n" \
+            "fbsd150amd64 15.0-RELEASE-p3 amd64 http 2026-01-01 /j\n" \
+            "fbsd145amd64 14.5-RELEASE amd64 http 2026-09-09 /j\n" \
+            "autre 15.2-RELEASE amd64 http 2026-12-01 /j\n"
+    listing = "FreeBSD:15:amd64\nFreeBSD:15:amd64-2\nFreeBSD:14:amd64-5\nfbsd151amd64-default\n"
+    Beryl::Apply::PoudriereBuild.existing_minors(jails, listing, "15", "amd64").should eq(["15.0", "15.1", "15.2"])
+  end
+
+  it "plan_minors : maintenues + présentes récentes ; présentes plus anciennes = fin de vie" do
+    Beryl::Apply::PoudriereBuild.plan_minors(["15.1", "15.2"], ["15.0", "15.1"]).should eq({["15.1", "15.2"], ["15.0"]})
+    Beryl::Apply::PoudriereBuild.plan_minors(["15.2"], ["15.1", "15.3"]).should eq({["15.2", "15.3"], ["15.1"]})
+    Beryl::Apply::PoudriereBuild.plan_minors(nil, ["15.1"]).should eq({["15.1"], [] of String})
+  end
+
+  it "set_version : mineure d'un set, nil pour une autre forme" do
+    Beryl::Apply::PoudriereBuild.set_version("fbsd152amd64-default", "15", "amd64", "default").should eq("15.2")
+    Beryl::Apply::PoudriereBuild.set_version("autre-set", "15", "amd64", "default").should be_nil
+  end
+
+  it "build_script : jail conditionnelle, bulk overlay, alias de la mineure puis du majeur" do
     s = Beryl::Apply::PoudriereBuild.build_script(
-      "15.1", "amd64", "default", ["globex"], ["/etc/pkglist"], "/pkg", nil)
+      ["15.1"], "amd64", "default", ["globex"], ["/etc/pkglist"], "/pkg", nil)
     s.should contain("poudriere jail -c -j fbsd151amd64 -v 15.1-RELEASE -a amd64")
     s.should contain("poudriere bulk -j fbsd151amd64 -p default -O globex -f /etc/pkglist")
-    s.should contain("ln -sfh fbsd151amd64-default /pkg/FreeBSD:15:amd64")
+    s.should contain("ln -sfh fbsd151amd64-default /pkg/FreeBSD:15:amd64-1\n")
+    s.should contain("ln -sfh fbsd151amd64-default /pkg/FreeBSD:15:amd64\n")
+    (s.index!("/pkg/FreeBSD:15:amd64-1") < s.index!("/pkg/FreeBSD:15:amd64\n")).should be_true
     # Arbre de ports remis à l'état git AVANT le pull (sinon `ports -u` échoue
     # sur les modifs non commitées d'un reapply précédent).
     s.should contain("git -C \"$PTDIR\" reset -q --hard")
@@ -33,9 +54,30 @@ describe Beryl::Apply::PoudriereBuild do
 
   it "build_script : intègre le reapply si fourni (avec $PTDIR + garde-fou absent)" do
     s = Beryl::Apply::PoudriereBuild.build_script(
-      "15.1", "amd64", "default", ["globex"], ["/etc/pkglist"], "/pkg", "/re/apply.sh")
+      ["15.1"], "amd64", "default", ["globex"], ["/etc/pkglist"], "/pkg", "/re/apply.sh")
     s.should contain("if [ -x /re/apply.sh ]; then /re/apply.sh \"$PTDIR\"")
     s.should contain("reapply absent ou non exécutable") # prévient au lieu de skip silencieux
+  end
+
+  it "build_script : deux mineures, chacune dans sa jail et vers SON alias ; majeur → la plus ancienne" do
+    s = Beryl::Apply::PoudriereBuild.build_script(
+      ["15.1", "15.2"], "amd64", "default", ["globex"], ["/l"], "/pkg", nil)
+    s.should contain("poudriere jail -c -j fbsd152amd64 -v 15.2-RELEASE -a amd64")
+    s.should contain("poudriere bulk -j fbsd151amd64 -p default -O globex -f /l")
+    s.should contain("poudriere bulk -j fbsd152amd64 -p default -O globex -f /l")
+    s.should contain("ln -sfh fbsd151amd64-default /pkg/FreeBSD:15:amd64-1\n")
+    s.should contain("ln -sfh fbsd152amd64-default /pkg/FreeBSD:15:amd64-2\n")
+    s.should contain("ln -sfh fbsd151amd64-default /pkg/FreeBSD:15:amd64\n")
+    s.should_not contain("fbsd152amd64-default /pkg/FreeBSD:15:amd64\n")
+    s.should contain("poudriere-build 15.1,15.2 OK (")
+  end
+
+  it "build_script : nouvelle mineure seule, l'alias du majeur reste sur `legacy`" do
+    s = Beryl::Apply::PoudriereBuild.build_script(
+      ["15.2"], "amd64", "default", ["globex"], ["/l"], "/pkg", nil, legacy: "15.1")
+    s.should_not contain("poudriere bulk -j fbsd151amd64")
+    s.should contain("ln -sfh fbsd152amd64-default /pkg/FreeBSD:15:amd64-2\n")
+    s.should contain("ln -sfh fbsd151amd64-default /pkg/FreeBSD:15:amd64\n")
   end
 end
 
@@ -53,16 +95,11 @@ private def pb_ctx
   Beryl::Apply::Context.new
 end
 
-# Fige la « dernière release » le temps d'un bloc (pas de réseau en spec).
-private def with_latest(version : String?, &)
+# Fige les mineures maintenues le temps d'un bloc (pas de réseau en spec) ;
+# nil = détection indisponible.
+private def with_minors(minors : Array(String)?, &)
   saved = Beryl::Apply::PoudriereBuild.release_lookup
-  Beryl::Apply::PoudriereBuild.release_lookup = -> {
-    h = {} of Int32 => String
-    if v = version
-      h[v.split('.').first.to_i] = v
-    end
-    h
-  }
+  Beryl::Apply::PoudriereBuild.release_lookup = ->(_major : Int32) : Array(String)? { minors }
   begin
     yield
   ensure
@@ -97,6 +134,7 @@ private def builder_shell : FakeShell
   sh = FakeShell.new
   sh.stub(/readlink/, stdout: "fbsd151amd64-default\n")
   sh.stub(/test -f .*\.lock/, exit_code: 1)
+  sh.stub(/poudriere jail -l -q/, stdout: "fbsd151amd64 15.1-RELEASE-p8 amd64 http 2026-06-17 /usr/local/poudriere/jails/fbsd151amd64\n")
   sh.stub(/poudriere ports -lq/, stdout: <<-OUT)
     default    git+https 2026-09-01 10:00:00 /usr/local/poudriere/ports/default
     globex     null      2026-06-17 12:00:00 /usr/local/poudriere/globex-ports
@@ -119,7 +157,7 @@ end
 describe "Beryl::Apply::PoudriereBuild (overlays)" do
   it "build_script : plusieurs -O, réunion des -f, état écrit APRÈS l'alias" do
     s = Beryl::Apply::PoudriereBuild.build_script(
-      "15.1", "amd64", "default", ["globex", "initech"], ["/q.list", "/a.list"], "/pkg", nil,
+      ["15.1"], "amd64", "default", ["globex", "initech"], ["/q.list", "/a.list"], "/pkg", nil,
       {"globex" => "abc", "initech" => "def"}, "/pkg/.beryl-build-15.overlays")
     s.should contain("poudriere bulk -j fbsd151amd64 -p default -O globex -O initech -f /q.list -f /a.list")
     s.should contain("printf '%s\\n' 'globex abc' 'initech def' > /pkg/.beryl-build-15.overlays.tmp")
@@ -138,7 +176,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
 
   describe "ancien schéma (overlay: + pkglist:)" do
     it "à jour, overlay non git → Skipped sans aucune commande git d'écriture" do
-      with_latest("15.1") do
+      with_minors(["15.1"]) do
         sh = builder_shell
         sh.stub(/test -d .*globex-ports\/\.git/, exit_code: 1)
         r = pb.apply(sh, pb_params(LEGACY), false, pb_ctx)
@@ -150,21 +188,25 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
       end
     end
 
-    it "nouvelle mineure → build -O globex -f <pkglist> (comme avant)" do
-      with_latest("15.2") do
+    it "nouvelle mineure publiée → build de CELLE-LÀ seule, alias du majeur gardé sur la plus ancienne" do
+      with_minors(["15.1", "15.2"]) do
         sh = builder_shell
         r = pb.apply(sh, pb_params(LEGACY), false, pb_ctx)
         r.outcome.should eq(Beryl::Apply::Outcome::Applied)
-        r.message.should contain("FreeBSD 15.2 (← 15.1)")
+        r.message.should contain("FreeBSD 15.2 (nouvelle mineure)")
         script = sh.writes.first.content
+        script.should contain("poudriere jail -c -j fbsd152amd64 -v 15.2-RELEASE -a amd64")
         script.should contain("poudriere bulk -j fbsd152amd64 -p default -O globex -f /usr/local/etc/poudriere.d/globex-pkglist")
+        script.should_not contain("poudriere bulk -j fbsd151amd64")
+        script.should contain("ln -sfh fbsd152amd64-default /usr/local/poudriere/data/packages/FreeBSD:15:amd64-2\n")
+        script.should contain("ln -sfh fbsd151amd64-default /usr/local/poudriere/data/packages/FreeBSD:15:amd64\n")
         script.should contain("'globex #{GLOBEX_SHA}'")
         launched?(sh).should be_true
       end
     end
 
     it "à jour et commit globex identique à l'état → Skipped" do
-      with_latest("15.1") do
+      with_minors(["15.1"]) do
         sh = builder_shell
         r = pb.apply(sh, pb_params(LEGACY), false, pb_ctx)
         r.outcome.should eq(Beryl::Apply::Outcome::Skipped)
@@ -173,7 +215,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "deux overlays inchangés → Skipped (fetch fait, aucune fusion, aucun build)" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
       r.outcome.should eq(Beryl::Apply::Outcome::Skipped)
@@ -185,7 +227,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "overlay changé → avance rapide + build des deux overlays, sans nouvelle mineure" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       sh.stub(/initech-ports rev-parse .*refs\/remotes\/origin\/production/, stdout: "#{INITECH_NEW}\n")
       r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
@@ -202,7 +244,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "état absent (premier passage) → build" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       sh.stub(/cat .*\.beryl-build-15\.overlays/, stdout: "", exit_code: 1)
       r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
@@ -213,7 +255,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "overlay absent → clone + enregistrement poudriere + build" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       sh.stub(/poudriere ports -lq/, stdout: "globex null 2026-06-17 12:00:00 /usr/local/poudriere/globex-ports\n")
       sh.stub(/test -d \/usr\/local\/poudriere\/initech-ports\/\.git/, exit_code: 1)
@@ -231,7 +273,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "dry-run : plan (clone, enregistrement, build) sans rien modifier" do
-    with_latest("15.2") do
+    with_minors(["15.1", "15.2"]) do
       sh = builder_shell
       sh.stub(/poudriere ports -lq/, stdout: "globex null 2026-06-17 12:00:00 /usr/local/poudriere/globex-ports\n")
       sh.stub(/test -d \/usr\/local\/poudriere\/initech-ports\/\.git/, exit_code: 1)
@@ -248,7 +290,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "dry-run sur overlay en retard : git ls-remote, ni fetch ni fusion" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       sh.stub(/initech-ports ls-remote/, stdout: "#{INITECH_NEW}\trefs/heads/production\n")
       sh.stub(/merge-base --is-ancestor/, exit_code: 1)
@@ -260,7 +302,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "modifications locales non commitées → Failed, rien n'est écrasé" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       sh.stub(/initech-ports status --porcelain/, stdout: " M finance/partiduo-app/Makefile\n")
       r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
@@ -271,7 +313,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "historique divergé → Failed" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       sh.stub(/initech-ports rev-parse .*refs\/remotes\/origin\/production/, stdout: "#{INITECH_NEW}\n")
       sh.stub(/merge-base --is-ancestor/, exit_code: 1)
@@ -283,7 +325,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "commits locaux en avance : conservés, pas de rebuild si déjà construits" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       sh.stub(/initech-ports rev-parse .*refs\/remotes\/origin\/production/, stdout: "#{INITECH_NEW}\n")
       sh.stub(/merge-base --is-ancestor HEAD/, exit_code: 1) # local pas ancêtre du distant
@@ -295,7 +337,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "build en cours (lock) → Skipped avant toute opération git" do
-    with_latest("15.2") do
+    with_minors(["15.1", "15.2"]) do
       sh = builder_shell
       sh.stub(/test -f .*\.lock/, exit_code: 0)
       r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
@@ -305,7 +347,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   end
 
   it "validation : overlay/overlays exclusifs, overlays vide, nom invalide, pkglist requise" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       expect_raises(Beryl::Apply::Primitive::PrimitiveError, /exclusifs/) do
         pb.apply(builder_shell, pb_params("major: \"15\"\noverlay: globex\noverlays: [initech]\npkglist: /x"), true, pb_ctx)
       end
@@ -324,7 +366,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
   describe ".scheduled_script" do
     ov = [Beryl::Apply::PoudriereBuild::ScheduledOverlay.new("globex", "/p/globex-ports", nil, true),
           Beryl::Apply::PoudriereBuild::ScheduledOverlay.new("initech", "/p/initech-ports", "production", true)]
-    script = Beryl::Apply::PoudriereBuild.scheduled_script("15.1", "amd64", "default", ov,
+    script = Beryl::Apply::PoudriereBuild.scheduled_script(["15.1"], "amd64", "default", ov,
       ["/e/globex-pkglist", "/e/initech-pkglist"], "/pkg", "/e/reapply.sh")
 
     it "partage le verrou de beryl sync et le libère en sortie" do
@@ -386,7 +428,7 @@ describe "Beryl::Apply::PoudriereBuild.branch_script" do
   end
 
   it "est inséré avant la mise à jour de l'arbre" do
-    s = Beryl::Apply::PoudriereBuild.build_script("15.1", "amd64", "default", ["initech"], ["/l"], "/p", nil,
+    s = Beryl::Apply::PoudriereBuild.build_script(["15.1"], "amd64", "default", ["initech"], ["/l"], "/p", nil,
       ports_branch: "quarterly")
     (s.index!("remote set-branches") < s.index!("poudriere ports -u -p")).should be_true
   end
@@ -394,7 +436,7 @@ end
 
 describe "Beryl::Apply::PoudriereBuild — force" do
   it "lance un build forcé même si tout est à jour" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       r = pb.apply(sh, pb_params(TWO + "\nforce: \"1\"\n"), dry_run: false, context: pb_ctx)
       r.outcome.should eq(Beryl::Apply::Outcome::Applied)
@@ -404,9 +446,158 @@ describe "Beryl::Apply::PoudriereBuild — force" do
   end
 
   it "force: false — rien à faire si tout est à jour" do
-    with_latest("15.1") do
+    with_minors(["15.1"]) do
       sh = builder_shell
       r = pb.apply(sh, pb_params(TWO + "\nforce: \"false\"\n"), dry_run: false, context: pb_ctx)
+      r.outcome.should eq(Beryl::Apply::Outcome::Skipped)
+      launched?(sh).should be_false
+    end
+  end
+end
+
+describe "Beryl::Apply::PoudriereBuild — alias par mineure (garde-fou)" do
+  pkgs = "/usr/local/poudriere/data/packages"
+
+  it "migration : alias de mineure absent, set servi par l'alias du majeur → posé sans build" do
+    with_minors(["15.1"]) do
+      sh = builder_shell
+      sh.stub(/readlink .*FreeBSD:15:amd64-1/, stdout: "", exit_code: 1)
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
+      r.outcome.should eq(Beryl::Apply::Outcome::Applied)
+      r.message.should contain("alias FreeBSD:15:amd64-1 → fbsd151amd64-default (set existant)")
+      sh.ran?(/ln -sfh fbsd151amd64-default #{pkgs}\/FreeBSD:15:amd64-1$/).should be_true
+      launched?(sh).should be_false
+    end
+  end
+
+  it "migration en dry-run : rien n'est posé" do
+    with_minors(["15.1"]) do
+      sh = builder_shell
+      sh.stub(/readlink .*FreeBSD:15:amd64-1/, stdout: "", exit_code: 1)
+      r = pb.apply(sh, pb_params(TWO), true, pb_ctx)
+      r.message.should contain("(set existant) (dry-run)")
+      sh.ran?(/ln -sfh/).should be_false
+    end
+  end
+
+  it "alias du majeur sur une mineure plus récente → ramené aussitôt sur la plus ancienne" do
+    with_minors(["15.1", "15.2"]) do
+      sh = builder_shell
+      sh.stub(/readlink .*FreeBSD:15:amd64-2/, stdout: "fbsd152amd64-default\n")
+      sh.stub(/readlink \S*FreeBSD:15:amd64 /, stdout: "fbsd152amd64-default\n")
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
+      r.message.should contain("alias FreeBSD:15:amd64 fbsd152amd64-default → fbsd151amd64-default")
+      sh.ran?(/ln -sfh fbsd151amd64-default #{pkgs}\/FreeBSD:15:amd64$/).should be_true
+      launched?(sh).should be_false
+    end
+  end
+
+  it "alias du majeur sur 15.2, set 15.1 sans build complet → alias RETIRÉ, 15.1 construite" do
+    with_minors(["15.1", "15.2"]) do
+      sh = builder_shell
+      sh.stub(/readlink \S*FreeBSD:15:amd64 /, stdout: "fbsd152amd64-default\n")
+      sh.stub(/readlink .*FreeBSD:15:amd64-1/, stdout: "", exit_code: 1)
+      sh.stub(/test -e .*fbsd151amd64-default\/\.latest/, exit_code: 1)
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
+      r.message.should contain("RETIRÉ")
+      sh.ran?(/rm -f #{pkgs}\/FreeBSD:15:amd64$/).should be_true
+      sh.writes.first.content.should contain("poudriere bulk -j fbsd151amd64")
+      launched?(sh).should be_true
+    end
+  end
+
+  it "alias de mineure sur un autre set → mineure reconstruite" do
+    with_minors(["15.1"]) do
+      sh = builder_shell
+      sh.stub(/readlink .*FreeBSD:15:amd64-1/, stdout: "autre-set\n")
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
+      r.message.should contain("FreeBSD 15.1 (nouvelle mineure)")
+      launched?(sh).should be_true
+    end
+  end
+
+  it "le build planifié reconstruit toutes les mineures maintenues" do
+    with_minors(["15.1", "15.2"]) do
+      sh = builder_shell
+      pb.apply(sh, pb_params(TWO + "\nschedule: \"0 3 * * 0\"\n"), false, pb_ctx)
+      cron = sh.writes.find!(&.path.ends_with?("beryl-build-15.sh")).content
+      cron.should contain("poudriere bulk -j fbsd151amd64")
+      cron.should contain("poudriere bulk -j fbsd152amd64")
+    end
+  end
+
+  it "alias du majeur sur une mineure PLUS ANCIENNE pas encore remplacée → gardé (compatible)" do
+    with_minors(["15.1"]) do
+      sh = builder_shell
+      sh.stub(/readlink \S*FreeBSD:15:amd64 /, stdout: "fbsd150amd64-default\n")
+      sh.stub(/readlink .*FreeBSD:15:amd64-1/, stdout: "", exit_code: 1)
+      sh.stub(/test -e .*fbsd151amd64-default\/\.latest/, exit_code: 1)
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
+      r.message.should_not contain("RETIRÉ")
+      sh.ran?(/rm -f #{pkgs}\/FreeBSD:15:amd64$/).should be_false
+      launched?(sh).should be_true
+    end
+  end
+end
+
+describe "Beryl::Apply::PoudriereBuild — fin de vie d'une mineure" do
+  pkgs = "/usr/local/poudriere/data/packages"
+  jails = "fbsd151amd64 15.1-RELEASE-p8 amd64 http 2026-06-17 /j\nfbsd152amd64 15.2-RELEASE amd64 http 2026-12-15 /j\n"
+
+  it "15.1 sortie de la table → alias, jail et paquets retirés ; alias du majeur sur 15.2" do
+    with_minors(["15.2"]) do
+      sh = builder_shell
+      sh.stub(/poudriere jail -l -q/, stdout: jails)
+      sh.stub(/readlink .*FreeBSD:15:amd64-2/, stdout: "fbsd152amd64-default\n")
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
+      r.message.should contain("FreeBSD 15.1 en fin de vie : alias, jail fbsd151amd64 et ses paquets retirés")
+      r.message.should contain("alias FreeBSD:15:amd64 fbsd151amd64-default → fbsd152amd64-default")
+      sh.ran?(/ln -sfh fbsd152amd64-default #{pkgs}\/FreeBSD:15:amd64$/).should be_true
+      sh.ran?(/rm -f #{pkgs}\/FreeBSD:15:amd64-1$/).should be_true
+      sh.ran?(/poudriere jail -d -y -j fbsd151amd64 -p default -C all/).should be_true
+      launched?(sh).should be_false
+    end
+  end
+
+  it "dry-run : retrait annoncé, rien n'est supprimé" do
+    with_minors(["15.2"]) do
+      sh = builder_shell
+      sh.stub(/poudriere jail -l -q/, stdout: jails)
+      sh.stub(/readlink .*FreeBSD:15:amd64-2/, stdout: "fbsd152amd64-default\n")
+      r = pb.apply(sh, pb_params(TWO), true, pb_ctx)
+      r.message.should contain("FreeBSD 15.1 en fin de vie : alias, jail fbsd151amd64 et ses paquets retirés (dry-run)")
+      sh.ran?(/rm -f|poudriere jail -d|ln -sfh/).should be_false
+    end
+  end
+
+  it "remplaçante pas encore construite → retrait différé, 15.1 toujours servie" do
+    with_minors(["15.2"]) do
+      sh = builder_shell
+      sh.stub(/readlink .*FreeBSD:15:amd64-2/, stdout: "", exit_code: 1)
+      sh.stub(/test -e .*fbsd152amd64-default\/\.latest/, exit_code: 1)
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
+      r.message.should contain("FreeBSD 15.1 en fin de vie : retrait après le build de 15.2")
+      sh.ran?(/poudriere jail -d|rm -f \S*FreeBSD/).should be_false
+      sh.writes.first.content.should contain("poudriere bulk -j fbsd152amd64")
+      launched?(sh).should be_true
+    end
+  end
+
+  it "détection indisponible → mineures présentes conservées, rien d'ajouté ni de retiré" do
+    with_minors(nil) do
+      sh = builder_shell
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
+      r.outcome.should eq(Beryl::Apply::Outcome::Skipped)
+      r.message.should contain("mineures présentes conservées (15.1)")
+      sh.ran?(/poudriere jail -d|rm -f/).should be_false
+    end
+  end
+
+  it "détection indisponible et builder vide → Skipped sans build" do
+    with_minors(nil) do
+      sh = builder_shell
+      sh.stub(/poudriere jail -l -q/, stdout: "")
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
       r.outcome.should eq(Beryl::Apply::Outcome::Skipped)
       launched?(sh).should be_false
     end

@@ -51,6 +51,46 @@ module Beryl
       available(fetcher).last?
     end
 
+    # Mineures MAINTENUES : la table « Supported FreeBSD releases » de la
+    # page sécurité du projet (lignes `releng/X.Y`). Une mineure y entre à
+    # son annonce officielle et en sort à sa fin de vie (trois mois après la
+    # mineure suivante).
+    SECURITY_URL = "https://www.freebsd.org/security/"
+
+    # HTML de la page sécurité → mineures `X.Y` de la table des versions
+    # supportées (seulement elle : la prose cite aussi des `releng/…` en
+    # exemple), triées croissant. Vide si la table est introuvable. PUR.
+    def self.parse_supported(html : String) : Array(String)
+      start = html.index(%(id="sup")) || return [] of String
+      stop = html.index("</table>", start) || return [] of String
+      html[start...stop].scan(/releng\/(\d+\.\d+)/).map(&.[1]).uniq.sort { |a, b| version_key(a) <=> version_key(b) }
+    end
+
+    # Mineures maintenues, toutes branches (versions `X.Y`, triées croissant).
+    def self.supported(fetcher : Fetcher = ->default_fetch(String)) : Array(String)
+      parse_supported(fetcher.call(SECURITY_URL))
+    end
+
+    # Mineures d'un majeur à servir : toutes celles publiées (miroir) ou
+    # maintenues (table), à partir de la plus ancienne maintenue. Une
+    # mineure publiée sur le miroir avant son annonce (ex. 15.2 quelques
+    # jours avant) est donc incluse ; une mineure plus ancienne que la plus
+    # ancienne maintenue est en fin de vie, donc exclue. nil si la table ne
+    # cite aucune mineure de ce majeur (détection inexploitable : rien ne
+    # doit être ajouté ni retiré sur cette base). PUR.
+    def self.maintained(major : Int32, available : Array(String), supported : Array(String)) : Array(String)?
+      of_major = ->(list : Array(String)) { list.select { |v| version_key(v)[0] == major } }
+      floor = of_major.call(supported).min_by? { |v| version_key(v) } || return
+      (of_major.call(available) + of_major.call(supported)).uniq
+        .select { |v| version_key(v) >= version_key(floor) }
+        .sort { |a, b| version_key(a) <=> version_key(b) }
+    end
+
+    # Mineures à servir pour un majeur (réseau), ou nil si indéterminable.
+    def self.maintained_minors(major : Int32, fetcher : Fetcher = ->default_fetch(String)) : Array(String)?
+      maintained(major, available(fetcher), supported(fetcher))
+    end
+
     # Dernière release par branche MAJEURE : {15 => "15.1", 14 => "14.4", …}.
     def self.latest_by_branch(fetcher : Fetcher = ->default_fetch(String)) : Hash(Int32, String)
       by = {} of Int32 => String
