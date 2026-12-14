@@ -104,3 +104,33 @@ describe "Beryl::CLI::Scan.render_yaml : bloc de l'hébergeur" do
     end
   end
 end
+
+describe "Beryl::CLI::Scan.ask_ref" do
+  it "Dedibox : identifiant entier accepté" do
+    with_facts_config do |root|
+      ref = Beryl::CLI::Scan.ask_ref(root.resolve("srv2"), "dedibox", false, ->(_p : String) { "186260" })
+      ref.as(Beryl::Adapter::ServerRef).value.should eq "186260"
+    end
+  end
+
+  it "Dedibox : identifiant invalide refusé" do
+    with_facts_config do |root|
+      Beryl::CLI::Scan.ask_ref(root.resolve("srv2"), "dedibox", false, ->(_p : String) { "abc" }).should be_false
+    end
+  end
+
+  it "--non-interactive : refus, sans question" do
+    with_facts_config do |root|
+      asked = false
+      Beryl::CLI::Scan.ask_ref(root.resolve("srv2"), "scaleway", true, ->(_p : String) { asked = true; "" }).should be_false
+      asked.should be_false
+    end
+  end
+
+  it "OVH (référence trouvée par IP, rien à saisir) et hébergeur inconnu : pas de question" do
+    with_facts_config do |root|
+      Beryl::CLI::Scan.ask_ref(root.resolve("srv2"), nil, false, ->(_p : String) { raise "question posée" }).should be_nil
+      Beryl::CLI::Scan.ask_ref(root.resolve("srv2"), "hetzner", false, ->(_p : String) { raise "question posée" }).should be_nil
+    end
+  end
+end

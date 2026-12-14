@@ -239,22 +239,22 @@ module Beryl::CLI::Scan
     Beryl.log_host = host.short_name
     host.apply_all_credentials_to_env!
 
-    # Provider Dedibox : on a BESOIN d'un server_id (entier) pour
-    # écrire le YAML complet. S'il n'est ni en flag ni dans le merge,
-    # on prompte interactivement. En --non-interactive, on refuse.
     effective_provider = provider_override || host.provider
-    if effective_provider == "dedibox" && server_id_flag.nil? && host.dedibox_server_id.nil?
-      if non_interactive
-        STDERR.puts "beryl : provider=dedibox mais server_id inconnu (ni --server-id, ni dans le merge). " \
-                    "Refus en --non-interactive."
-        return EXIT_USAGE
-      end
-      answer = ask("ID serveur Dedibox (entier, ex: 186260) : ", default: "").strip
-      if answer.empty? || answer.to_i?.nil?
-        STDERR.puts "beryl : ID serveur Dedibox invalide (attendu : entier), reçu : #{answer.inspect}"
-        return EXIT_USAGE
-      end
-      server_id_flag = answer
+    # Référence du serveur chez son hébergeur (fiche, --server-id, sinon
+    # recherche par son IP publique) et son inventaire (gamme, matériel),
+    # AVANT le scan des disques : une référence introuvable se demande
+    # tout de suite. INDISPENSABLE : sans référence, le bootstrap ne peut
+    # pas repasser le serveur sur son disque → il revient en rescue (cf.
+    # garde-fou bootstrap).
+    scan_ref, scan_inventory = provider_facts(host, provider_override, server_id_flag, scaleway_zone_override)
+    unless scan_ref
+      asked = ask_ref(host, provider_override, non_interactive)
+      return EXIT_USAGE if asked == false
+      scan_ref = asked.as?(Beryl::Adapter::ServerRef)
+    end
+    if ref = scan_ref
+      server_id_flag ||= ref.value
+      scaleway_zone_override ||= ref.zone
     end
 
     # Scan disques : UNIQUEMENT hors dry-run. Le dry-run doit rester
@@ -386,12 +386,6 @@ module Beryl::CLI::Scan
     # modèle signalés, cf. `mix_models`.
     pools = mix_models(pools, disks)
 
-    # Référence du serveur chez son hébergeur (fiche, --server-id, sinon
-    # recherche par son IP publique) et son inventaire (gamme, matériel).
-    # INDISPENSABLE : sans référence, le bootstrap ne peut pas repasser le
-    # serveur sur son disque → il revient en rescue (cf. garde-fou
-    # bootstrap).
-    scan_ref, scan_inventory = provider_facts(host, provider_override, server_id_flag, scaleway_zone_override)
     yaml = render_yaml(host, short, pools,
       provider_override: provider_override, ref: scan_ref, inventory: scan_inventory)
     target = resolve_write_target(write_path, write_auto, config_root, host.account_name, host.domain_name, short,
@@ -473,36 +467,25 @@ module Beryl::CLI::Scan
   rescue Aborted
     STDERR.puts "beryl : abandon"
     EXIT_ABORTED
-  rescue ex : MissingDediboxServerId
-    STDERR.puts "beryl : #{ex.message}"
-    EXIT_USAGE
   rescue ex : MissingProviderConfig
     STDERR.puts "beryl : #{ex.message}"
     EXIT_USAGE
-  rescue ex : ScalewayApi::Error
-    STDERR.puts "beryl : erreur API Scaleway — #{ex.message}"
-    EXIT_API_ERROR
-  rescue ex : DediboxApi::ApiError
-    STDERR.puts "beryl : erreur API Dedibox — #{ex.message}"
-    EXIT_API_ERROR
-  rescue ex : OvhApi::AuthenticationError
-    # 403 "This call has not been granted" : la consumer key n'a pas
-    # le bon access rule pour cette route. On liste les droits requis
-    # par beryl pour que l'utilisateur régénère sa clé avec le bon
-    # scope. Pas de workaround, pas de WARN silencieux.
-    STDERR.puts "beryl : OVH refuse l'appel API — #{ex.message}"
-    STDERR.puts
-    STDERR.puts "Votre consumer key OVH n'a pas les droits nécessaires."
-    STDERR.puts "Régénérez-la à https://eu.api.ovh.com/createToken/ en cochant :"
-    Beryl::Providers::Ovh.new.required_access_rules.each do |rule|
-      STDERR.printf("  %-6s %s\n", rule[:verb], rule[:path])
-    end
-    STDERR.puts
-    STDERR.puts "Puis mettez à jour `~/.config/beryl/.env.yml` ou relancez `beryl init`."
+  rescue ex : Beryl::Adapter::Forbidden
+    # La clé d'API n'a pas les droits que beryl demande : elle se
+    # régénère, avec ces droits, par `add-provider --regen-credentials`.
+    STDERR.puts I18n.t("common.error", message: ex.message)
+    provider = Beryl::Adapter.find(ex.adapter).try(&.provider_name) || ex.adapter
+    STDERR.puts I18n.t("scan.regen_hint", provider: provider, account: host.try(&.account_name) || account_hint || "<société>") # i18n: format
     EXIT_BAD_CREDS
-  rescue ex : OvhApi::Error
-    STDERR.puts "beryl : erreur API OVH — #{ex.message}"
+  rescue ex : Beryl::Adapter::AuthError
+    STDERR.puts I18n.t("common.error", message: ex.message)
+    EXIT_BAD_CREDS
+  rescue ex : Beryl::Adapter::ApiError
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_API_ERROR
+  rescue ex : Beryl::Adapter::Error
+    STDERR.puts I18n.t("common.error", message: ex.message)
+    EXIT_USAGE
   rescue ex
     STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
     EXIT_UNEXPECTED
@@ -1350,6 +1333,32 @@ module Beryl::CLI::Scan
     {server.try(&.ref?), nil}
   end
 
+  # Référence demandée à l'opérateur, quand ni la fiche, ni --server-id,
+  # ni l'IP ne l'ont donnée et que l'hébergeur a des identifiants qui se
+  # saisissent (`ref_example`). nil : pas de question (hébergeur sans
+  # adaptateur ou sans tels identifiants) ; false : refus (identifiant
+  # invalide, ou --non-interactive).
+  def self.ask_ref(host : Beryl::Config::ResolvedHost, provider : String?, non_interactive : Bool,
+                   input : Proc(String, String) = ->(prompt : String) { ask(prompt, default: "") }) : Beryl::Adapter::ServerRef | Bool?
+    adapter = begin
+      Beryl::Server.for(host, provider).adapter.as?(Beryl::Adapter::Compute)
+    rescue Beryl::Adapter::Error
+      nil
+    end
+    return unless adapter
+    example = adapter.ref_example || return
+    field = "#{adapter.provider_name}.#{adapter.ref_field}"
+    if non_interactive
+      STDERR.puts I18n.t("scan.ref.non_interactive", field: field)
+      return false
+    end
+    answer = input.call(I18n.t("scan.ref.prompt", provider: adapter.display_name, example: example)).strip
+    adapter.ref_from_id(answer) || begin
+      STDERR.puts I18n.t("scan.ref.invalid", field: field, example: example, answer: answer.inspect)
+      false
+    end
+  end
+
   # Serveur de l'hébergeur qui porte l'IP publique de la fiche ; nil (avec
   # un message) s'il n'y en a pas.
   private def self.find_by_public_ip(server : Beryl::Server, resolve_ip : Proc(String, String?)) : Beryl::Adapter::ServerRef?
@@ -1492,6 +1501,9 @@ module Beryl::CLI::Scan
     puts "#{written} squelette(s) écrit(s) sous #{config_root}/#{account}/#{domain}/."
     puts discover_next_steps(account, planned, dry_run)
     EXIT_OK
+  rescue ex : OvhApi::Error
+    STDERR.puts I18n.t("scan.discover_api_error", message: ex.message)
+    EXIT_API_ERROR
   end
 
   # Demande interactivement dans quel domaine placer les host.yml

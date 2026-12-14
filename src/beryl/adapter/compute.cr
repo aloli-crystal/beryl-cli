@@ -46,6 +46,14 @@ module Beryl::Adapter
       ref
     end
 
+    # Exemple d'identifiant de serveur, pour le demander à l'opérateur
+    # (`beryl scan`) quand ni la fiche ni l'IP ne le donnent ; nil si
+    # l'hébergeur n'a pas d'identifiant qui se saisit (la réponse est
+    # validée par `ref_from_id`).
+    def ref_example : String?
+      nil
+    end
+
     # Clé SSH du rescue lue dans la fiche (`<adaptateur>.ssh_key_name`).
     # Un adaptateur qui la range ailleurs redéfinit cette méthode.
     def rescue_key(host : Beryl::Config::ResolvedHost) : SshKeyRef?

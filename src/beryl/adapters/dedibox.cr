@@ -104,6 +104,10 @@ module Beryl::Adapter
       id.matches?(/\A\d+\z/) ? ServerRef.new(name, id) : nil
     end
 
+    def ref_example : String?
+      "186260" # i18n: format
+    end
+
     private def id(ref : ServerRef) : Int32
       ref.value.to_i? || raise InvalidRef.new(name, ref_field, ref.value)
     end

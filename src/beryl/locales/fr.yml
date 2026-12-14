@@ -872,6 +872,7 @@ scaleway-reinstall:
     sur le disque est écrasé. À n'utiliser que sur un serveur neuf ou dont le
     contenu peut être perdu.
 scan:
+  discover_api_error: "erreur de l'API OVH — %{message}"
   option:
     apply: "Applique : écrit le host.yml (chemin auto), puis propose le DNS (sinon : dry-run, prévisualise sans rien modifier)"
     discover: "Découvre les serveurs OVH du compte et écrit un host.yml minimal par NOUVEAU serveur (société : positionnel ou --account). Sans SSH ni rescue."
@@ -894,6 +895,11 @@ scan:
     lookup: "  → recherche du serveur chez %{provider} par son IP (%{ip})…"
     no_credentials: "  ⚠ identifiants %{provider} absents — référence et inventaire non lus dans l'API."
     not_found: "  ⚠ aucun serveur %{provider} avec l'IP %{ip} — référence à mettre à la main dans la fiche."
+  ref:
+    invalid: "beryl : %{field} invalide (attendu : de la forme %{example}), reçu : %{answer}"
+    non_interactive: "beryl : %{field} inconnu (ni --server-id, ni la fiche, ni l'IP) — refus en --non-interactive."
+    prompt: "Identifiant du serveur chez %{provider} (ex. %{example}) : "
+  regen_hint: "  Régénérez la clé d'API de beryl : beryl add-provider %{provider} --account=%{account} --regen-credentials"
 server-task:
   busy: "1 %{provider} : redémarrage déjà en cours — attente de la tâche %{id}, puis nouvelle demande"
   state: "%{provider} : tâche %{id} — %{state} (%{seconds} s)"

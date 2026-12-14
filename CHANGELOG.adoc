@@ -9,6 +9,22 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl scan` : invite d'identifiant et erreurs communes (0.7.30)
+
+* Étape 6 des adaptateurs, lot 5 (deuxième de `scan`).
+* Identifiant du serveur : la référence est cherchée AVANT le scan des
+  disques (fiche, `--server-id`, sinon IP publique). Introuvable, elle
+  est demandée à l'opérateur pour tout hébergeur dont les identifiants
+  se saisissent (`ref_example` : Dedibox, Scaleway), et validée par
+  l'adaptateur (`ref_from_id`). Avant : invite pour Dedibox seulement,
+  même quand l'IP aurait suffi. `--non-interactive` refuse toujours.
+* Erreurs : les branches par hébergeur (`ScalewayApi`, `DediboxApi`,
+  `OvhApi`) font place aux erreurs des adaptateurs. Clé sans les droits
+  (`Forbidden`) : la commande `add-provider --regen-credentials` est
+  proposée, au lieu de la liste des droits OVH. `--discover`, encore
+  propre à OVH, traite ses erreurs d'API sur place.
+* Plafond des textes en dur à 1032.
+
 === `beryl scan` : référence et inventaire par les adaptateurs (0.7.29)
 
 * Étape 6 des adaptateurs, lot 4 (premier de `scan`). La référence du

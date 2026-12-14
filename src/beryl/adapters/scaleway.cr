@@ -53,6 +53,10 @@ module Beryl::Adapter
       id.matches?(UUID_RX) ? ServerRef.new(name, id) : nil
     end
 
+    def ref_example : String?
+      "11111111-2222-3333-4444-555555555555" # i18n: format
+    end
+
     def server_ref(host : Beryl::Config::ResolvedHost) : ServerRef?
       host.scaleway_server_id.try { |id| ServerRef.new(name, id, host.scaleway_zone) }
     end
