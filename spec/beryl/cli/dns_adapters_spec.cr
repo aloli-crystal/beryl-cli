@@ -12,8 +12,9 @@ require "../../../src/beryl/cli/dns_purge"
 
 private SILENT = ->(_m : String) { nil }
 
-# Configuration jetable : zone chez Gandi, deux serveurs OVH. `srv1` a son
-# inventaire ; `nu` n'en a pas (adresses lues chez OVH).
+# Configuration jetable : zone chez Gandi, deux serveurs OVH. `srv1` a un
+# inventaire périmé (203.0.113.10, OVH déclare 203.0.113.30) ; `nu` n'en a
+# pas.
 private def with_dns_config(&)
   root = File.join(Dir.tempdir, "beryl-dns-spec-#{Random::Secure.hex(6)}")
   dom = File.join(root, "initech", "initech.example")
@@ -37,10 +38,13 @@ private def with_dns_config(&)
   end
 end
 
-# OVH factice : reverse accepté ; `ns2.eu` déclare son IPv4.
+# OVH factice : reverse accepté ; `ns1.eu` déclare 203.0.113.30 et son bloc
+# IPv6, `ns2.eu` son IPv4 seule.
 private def ovh_transport : FakeOvhTransport
   t = FakeOvhTransport.new
   t.stub("POST", /\/ip\/.+\/reverse$/, status: 200, body: %({"ipReverse":"x","reverse":"y"}))
+  t.stub("GET", /dedicated\/server\/ns1\.eu$/, status: 200, body: %({"ip":"203.0.113.30"}))
+  t.stub("GET", /dedicated\/server\/ns1\.eu\/specifications\/network$/, status: 200, body: %({"routing":{"ipv6":{"ip":"2001:db8:10::/56"}}}))
   t.stub("GET", /dedicated\/server\/ns2\.eu$/, status: 200, body: %({"ip":"203.0.113.20","commercialRange":"rise-1"}))
   t.stub("GET", /dedicated\/server\/ns2\.eu\/.*/, status: 404, body: %({"message":"absent"}))
   t.stub("GET", /\/services|serviceInfos/, status: 404, body: %({"message":"absent"}))
@@ -61,7 +65,7 @@ private def reverses(t : FakeOvhTransport) : Array(String)
 end
 
 describe Beryl::CLI::DnsApply do
-  it "dns host : forward dans la zone du dns_provider, reverse chez l'hébergeur du serveur" do
+  it "dns host : forward dans la zone du dns_provider, reverse chez l'hébergeur ; IPv4 relue chez lui, IPv6 de la fiche" do
     dns = FakeDnsAdapter.new([Beryl::DnsEntry.new("srv1", "A", "198.51.100.9")], "gandi")
     t = ovh_transport
     with_dns_config do |root|
@@ -72,15 +76,15 @@ describe Beryl::CLI::DnsApply do
         r.warnings.should be_empty
       end
     end
-    dns.records("initech.example", "srv1").map { |e| {e.type, e.value} }.should eq [{"A", "203.0.113.10"}, {"AAAA", "2001:db8:10::1"}]
+    dns.records("initech.example", "srv1").map { |e| {e.type, e.value} }.should eq [{"A", "203.0.113.30"}, {"AAAA", "2001:db8:10::1"}]
     dns.refreshed.should eq 1
     reverses(t).should eq [
-      %(203.0.113.10/reverse {"ipReverse":"203.0.113.10","reverse":"srv1.initech.example."}),
+      %(203.0.113.30/reverse {"ipReverse":"203.0.113.30","reverse":"srv1.initech.example."}),
       %(2001:db8:10::%2F56/reverse {"ipReverse":"2001:db8:10::1","reverse":"srv1.initech.example."}),
     ]
   end
 
-  it "dns host : fiche sans inventory.ipv4, adresses lues chez l'hébergeur" do
+  it "dns host : fiche sans inventaire, adresses lues chez l'hébergeur" do
     dns = FakeDnsAdapter.new([] of Beryl::DnsEntry, "gandi")
     t = ovh_transport
     with_dns_config do |root|
@@ -130,7 +134,7 @@ describe Beryl::CLI::DnsAlias do
         code.should eq Beryl::CLI::DnsAlias::EXIT_OK
       end
     end
-    dns.records("initech.example", "headscale").map(&.value).sort.should eq ["2001:db8:10::1", "203.0.113.10"]
+    dns.records("initech.example", "headscale").map(&.value).sort.should eq ["2001:db8:10::1", "203.0.113.30"]
     reverses(t).should be_empty
   end
 end

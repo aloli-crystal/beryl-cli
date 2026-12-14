@@ -308,7 +308,7 @@ dns:
     missing_host: "beryl dns alias : host non précisé. USAGE : beryl dns alias <host> --name <label>"
     missing_name: "beryl dns alias : `--name <label>` requis (ex. --name headscale)."
     no_dns_provider: "%{command} : aucun `dns_provider` pour %{host} (déclarez-le dans le .domain.yml)."
-    no_public_ip: "%{command} : aucune IPv4 publique pour %{host} (ni `inventory.ipv4` dans la fiche, ni chez son hébergeur)."
+    no_public_ip: "%{command} : aucune IPv4 publique déclarée par l'hébergeur pour %{host}."
     no_zone: "beryl dns alias : zone indéterminée (ni --zone ni domaine du host) — précisez --zone."
     option:
       account: "Société (sinon déduite)"
@@ -317,7 +317,7 @@ dns:
       zone: "Zone DNS (défaut : domaine du host)"
     plan:
       forward_only: "PAS de reverse PTR, PAS de rename panel (≠ beryl dns host)."
-      ip_detection: "adresses de la fiche (inventory:), sinon de l'hébergeur ; rrset remplacé, zone propagée (au run réel)."
+      ip_detection: "adresses relues chez l'hébergeur ; rrset remplacé, zone propagée (au run réel)."
       record: "A/AAAA  %{label}.%{zone} → IP de %{host}  (%{provider})"
       title: "Plan dns-alias pour %{label}.%{zone}"
     posed: "alias %{label}.%{zone} posé → %{ipv4}"

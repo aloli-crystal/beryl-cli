@@ -94,7 +94,7 @@ module Beryl::CLI
 
       # Crédentials du coffre de la société (hébergeur, DNS…), comme `beryl dns host`.
       host.apply_all_credentials_to_env!
-      # Adresses : MÊME règle que `beryl dns host` (la fiche, sinon l'hébergeur).
+      # Adresses : MÊME règle que `beryl dns host` (relues chez l'hébergeur).
       begin
         server = Beryl::Server.new(host, fresh.call(Beryl::Server.for(host).adapter))
         addresses = Beryl::CLI::DnsApply.public_addresses(host, server)

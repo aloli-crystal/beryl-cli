@@ -25,9 +25,11 @@ module Beryl::CLI
   # (constaté qsbg, 9 juin 2026). En passant par le dns_provider réel
   # de la zone, le forward marche quel que soit l'hébergeur DNS.
   #
-  # Les adresses sont celles de la fiche (`inventory:`, tenu à jour par
-  # `scan` et `info --refresh`) ; une fiche sans `inventory.ipv4` les lit
-  # chez l'hébergeur (`Beryl::Server#inventory`), quel qu'il soit.
+  # Les adresses sont relues chez l'hébergeur à chaque fois
+  # (`Beryl::Server#public_addresses`), quel qu'il soit : une fiche à
+  # l'inventaire périmé ne pose jamais une ancienne adresse. Seule l'IPv6
+  # de la fiche prime (`inventory.ipv6`, l'adresse que `netif-ipv6` pose
+  # vraiment sur le serveur).
   module DnsApply
     extend self
 
@@ -54,12 +56,12 @@ module Beryl::CLI
       end
     end
 
-    # Adresses publiques du serveur : celles de la fiche si elle donne
-    # `inventory.ipv4` (sans IPv6 : le serveur n'en a pas), sinon celles
-    # que l'hébergeur déclare (appel à l'API). Lève `Adapter::Error`.
+    # Adresses publiques du serveur, lues chez l'hébergeur (appel à l'API) ;
+    # l'IPv6 de la fiche prime sur celle que l'API déduit du bloc. Lève
+    # `Adapter::Error`.
     def public_addresses(host : Beryl::Config::ResolvedHost, server : Beryl::Server) : Beryl::Adapter::Inventory
-      declared = host.inventory
-      declared.ipv4 ? declared : server.inventory
+      declared = server.public_addresses
+      declared.copy_with(ipv6: host.inventory.ipv6 || declared.ipv6)
     end
 
     # Zone `zone` servie par l'adaptateur du `dns_provider` de la fiche, neuf
@@ -112,7 +114,7 @@ module Beryl::CLI
       end
       compute_provider_name = server.adapter.provider_name
 
-      # --- adresses : la fiche, sinon l'hébergeur --------------------------
+      # --- adresses : relues chez l'hébergeur ------------------------------
       begin
         addresses = public_addresses(host, server)
       rescue ex : Beryl::Adapter::Error
@@ -121,7 +123,7 @@ module Beryl::CLI
       end
       ipv4 = addresses.ipv4
       unless ipv4
-        STDERR.puts "#{cmd} : aucune IPv4 publique pour #{host.fqdn} (ni `inventory.ipv4` dans la fiche, ni chez #{compute_provider_name})."
+        STDERR.puts "#{cmd} : aucune IPv4 publique déclarée par #{compute_provider_name} pour #{host.fqdn}."
         return Result.new(Outcome::Usage, short)
       end
       ipv6 = addresses.ipv6

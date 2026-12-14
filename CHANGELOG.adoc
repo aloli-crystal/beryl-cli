@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl dns` : adresses relues chez l'hébergeur (0.7.21)
+
+* `dns host`, `dns alias` et `scan --dns` relisent l'IPv4 et le bloc IPv6
+  chez l'hébergeur à chaque fois, au lieu de faire confiance à
+  l'`inventory:` de la fiche : une fiche périmée ne pose jamais une
+  ancienne adresse. L'IPv6 de la fiche (`inventory.ipv6`) prime, car
+  c'est celle que `netif-ipv6` pose sur le serveur.
+* Nouveau verbe facultatif `public_addresses` (lecture légère : trois
+  appels chez OVH au lieu de la dizaine de l'inventaire) ; un hébergeur
+  sans ce verbe rend son inventaire complet.
+
 === `beryl dns` passe par les adaptateurs (0.7.20)
 
 * Étape 5 des adaptateurs, troisième lot. Plus aucun appel propre à un
