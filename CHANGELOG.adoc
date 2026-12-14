@@ -9,6 +9,25 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Hetzner Robot, premier hébergeur sur le seul contrat (0.7.39)
+
+* Nouvel adaptateur `hetzner` (serveurs dédiés Hetzner Robot), sur le
+  shard `api-hetzner`. Preuve du chantier : aucune ligne de `cli/` ne
+  change ; `provider: hetzner` et `hetzner.server_number` dans la fiche
+  suffisent à `rescue`, `boot-hd`, `reboot --hard`, `scan`, `info`,
+  `dns` (reverse) et `init`.
+* Rescue : ordre Linux avec l'empreinte MD5 de la clé de la fiche
+  (`hetzner.ssh_key_name`), puis bouton reset. L'ordre étant à usage
+  unique, la tâche finit quand Hetzner l'a consommé ; `boot-hd` retire
+  un ordre encore en attente avant de redémarrer.
+* Inventaire : gamme, centre de données, nom, IPv4, bloc IPv6 (/64) et
+  sa passerelle `fe80::1`. Ni disques, ni matériel, ni prix : l'API ne
+  les donne pas.
+* Verbes facultatifs : `find_by_ip`, `rename!`, `reverse_dns!`,
+  `servers`. Pas encore : facturation et résiliation, vSwitch.
+* Non validé sur un vrai compte : testé sur un faux Robot, spec de
+  conformité comprise.
+
 === Fin de Beryl::Provider (0.7.38)
 
 * Fonte de `Beryl::Provider`, lot 4 et dernier. Retirés : la classe

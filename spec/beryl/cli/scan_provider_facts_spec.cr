@@ -81,7 +81,7 @@ describe "Beryl::CLI::Scan.provider_facts" do
   it "hébergeur sans adaptateur : rien" do
     with_facts_config do |root|
       t = facts_transport
-      Beryl::CLI::Scan.provider_facts(root.resolve("srv1"), "hetzner", nil, nil, facts_fresh(t, OVH_ENV), FAKE_IP).should eq({nil, nil})
+      Beryl::CLI::Scan.provider_facts(root.resolve("srv1"), "inconnu", nil, nil, facts_fresh(t, OVH_ENV), FAKE_IP).should eq({nil, nil})
       no_api(t).should be_true
     end
   end
@@ -130,7 +130,7 @@ describe "Beryl::CLI::Scan.ask_ref" do
   it "OVH (référence trouvée par IP, rien à saisir) et hébergeur inconnu : pas de question" do
     with_facts_config do |root|
       Beryl::CLI::Scan.ask_ref(root.resolve("srv2"), nil, false, ->(_p : String) { raise "question posée" }).should be_nil
-      Beryl::CLI::Scan.ask_ref(root.resolve("srv2"), "hetzner", false, ->(_p : String) { raise "question posée" }).should be_nil
+      Beryl::CLI::Scan.ask_ref(root.resolve("srv2"), "inconnu", false, ->(_p : String) { raise "question posée" }).should be_nil
     end
   end
 end

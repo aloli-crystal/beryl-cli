@@ -12,6 +12,10 @@ shards:
     git: https://github.com/aloli-crystal/api-gandi.git
     version: 0.1.0+git.commit.8c4079ff2f865bf805d1da949cde493ec019cd71
 
+  api-hetzner:
+    git: https://github.com/aloli-crystal/api-hetzner.git
+    version: 0.1.6+git.commit.260bf5428d36e19af4835b929551a53a378261d3
+
   api-ovh:
     git: https://github.com/aloli-crystal/api-ovh.git
     version: 0.7.3+git.commit.c5e9402014d72125d4331498ac90ba10126c1bed

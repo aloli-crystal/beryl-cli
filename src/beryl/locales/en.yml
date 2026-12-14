@@ -6,6 +6,8 @@ adapter:
   auth_error: "%{adapter}: missing credential (%{variable}) — run `beryl init`"
   bad_ref: "%{adapter}: `%{field}` is \"%{value}\", not a valid server reference"
   busy: "%{adapter}: a server reboot is already in progress at the provider (task %{id})"
+  hetzner:
+    no_soft_reset: "Hetzner: server %{id} does not accept a software reboot (Ctrl+Alt+Del); use --hard"
   missing_ref: "%{fqdn}: field `%{field}` missing from the host file, cannot identify the server at the hosting provider"
   not_declared: "%{fqdn}: no `provider:` in the host file (nor in its group or domain)"
   scaleway:

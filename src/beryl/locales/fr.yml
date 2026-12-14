@@ -8,6 +8,8 @@ adapter:
   bad_ref: "%{adapter} : `%{field}` vaut « %{value} », ce n'est pas une référence de serveur valable"
   busy: "%{adapter} : un redémarrage du serveur est déjà en cours chez l'hébergeur (tâche %{id})"
   forbidden: "%{adapter} : la clé d'API n'a pas les droits nécessaires — %{detail}"
+  hetzner:
+    no_soft_reset: "Hetzner : le serveur %{id} n'accepte pas le redémarrage logiciel (Ctrl+Alt+Suppr) ; utilisez --hard"
   missing_ref: "%{fqdn} : champ `%{field}` absent de la fiche, impossible de désigner le serveur chez l'hébergeur"
   not_declared: "%{fqdn} : aucun `provider:` dans la fiche (ni dans son groupe ou son domaine)"
   ovh:
