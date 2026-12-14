@@ -36,6 +36,8 @@ adapter:
         raid: "`linux.zfs.%{pool}` : raid %{raid} impossible chez OVH en ZFS (0, 1, 5, 6 ou 7)"
       rest: "le reste du disque"
       swap: "swap : %{size} sur chaque disque (sans RAID)"
+    vrack:
+      no_task: "pas d'identifiant de tâche dans la réponse d'OVH au rattachement"
   scaleway:
     key_not_installed: "Scaleway : votre clé locale n'est pas parmi celles que le serveur %{id} pose sur son rescue (clés de l'installation : %{keys}). Scaleway n'y met que les clés posées à l'installation. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
     no_install_keys: "Scaleway : le serveur %{id} n'a pas été installé avec des clés SSH (`install.ssh_key_ids` vide) : son rescue serait injoignable. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"

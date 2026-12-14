@@ -9,6 +9,20 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl vrack` passe par les adaptateurs (0.7.25)
+
+* Étape 5 des adaptateurs, dernier lot : `beryl vrack` demande à
+  l'hébergeur par les verbes `private_network` (nouveau : réseau privé du
+  serveur), `private_networks` (ceux du compte, aussi sur
+  `Beryl::Server`) et `private_network_attach!`.
+* Le suivi du rattachement passe par `Task#wait!` : une tâche en échec
+  cite le commentaire de l'hébergeur s'il en donne un ; une réponse sans
+  identifiant de tâche est une erreur d'API.
+* Un VPS (ou tout serveur dont l'adaptateur ne rattache pas de réseau
+  privé) reçoit un refus clair, sans appel à l'API, au lieu du refus
+  propre aux VPS (`MachineKind.refuse_vps`, qui ne sert plus nulle part).
+* Plafond des textes en dur abaissé à 1056.
+
 === `beryl scaleway-reinstall` passe par l'adaptateur Scaleway (0.7.24)
 
 * Étape 5 des adaptateurs, cinquième lot. L'adaptateur Scaleway sait

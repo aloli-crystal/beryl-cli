@@ -18,6 +18,7 @@ module Beryl::Adapter
     os_install_plan
     os_install_progress
     pending_task
+    private_network
     private_network_attach!
     private_networks
     provider_monitoring

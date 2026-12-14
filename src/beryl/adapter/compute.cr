@@ -118,6 +118,12 @@ module Beryl::Adapter
       unsupported!("pending_task")
     end
 
+    # Réseau privé (vRack…) auquel le serveur est rattaché ; nil s'il n'est
+    # dans aucun.
+    def private_network(ref : ServerRef) : String?
+      unsupported!("private_network")
+    end
+
     def private_network_attach!(ref : ServerRef, network : String) : Task
       unsupported!("private_network_attach!")
     end

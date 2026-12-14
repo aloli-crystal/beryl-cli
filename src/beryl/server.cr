@@ -154,8 +154,17 @@ module Beryl
       call("pending_task") { |c| c.pending_task(ref) }
     end
 
+    def private_network : String?
+      call("private_network") { |c| c.private_network(ref) }
+    end
+
     def private_network_attach!(network : String) : Adapter::Task
       call("private_network_attach!") { |c| c.private_network_attach!(ref, network) }
+    end
+
+    # Réseaux privés du compte chez l'hébergeur du serveur.
+    def private_networks : Array(String)
+      call("private_networks", &.private_networks)
     end
 
     def provider_monitoring : Bool?

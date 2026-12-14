@@ -111,8 +111,15 @@ module Beryl::Adapter
       nil
     end
 
+    def private_network(ref : ServerRef) : String?
+      legacy.vrack_of_server(ref.value)
+    end
+
+    # Tâche du vRack (`context`) : OVH la purge une fois finie.
     def private_network_attach!(ref : ServerRef, network : String) : Task
-      task(ref, legacy.attach_dedicated_server(network, ref.value), context: network)
+      id = legacy.attach_dedicated_server(network, ref.value)
+      raise ApiError.new(name, I18n.t("adapter.ovh.vrack.no_task")) if id.empty?
+      task(ref, id, context: network)
     end
 
     def private_networks : Array(String)
