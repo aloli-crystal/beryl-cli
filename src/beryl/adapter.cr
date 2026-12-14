@@ -19,6 +19,7 @@ module Beryl::Adapter
     private_networks
     provider_monitoring
     provider_monitoring!
+    public_addresses
     rescue_access
     reverse_dns!
     servers

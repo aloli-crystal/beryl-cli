@@ -154,6 +154,13 @@ module Beryl
       call("provider_monitoring!") { |c| c.provider_monitoring!(ref, enabled) }
     end
 
+    # Adresses publiques déclarées par l'hébergeur ; son inventaire complet
+    # s'il n'a pas de lecture plus légère.
+    def public_addresses : Adapter::Inventory
+      return inventory unless supports?("public_addresses")
+      call("public_addresses") { |c| c.public_addresses(ref) }
+    end
+
     def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
       call("reverse_dns!") { |c| c.reverse_dns!(ip, fqdn, block) }
     end

@@ -108,6 +108,19 @@ module Beryl::Adapter
       nil
     end
 
+    # IPv4 du serveur, bloc IPv6 routé et son adresse usuelle (`::1`) :
+    # trois appels, au lieu de la dizaine de `inventory`.
+    def public_addresses(ref : ServerRef) : Inventory
+      sn = ref.value
+      p = legacy
+      block = p.ipv6_block(sn)
+      Inventory.new(
+        ipv4: client.dedicated_servers.info(sn)["ip"]?.try(&.as_s?),
+        ipv6: block.try { |b| Beryl::Providers::Ovh.host_ipv6(b) },
+        ipv6_block: block,
+      )
+    end
+
     def servers : Array(ServerRef)
       legacy.dedicated_server_names.map { |sn| ServerRef.new(name, sn) }
     end

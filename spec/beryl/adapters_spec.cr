@@ -372,7 +372,7 @@ describe Beryl::Adapter::Ovh do
 
   it "relève ses verbes facultatifs" do
     Beryl::Adapter::Ovh.new.defined_verbs.should eq(
-      %w[billing cancel_termination! edge_firewall edge_firewall! find_by_ip pending_task private_network_attach! private_networks provider_monitoring provider_monitoring! reverse_dns! servers terminate!]
+      %w[billing cancel_termination! edge_firewall edge_firewall! find_by_ip pending_task private_network_attach! private_networks provider_monitoring provider_monitoring! public_addresses reverse_dns! servers terminate!]
     )
   end
 
@@ -469,6 +469,20 @@ describe Beryl::Adapter::Ovh do
     bodies.first.should eq(JSON.parse(
       %({"renew":{"automatic":true,"deleteAtExpiration":true,"forced":false,"manualPayment":false,"period":1}})))
     bodies.last["renew"]["deleteAtExpiration"].as_bool.should be_false
+  end
+
+  it "lit les adresses publiques : IPv4, bloc IPv6 routé et son adresse ::1" do
+    h = OvhHarness.new
+    sn = Regex.escape(OVH_SN)
+    h.transport.stub("GET", /dedicated\/server\/#{sn}\/specifications\/network$/, status: 200,
+      body: %({"routing":{"ipv6":{"ip":"2001:0db8:0364:3e00::/56"}}}))
+    with_adapter_host("ovh", h.ref_block) do |host|
+      a = Beryl::Server.new(host, h.adapter).public_addresses
+      a.ipv4.should eq("192.0.2.10")
+      a.ipv6_block.should eq("2001:db8:364:3e00::/56")
+      a.ipv6.should eq("2001:db8:364:3e00::1")
+      a.commercial_range.should be_nil
+    end
   end
 
   it "lit la supervision d'OVH : active, coupée, ou illisible si le champ manque" do

@@ -115,6 +115,14 @@ module Beryl::Adapter
       unsupported!("provider_monitoring!")
     end
 
+    # Adresses publiques déclarées par l'hébergeur (`ipv4`, `ipv6`,
+    # `ipv6_block` d'un `Inventory`, le reste à nil) : lecture plus légère
+    # que `inventory`. Sans ce verbe, `Beryl::Server#public_addresses` lit
+    # l'inventaire complet.
+    def public_addresses(ref : ServerRef) : Inventory
+      unsupported!("public_addresses")
+    end
+
     def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
       unsupported!("reverse_dns!")
     end
