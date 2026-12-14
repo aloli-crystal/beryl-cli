@@ -31,6 +31,16 @@ end
 
 # --- OVH ---
 
+private OVH_SERVICE_INFOS = %({"expiration":"2026-12-18","engagedUpTo":null,"status":"ok","canDeleteAtExpiration":true,) +
+                            %("renew":{"automatic":true,"deleteAtExpiration":false,"forced":false,"manualPayment":false,"period":1}})
+
+# Facturation OVH du serveur du banc (`serviceInfos`).
+private def stub_service_infos(t : FakeOvhTransport) : Nil
+  path = /dedicated\/server\/#{Regex.escape(OVH_SN)}\/serviceInfos$/
+  t.stub("GET", path, status: 200, body: OVH_SERVICE_INFOS)
+  t.stub("PUT", path, status: 200, body: "null")
+end
+
 class OvhHarness < AdapterHarness
   getter transport = FakeOvhTransport.new
 
@@ -362,12 +372,13 @@ describe Beryl::Adapter::Ovh do
 
   it "relève ses verbes facultatifs" do
     Beryl::Adapter::Ovh.new.defined_verbs.should eq(
-      %w[find_by_ip pending_task private_network_attach! private_networks provider_monitoring! reverse_dns! servers]
+      %w[billing cancel_termination! edge_firewall edge_firewall! find_by_ip os_images os_install! os_install_plan os_install_progress pending_task private_network private_network_attach! private_networks provider_monitoring provider_monitoring! public_addresses reverse_dns! servers task_comment terminate!]
     )
   end
 
-  it "reprend les identifiants du provider OVH" do
-    Beryl::Adapter::Ovh.new.credentials.map(&.name).should eq(Beryl::Providers::Ovh.new.credentials_env_vars.map(&.name))
+  it "identifiants communs aux serveurs dédiés et aux VPS" do
+    Beryl::Adapter::Ovh.new.credentials.map(&.name).should eq(Beryl::Adapter::OvhVps.new.credentials.map(&.name))
+    Beryl::Adapter::Ovh.new.credentials.map(&.name).should eq(["OVH_APPLICATION_KEY", "OVH_APPLICATION_SECRET", "OVH_CONSUMER_KEY", "OVH_ENDPOINT"])
   end
 
   it "traduit les états des tâches de serveur" do
@@ -390,6 +401,18 @@ describe Beryl::Adapter::Ovh do
     h.transport.stub("GET", /dedicated\/server\/#{sn}\/task\?.*status=todo/, status: 200, body: "[5,9]")
     task = h.adapter.as(Beryl::Adapter::Ovh).pending_task(Beryl::Adapter::ServerRef.new("ovh", OVH_SN))
     task.try(&.id).should eq("9")
+  end
+
+  it "reconnaît le refus « redémarrage déjà demandé » sous ses deux formes (403)" do
+    msg = %(HTTP 403 : {"message":"A reboot has already been requested"})
+    Beryl::Adapter::Ovh.already_requested?(OvhApi::ApiError.new(msg, 403)).should be_true
+    Beryl::Adapter::Ovh.already_requested?(OvhApi::AuthenticationError.new("OVH API POST /dedicated/server/x/reboot → #{msg}")).should be_true
+  end
+
+  it "ne prend pas les autres erreurs pour ce refus" do
+    Beryl::Adapter::Ovh.already_requested?(OvhApi::ApiError.new("HTTP 403 : forbidden", 403)).should be_false
+    Beryl::Adapter::Ovh.already_requested?(OvhApi::ApiError.new("already been requested", 500)).should be_false
+    Beryl::Adapter::Ovh.already_requested?(Exception.new("already been requested")).should be_false
   end
 
   it "redémarrage déjà demandé chez OVH : Busy, avec la tâche en cours" do
@@ -428,6 +451,76 @@ describe Beryl::Adapter::Ovh do
       inv.rack.should eq("G123A")
     end
   end
+
+  it "lit la facturation dans serviceInfos : échéance, engagement, renouvellement" do
+    b = Beryl::Adapter::Ovh.billing_from(JSON.parse(OVH_SERVICE_INFOS))
+    b.expiration.should eq("2026-12-18")
+    b.engaged_up_to.should be_nil
+    b.automatic_renewal.should be_true
+    b.terminating.should be_false
+    b.can_terminate.should be_true
+    b.expired.should be_false
+    b.status.should be_nil
+  end
+
+  it "facturation : réponse sans canDeleteAtExpiration, OVH tranche ; statut expiré signalé" do
+    Beryl::Adapter::Ovh.billing_from(JSON.parse(%({"expiration":"2026-12-18","renew":{"deleteAtExpiration":false}}))).can_terminate.should be_true
+    expired = Beryl::Adapter::Ovh.billing_from(JSON.parse(OVH_SERVICE_INFOS.sub(%("status":"ok"), %("status":"expired"))))
+    expired.expired.should be_true
+    expired.status.should eq("expired")
+  end
+
+  it "résilie et rétablit : renvoie l'objet renew entier, deleteAtExpiration seul changé" do
+    h = OvhHarness.new
+    stub_service_infos(h.transport)
+    with_adapter_host("ovh", h.ref_block) do |host|
+      server = Beryl::Server.new(host, h.adapter)
+      server.terminate!
+      server.cancel_termination!
+    end
+    bodies = h.transport.requests.select(&.method.==("PUT")).map { |r| JSON.parse(r.body) }
+    bodies.first.should eq(JSON.parse(
+      %({"renew":{"automatic":true,"deleteAtExpiration":true,"forced":false,"manualPayment":false,"period":1}})))
+    bodies.last["renew"]["deleteAtExpiration"].as_bool.should be_false
+  end
+
+  it "cite le commentaire d'OVH sur une tâche en échec (TaskFailed, Task#comment)" do
+    h = OvhHarness.new
+    sn = Regex.escape(OVH_SN)
+    h.transport.stub("GET", /dedicated\/server\/#{sn}\/task\/77$/, status: 200,
+      body: %({"taskId":77,"function":"reinstallServer","status":"customerError","comment":"Aucun disque compatible"}))
+    with_adapter_host("ovh", h.ref_block) do |host|
+      task = Beryl::Adapter::Task.new(h.adapter.as(Beryl::Adapter::Compute), "77", Beryl::Server.new(host, h.adapter).ref)
+      task.comment.should eq "Aucun disque compatible"
+      ex = expect_raises(Beryl::Adapter::TaskFailed) { task.wait!(timeout: 1.second, interval: 0.seconds, sleeper: ADAPTER_SPEC_NO_WAIT) }
+      ex.message.not_nil!.should end_with "— Aucun disque compatible"
+    end
+  end
+
+  it "lit les adresses publiques : IPv4, bloc IPv6 routé et son adresse ::1" do
+    h = OvhHarness.new
+    sn = Regex.escape(OVH_SN)
+    h.transport.stub("GET", /dedicated\/server\/#{sn}\/specifications\/network$/, status: 200,
+      body: %({"routing":{"ipv6":{"ip":"2001:0db8:0364:3e00::/56"}}}))
+    with_adapter_host("ovh", h.ref_block) do |host|
+      a = Beryl::Server.new(host, h.adapter).public_addresses
+      a.ipv4.should eq("192.0.2.10")
+      a.ipv6_block.should eq("2001:db8:364:3e00::/56")
+      a.ipv6.should eq("2001:db8:364:3e00::1")
+      a.commercial_range.should be_nil
+    end
+  end
+
+  it "lit la supervision d'OVH : active, coupée, ou illisible si le champ manque" do
+    bodies = [%({"monitoring":true}), %({"monitoring":false}), %({"name":"x"})]
+    bodies.zip([true, false, nil] of Bool?).each do |body, expected|
+      h = OvhHarness.new
+      h.transport.stub("GET", /dedicated\/server\/#{Regex.escape(OVH_SN)}$/, status: 200, body: body)
+      with_adapter_host("ovh", h.ref_block) do |host|
+        Beryl::Server.new(host, h.adapter).provider_monitoring.should eq(expected)
+      end
+    end
+  end
 end
 
 describe Beryl::Adapter::OvhVps do
@@ -445,7 +538,7 @@ describe Beryl::Adapter::OvhVps do
   end
 
   it "relève les verbes de la base commune (reverse DNS) et pas le vRack" do
-    Beryl::Adapter::OvhVps.new.defined_verbs.should eq(%w[find_by_ip rescue_access reverse_dns! servers])
+    Beryl::Adapter::OvhVps.new.defined_verbs.should eq(%w[edge_firewall edge_firewall! find_by_ip rescue_access reverse_dns! servers])
   end
 
   it "rescue : bascule le mode de démarrage, puis redémarre" do
@@ -608,7 +701,44 @@ describe Beryl::Adapter::Scaleway do
   end
 end
 
+describe "Beryl::Adapter::Scaleway — reverse DNS et nom" do
+  it "reverse IPv4 par le PATCH du serveur, IPv6 par celui de l'IP ; nom par le PATCH du serveur" do
+    h = ScalewayHarness.new
+    server_body = %({"id":"#{SCW_ID}","status":"ready","zone":"fr-par-2","ips":[]})
+    h.transport.stub("PATCH", /servers\/#{SCW_ID}$/, 200, server_body)
+    h.transport.stub("PATCH", /servers\/#{SCW_ID}\/ips\/ip-2$/, 200, %({"id":"ip-2","address":"2001:db8::30","version":"IPv6"}))
+    with_adapter_host("scaleway", h.ref_block) do |host|
+      server = Beryl::Server.new(host, h.adapter)
+      server.reverse_dns!("192.0.2.30", "srv1.initech.example")
+      server.reverse_dns!("2001:db8::30", "srv1.initech.example")
+      server.rename!("srv1")
+    end
+    patches = h.transport.requests.select(&.method.==("PATCH"))
+    patches.map(&.url.split("/fr-par-2").last).should eq ["/servers/#{SCW_ID}", "/servers/#{SCW_ID}/ips/ip-2", "/servers/#{SCW_ID}"]
+    JSON.parse(patches[0].body.not_nil!)["reverse"].should eq "srv1.initech.example"
+    JSON.parse(patches[1].body.not_nil!)["reverse"].should eq "srv1.initech.example"
+    JSON.parse(patches[2].body.not_nil!)["name"].should eq "srv1"
+  end
+
+  it "refuse une adresse qui n'est pas celle du serveur" do
+    h = ScalewayHarness.new
+    with_adapter_host("scaleway", h.ref_block) do |host|
+      expect_raises(Beryl::Adapter::Error, /198.51.100.1/) do
+        Beryl::Server.new(host, h.adapter).reverse_dns!("198.51.100.1", "srv1.initech.example")
+      end
+    end
+  end
+end
+
 describe Beryl::Adapter::Dedibox do
+  it "renomme le serveur dans la console (PUT du hostname)" do
+    h = DediboxHarness.new
+    h.transport.stub("PUT", /\/server\/#{DEDIBOX_ID}$/, 200, "true")
+    with_adapter_host("dedibox", h.ref_block) { |host| Beryl::Server.new(host, h.adapter).rename!("srv1") }
+    put = h.transport.requests.find!(&.method.==("PUT"))
+    put.body.to_s.should contain("srv1")
+  end
+
   it "refuse une référence non entière" do
     h = DediboxHarness.new
     with_adapter_host("dedibox", "dedibox:\n  server_id: abc\n") do |host|
@@ -631,5 +761,119 @@ describe Beryl::Adapter::Dedibox do
       server.rescue_access(server.rescue!).should eq(Beryl::Adapter::RescueAccess.new("sd-1", "-"))
       server.confirms_reboot?.should be_false
     end
+  end
+end
+
+describe "Beryl::Adapter — client construit d'après les identifiants de l'adaptateur" do
+  it "identifiant absent : AuthError, qui nomme la variable" do
+    ovh = Beryl::Adapter::Ovh.new
+    ovh.env = {"OVH_APPLICATION_KEY" => "ak"}
+    expect_raises(Beryl::Adapter::AuthError, /OVH_APPLICATION_SECRET/) { ovh.client }
+    dedibox = Beryl::Adapter::Dedibox.new
+    dedibox.env = {} of String => String
+    expect_raises(Beryl::Adapter::AuthError, /DEDIBOX_TOKEN/) { dedibox.client }
+  end
+
+  it "point d'entrée OVH inconnu : refus clair" do
+    ovh = Beryl::Adapter::Ovh.new
+    ovh.env = {"OVH_APPLICATION_KEY" => "ak", "OVH_APPLICATION_SECRET" => "as", "OVH_CONSUMER_KEY" => "ck", "OVH_ENDPOINT" => "mars"}
+    expect_raises(Beryl::Adapter::Error, /OVH_ENDPOINT invalide : "mars"/) { ovh.client }
+  end
+
+  it "identifiants présents (env= du compte, pas l'ENV du processus) : client construit" do
+    scw = Beryl::Adapter::Scaleway.new
+    scw.env = {"SCW_SECRET_KEY" => "sk"}
+    scw.client.should be_a(ScalewayApi::Client)
+    dedibox = Beryl::Adapter::Dedibox.new
+    dedibox.env = {"DEDIBOX_TOKEN" => "tk"}
+    dedibox.client.should be_a(DediboxApi::Client)
+  end
+end
+
+describe "Beryl::Adapter — hébergeur vu par init, add-provider et add-domain" do
+  it "for_provider : l'adaptateur des serveurs dédiés, pas une variante" do
+    Beryl::Adapter.for_provider("ovh").should be_a(Beryl::Adapter::Ovh)
+    Beryl::Adapter.for_provider("gandi").should be_a(Beryl::Adapter::Gandi)
+    Beryl::Adapter.for_provider("ovh_vps").should be_nil
+    Beryl::Adapter.for_provider("inconnu").should be_nil
+  end
+
+  it "provider_capabilities : toutes variantes réunies" do
+    Beryl::Adapter.provider_capabilities("ovh").should eq([:compute, :dns])
+    Beryl::Adapter.provider_capabilities("gandi").should eq([:dns])
+    Beryl::Adapter.provider_capabilities("scaleway").should eq([:compute])
+    Beryl::Adapter.provider_capabilities("inconnu").should be_empty
+  end
+
+  it "ssh_key_settings : ssh_key_name chez OVH, rien où toutes les clés sont posées" do
+    Beryl::Adapter::Ovh.new.ssh_key_settings("admin").should eq({"ssh_key_name" => "admin"})
+    Beryl::Adapter::Scaleway.new.ssh_key_settings("uuid").should be_empty
+    Beryl::Adapter::Dedibox.new.ssh_key_settings("42").should be_empty
+  end
+
+  it "bootstrap_plan : OVH annonce la génération de la consumer key, les autres rien" do
+    Beryl::Adapter::Ovh.new.bootstrap_plan.to_s.should contain("POST /auth/credential")
+    Beryl::Adapter::Scaleway.new.bootstrap_plan.should be_nil
+  end
+end
+
+describe "Beryl::Adapter — Gandi, Dedibox et Scaleway sans ancien fournisseur" do
+  it "Gandi : une entrée par valeur, @ = sommet ; un rrset nommé est lu seul" do
+    t = FakeGandiTransport.new
+    t.status = 200
+    t.response_body = %([{"rrset_name":"@","rrset_type":"MX","rrset_ttl":10800,"rrset_values":["1 mx0.example.org.","5 mx1.example.org."]},) +
+                      %({"rrset_name":"www","rrset_type":"CNAME","rrset_ttl":300,"rrset_values":["example.github.io."]}])
+    gandi = Beryl::Adapter::Gandi.new
+    gandi.client = build_fake_gandi_client(t)
+    gandi.records("example.org").should eq([
+      Beryl::DnsEntry.new("", "MX", "1 mx0.example.org.", 10800),
+      Beryl::DnsEntry.new("", "MX", "5 mx1.example.org.", 10800),
+      Beryl::DnsEntry.new("www", "CNAME", "example.github.io.", 300),
+    ])
+    one = FakeGandiTransport.new
+    one.status = 200
+    one.response_body = %({"rrset_name":"www","rrset_type":"CNAME","rrset_ttl":300,"rrset_values":["example.github.io."]})
+    gandi.client = build_fake_gandi_client(one)
+    gandi.records("example.org", "www", "CNAME").map(&.value).should eq(["example.github.io."])
+    one.last.url.should end_with("/records/www/CNAME")
+  end
+
+  it "Gandi : refresh_zone! sans appel (LiveDNS propage seul), jeton GANDI_PAT" do
+    t = FakeGandiTransport.new
+    gandi = Beryl::Adapter::Gandi.new
+    gandi.client = build_fake_gandi_client(t)
+    gandi.refresh_zone!("example.org")
+    t.requests.should be_empty
+    gandi.credentials.map(&.name).should eq(["GANDI_PAT"])
+    gandi.help_details.to_s.should contain("LiveDNS")
+  end
+
+  it "Dedibox : clés IAM du compte (id, description, clé publique)" do
+    t = FakeDediboxTransport.new
+    t.stub("GET", /\/user\/key\/ssh$/, status: 200, body: %(["/api/v1/user/key/ssh/42"]))
+    t.stub("GET", /\/user\/key\/ssh\/42$/, status: 200, body: %({"id":42,"description":"admin","key":"ssh-ed25519 AAAA admin@initech.example"}))
+    dedibox = Beryl::Adapter::Dedibox.new
+    dedibox.client = DediboxApi::Client.new(token: "test-token", transport: t)
+    keys = dedibox.ssh_keys
+    keys.map { |k| {k.id, k.name, k.public_key} }.should eq([{"42", "admin", "ssh-ed25519 AAAA admin@initech.example"}])
+    dedibox.credentials.map(&.name).should eq(["DEDIBOX_TOKEN"])
+  end
+
+  it "Scaleway : clés IAM du projet, identifiées par UUID" do
+    t = FakeScalewayTransport.new
+    t.stub("GET", /iam\/v1alpha1\/ssh-keys/, status: 200,
+      body: %({"ssh_keys":[{"id":"11111111-2222-3333-4444-555555555555","name":"admin","public_key":"ssh-ed25519 AAAA admin@initech.example"}]}))
+    scw = Beryl::Adapter::Scaleway.new
+    scw.client = build_fake_scaleway_client(t)
+    scw.ssh_keys.map { |k| {k.id, k.name} }.should eq([{"11111111-2222-3333-4444-555555555555", "admin"}])
+  end
+
+  it "Scaleway : organisation obligatoire, zone et projet facultatifs ; droits IAM dans l'aide" do
+    vars = Beryl::Adapter::Scaleway.new.credentials
+    vars.map(&.name).should eq(["SCW_ACCESS_KEY", "SCW_SECRET_KEY", "SCW_DEFAULT_ORGANIZATION_ID", "SCW_DEFAULT_ZONE", "SCW_DEFAULT_PROJECT_ID"])
+    vars.select(&.optional).map(&.name).should eq(["SCW_DEFAULT_ZONE", "SCW_DEFAULT_PROJECT_ID"])
+    vars.find!(&.name.==("SCW_DEFAULT_ZONE")).default.should eq("fr-par-2")
+    help = Beryl::Adapter::Scaleway.new.help_details.to_s
+    Beryl::Adapter::Scaleway::REQUIRED_PERMISSIONS.each { |perm| help.should contain(perm) }
   end
 end

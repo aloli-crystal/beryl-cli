@@ -1,5 +1,5 @@
 name: beryl
-version: 0.7.34
+version: 0.7.35
 
 description: >
   Outil Crystal de gestion de configuration FreeBSD, agentless SSH.
@@ -19,6 +19,9 @@ dependencies:
     branch: production
   api-gandi:
     github: aloli-crystal/api-gandi
+    branch: production
+  api-hetzner:
+    github: aloli-crystal/api-hetzner
     branch: production
   api-ovh:
     github: aloli-crystal/api-ovh

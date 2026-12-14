@@ -1,9 +1,6 @@
 provider: ovh
 ovh:
   service_name: ns998.eu
-  commercial_name: Advance-2
-  rack: 16RA09
-  ipv4: 1.2.3.5
 hardware:
   cpu: AMD EPYC 4344P
   cores: 8
@@ -12,3 +9,8 @@ hardware:
   disks:
     - 2 x 960 GB SSD
 freebsd:
+
+inventory:
+  commercial_range: Advance-2
+  rack: 16RA09
+  ipv4: 1.2.3.5

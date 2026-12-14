@@ -46,6 +46,10 @@ module Beryl::Adapter
 
     @env_override : Hash(String, String)? = nil
 
+    # `--debug` : l'adaptateur y écrit chaque requête à l'API et sa
+    # réponse brute (nil : rien). Sans effet chez qui ne trace pas.
+    property trace : IO? = nil
+
     # Remplace l'environnement lu par `credential` (specs, comptes).
     def env=(env : Hash(String, String)) : Nil
       @env_override = env
@@ -56,6 +60,12 @@ module Beryl::Adapter
     # complété au besoin ; idempotent. Par défaut : rien à faire.
     def bootstrap_credentials(env : Hash(String, String), force_regen : Bool = false, interactive : Bool = true) : Hash(String, String)
       env
+    end
+
+    # Ce que fera `bootstrap_credentials`, pour l'essai à blanc de
+    # `beryl add-provider` ; nil s'il ne fait rien.
+    def bootstrap_plan : String?
+      nil
     end
 
     # Aide affichée par `beryl init` (droits à cocher…) ; nil si aucune.
@@ -96,6 +106,17 @@ module Beryl::Adapter
       spec = credentials.find { |s| s.name == credential_env(key) } ||
              raise ArgumentError.new("#{name} : credential :#{key} non déclaré") # i18n: erreur de programmation
       env_value(spec.name).presence || spec.default || raise AuthError.new(name, spec.name)
+    end
+
+    # Variable d'identifiant de l'hébergeur (`.env` du compte, ou `env=`),
+    # pour construire le client : `AuthError` si elle manque.
+    protected def required_env(var : String) : String
+      env_value(var).presence || raise AuthError.new(name, var)
+    end
+
+    # Variable d'identifiant facultative ; nil si absente ou vide.
+    protected def optional_env(var : String) : String?
+      env_value(var).presence
     end
 
     # Exécute un appel à l'API en traduisant ses erreurs en `ApiError`.

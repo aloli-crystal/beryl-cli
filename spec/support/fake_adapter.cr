@@ -60,7 +60,7 @@ class Beryl::Adapter::FakeCloud < Beryl::Adapter::Abstract
     client.confirms_reboot
   end
 
-  def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
+  def reverse_dns!(ref : ServerRef, ip : String, fqdn : String, block : String? = nil) : Nil
     client.call("reverse #{ip} #{fqdn}")
   end
 

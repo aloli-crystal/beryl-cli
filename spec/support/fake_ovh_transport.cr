@@ -1,4 +1,4 @@
-# Transport HTTP factice pour tester Beryl::Providers::Ovh.
+# Transport HTTP factice pour tester les adaptateurs OVH.
 # Équivalent du FakeTransport du shard ovh-api, namespacé pour éviter
 # le conflit avec le FakeTransport de scaleway-api (même nom de classe
 # top-level dans les deux shards).

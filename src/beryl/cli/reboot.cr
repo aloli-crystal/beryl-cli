@@ -4,7 +4,6 @@ require "./option_errors"
 require "ssh"
 require "../config"
 require "./account_utils"
-require "./credentials"
 require "./rescue"
 require "./unlock"
 require "./adapter_exit"
@@ -165,7 +164,7 @@ module Beryl::CLI::Reboot
   rescue ex : Beryl::Config::Root::UnknownDomain
     STDERR.puts "beryl : #{ex.message}"
     EXIT_USAGE
-  rescue ex : Beryl::CLI::Credentials::MissingCredentials
+  rescue ex : Beryl::Adapter::AuthError
     STDERR.puts "beryl : #{ex.message}"
     EXIT_BAD_CREDS
   rescue ex : Beryl::Adapter::Error

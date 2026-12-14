@@ -1,5 +1,7 @@
 require "yaml"
 require "./users"
+require "./inventory_migration"
+require "../i18n"
 
 module Beryl::Config
   # Point d'entrée de la configuration beryl (ADR-014).
@@ -389,6 +391,7 @@ module Beryl::Config
     getter virtual : Bool # true si pas de fichier
     # Bastions du domaine (FQDN triés), posés par `Root` : replis du rebond.
     property bastion_fqdns : Array(String) = [] of String
+    @inventory : Beryl::Adapter::Inventory?
 
     def initialize(
       @short_name : String,
@@ -483,7 +486,7 @@ module Beryl::Config
     # (`vps-<hexa>.vps.ovh.<pays>`) est un VPS : c'est ce qui permet de
     # lancer `beryl rescue` sur le seul nom de service, avant toute fiche.
     # Les commandes qui ne savent pas encore piloter un VPS le refusent via
-    # `Beryl::CLI::MachineKind.refuse_vps`, au lieu d'échouer en 404 API.
+    # l'adaptateur de la sorte de machine (`Beryl::Adapter.for_host`), au lieu d'échouer en 404 API.
     def kind : String
       raw = @merged[YAML::Any.new("kind")]?.try(&.as_s?) ||
             (ovh_service_name.try { |s| OVH_VPS_SERVICE.matches?(s) } ? "vps" : "dedicated")
@@ -537,58 +540,89 @@ module Beryl::Config
       provider_field("ovh", "ssh_key_name")
     end
 
-    # Gamme commerciale OVH (ex. "Advance-2"), écrite par `beryl scan` à
-    # côté de `service_name`. nil si jamais scanné (ou non-OVH).
-    def ovh_commercial_name : String?
-      provider_field("ovh", "commercial_name")
+    # Ce que l'hébergeur déclare du serveur, lu dans la fiche (bloc
+    # `inventory:`, écrit par `beryl scan` et `beryl info --refresh`), au même
+    # format que `adapter.inventory` lu dans l'API. Hors ligne.
+    #
+    # Repli champ par champ sur l'ancien emplacement, dans le bloc de
+    # l'hébergeur (`ovh.ipv4`, `ovh.commercial_name`, `ovh.price_eur`…) :
+    # aucune fiche existante ne casse. `hardware` vient du bloc `hardware:`.
+    def inventory : Beryl::Adapter::Inventory
+      @inventory ||= begin
+        Beryl::Adapter::Inventory.new(
+          commercial_range: inventory_field("commercial_range"),
+          datacenter: inventory_field("datacenter"),
+          hardware: hardware,
+          ipv4: inventory_field("ipv4"),
+          ipv6: inventory_field("ipv6"),
+          ipv6_block: inventory_field("ipv6_block"),
+          ipv6_gateway: inventory_field("ipv6_gateway"),
+          price: inventory_price,
+          rack: inventory_field("rack"),
+        )
+      end
     end
 
-    # Prix de renouvellement mensuel (HT) écrit par `beryl info --refresh`
-    # (`ovh.price_eur`), ou posé à la main. Renvoie une CHAÎNE (ex. "89.99").
-    # Tolère le NOMBRE comme la chaîne : `price_eur: 89.99` est lu par YAML
-    # comme un float → `as_s?` renverrait nil (bug : prix absent du .adoc).
-    def ovh_price : String?
-      v = @merged[YAML::Any.new("ovh")]?.try(&.as_h?).try(&.[YAML::Any.new("price_eur")]?)
+    # Champ d'`inventory:` → son nom à l'ancien emplacement.
+    LEGACY_INVENTORY_NAMES = InventoryMigration::LEGACY_FIELDS.to_h { |old, field| {field, old} }
+
+    # L'ancien emplacement n'est signalé qu'une fois par exécution : une
+    # ligne, qui donne la commande de migration, pas une par fiche.
+    @@legacy_inventory_warned = false
+
+    # Bloc de l'ancien emplacement : celui de l'hébergeur déclaré, sinon le
+    # premier bloc d'hébergeur présent.
+    private def legacy_inventory_block : {String, Hash(YAML::Any, YAML::Any)}?
+      name = provider.try { |n| n if @merged.has_key?(YAML::Any.new(n)) } || present_provider_blocks.first?
+      name.try { |n| @merged[YAML::Any.new(n)]?.try(&.as_h?).try { |h| {n, h} } }
+    end
+
+    private def inventory_block : Hash(YAML::Any, YAML::Any)?
+      @merged[YAML::Any.new("inventory")]?.try(&.as_h?)
+    end
+
+    private def inventory_value(field : String) : YAML::Any?
+      if v = inventory_block.try(&.[YAML::Any.new(field)]?)
+        return v
+      end
+      name, block = legacy_inventory_block || return
+      legacy = LEGACY_INVENTORY_NAMES[field]? || field
+      v = block[YAML::Any.new(legacy)]?
+      warn_legacy_inventory_once("#{name}.#{legacy}") if v
+      v
+    end
+
+    private def warn_legacy_inventory_once(field : String) : Nil
+      return if @@legacy_inventory_warned
+      @@legacy_inventory_warned = true
+      STDERR.puts I18n.t("fmt.legacy_inventory", host: @short_name, field: field)
+    end
+
+    # Valeur scalaire en chaîne : YAML lit `rack: 1234` comme un entier.
+    private def inventory_field(field : String) : String?
+      v = inventory_value(field)
       return unless v
-      v.as_s? || v.as_f?.try { |f| "%.2f" % f } || v.as_i?.try(&.to_s)
+      v.as_s? || v.as_i64?.try(&.to_s)
     end
 
-    # Baie (rack) OVH du serveur, écrite par `beryl info --refresh` (`ovh.rack`).
-    # Sert à repérer les serveurs CO-LOCALISÉS (panne baie = perte simultanée).
-    def ovh_rack : String?
-      provider_field("ovh", "rack")
+    # `inventory.price: { amount, currency, period_months }` ; l'ancien
+    # `price_eur` (nombre ou chaîne) vaut un prix mensuel en euros.
+    private def inventory_price : Beryl::Adapter::Price?
+      v = inventory_value("price")
+      return unless v
+      if h = v.as_h?
+        amount = h[YAML::Any.new("amount")]?.try { |a| yaml_number(a) }
+        return unless amount
+        currency = h[YAML::Any.new("currency")]?.try(&.as_s?)
+        months = h[YAML::Any.new("period_months")]?.try(&.as_i?) || 1
+        Beryl::Adapter::Price.new(amount, currency, months)
+      elsif amount = yaml_number(v)
+        Beryl::Adapter::Price.new(amount, "EUR", 1)
+      end
     end
 
-    # Datacentre OVH écrit par `beryl info --refresh` / `scan --discover`
-    # (`ovh.datacenter`, tel que l'API le donne : `gra3`, `sbg5`, `rbx8`).
-    def ovh_datacenter : String?
-      provider_field("ovh", "datacenter")
-    end
-
-    # Pour l'affichage : en capitales (`GRA3`).
-    def ovh_datacenter_label : String?
-      ovh_datacenter.try(&.upcase)
-    end
-
-    # IPv4 / IPv6 publiques écrites par `beryl info --refresh` (`ovh.ipv4`/`ovh.ipv6`).
-    def ovh_ipv4 : String?
-      provider_field("ovh", "ipv4")
-    end
-
-    def ovh_ipv6 : String?
-      provider_field("ovh", "ipv6")
-    end
-
-    # Bloc IPv6 routé vers le serveur selon OVH (`ovh.ipv6_block`, ex.
-    # `2001:41d0:364:3e00::/56`, écrit par `beryl info --refresh`).
-    def ovh_ipv6_block : String?
-      provider_field("ovh", "ipv6_block")
-    end
-
-    # Passerelle IPv6 déclarée par OVH (`ovh.ipv6_gateway`, écrite par
-    # `beryl info --refresh` et `scan --discover`).
-    def ovh_ipv6_gateway : String?
-      provider_field("ovh", "ipv6_gateway")
+    private def yaml_number(v : YAML::Any) : Float64?
+      v.as_f? || v.as_i64?.try(&.to_f) || v.as_s?.try(&.to_f?)
     end
 
     # Caractéristiques matérielles écrites par `beryl scan` (bloc top-level
@@ -614,8 +648,7 @@ module Beryl::Config
 
     # ID entier Dedibox (stocké sous `dedibox.server_id` dans le YAML).
     # Retourne la valeur sous forme de String pour homogénéité avec
-    # les autres providers ; le parsing Int32 se fait côté
-    # `Beryl::Providers::Dedibox#request_rescue`.
+    # les autres hébergeurs ; l'adaptateur Dedibox la convertit en entier.
     def dedibox_server_id : String?
       explicit = provider_field("dedibox", "server_id")
       return explicit if explicit
@@ -1086,7 +1119,7 @@ module Beryl::Config
       if provider == "ovh" && (sn = ovh_service_name)
         return sn
       end
-      ovh_ipv4
+      inventory.ipv4
     end
 
     # Vrai si l'opérateur a déclaré explicitement `ssh_host:` dans

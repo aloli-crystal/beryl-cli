@@ -476,23 +476,23 @@ module Beryl::CLI::Apply
     if vip = host.vrack_ip
       vars["vrack_ip"] = vip
     end
-    # IP publique (IPv4) de l'hôte (champ `ovh.ipv4`, renseigné par
+    # IP publique (IPv4) de l'hôte (champ `inventory.ipv4`, renseigné par
     # `beryl info --refresh`) → `{{ public_ip }}`. Permet aux recettes de
     # binder un service public sans coder l'IP en dur (ex. `listen
     # {{ public_ip }}:443`). Chaque hôte fournit LA sienne. Absente (donc
     # UnknownVariable explicite) si l'IP publique n'est pas connue.
-    if pip = host.ovh_ipv4
+    if pip = host.inventory.ipv4
       vars["public_ip"] = pip
     end
-    # IP publique IPv6 (champ `ovh.ipv6`) → `{{ public_ip6 }}`, pour binder un
+    # IP publique IPv6 (champ `inventory.ipv6`) → `{{ public_ip6 }}`, pour binder un
     # service en dual-stack (ex. `listen [{{ public_ip6 }}]:443`). Absente
     # (UnknownVariable explicite) si l'hôte n'a pas d'IPv6 connue.
-    if pip6 = host.ovh_ipv6
+    if pip6 = host.inventory.ipv6
       vars["public_ip6"] = pip6
     end
-    # Passerelle IPv6 d'OVH (`ovh.ipv6_gateway`) → `{{ public_ip6_gateway }}`
+    # Passerelle IPv6 de l'hébergeur (`inventory.ipv6_gateway`) → `{{ public_ip6_gateway }}`
     # (défaut de netif-ipv6). Absente : UnknownVariable explicite.
-    if gw6 = host.ovh_ipv6_gateway
+    if gw6 = host.inventory.ipv6_gateway
       vars["public_ip6_gateway"] = gw6
     end
     # DNS interne du vRack (`Beryl::VrackZone`), lu dans TOUTES les fiches du
@@ -648,14 +648,14 @@ module Beryl::CLI::Apply
 
   # Variables fournies par l'hôte → ce qu'il faut renseigner pour les avoir.
   VARIABLE_SOURCES = {
-    "public_ip"          => "`ovh.ipv4` (ou `beryl info --refresh`)",
-    "public_ip6"         => "`ovh.ipv6`",
-    "public_ip6_gateway" => "`ovh.ipv6_gateway` (`beryl info --refresh` la lit dans l'API OVH)",
+    "public_ip"          => "`inventory.ipv4` (ou `beryl info --refresh`)",
+    "public_ip6"         => "`inventory.ipv6`",
+    "public_ip6_gateway" => "`inventory.ipv6_gateway` (`beryl info --refresh` la lit dans l'API de l'hébergeur)",
     "vrack_ip"           => "`vrack-interface: { ip: … }` dans `apply_recipes`",
   }
 
   # « recette `netif-ipv6` : variable `public_ip6` non définie — renseignez
-  # `ovh.ipv6` dans <host.yml> » ; variable de recette inconnue : le message
+  # `inventory.ipv6` dans <host.yml> » ; variable de recette inconnue : le message
   # nomme la recette et les variables connues.
   def self.missing_variable_message(ex : Beryl::Apply::MissingVariable, host : Beryl::Config::ResolvedHost) : String
     if ex.parameter?
@@ -1089,12 +1089,13 @@ module Beryl::CLI::Apply
     if mode.set? && dns_current?(fqdn, type, values)
       return {false, I18n.t("apply.dns_record.in_place", line: line)}
     end
-    provider = Beryl::Providers.find(provider_name)
-    unless provider && provider.capable_of?(:dns)
+    # Adaptateur neuf : son client lit les identifiants du compte de l'hôte.
+    adapter = Beryl::Adapter.find(provider_name).try(&.class.new)
+    unless adapter.is_a?(Beryl::Adapter::Dns)
       raise Beryl::Apply::Primitive::PrimitiveError.new(I18n.t("apply.dns_record.not_dns_provider", provider: provider_name))
     end
-    dns = provider.as(Beryl::DnsProvider)
-    before = dns.zone_records(zone.name, sub, type).map(&.value)
+    dns = Beryl::Zone.new(zone.name, adapter)
+    before = dns.records(sub, type).map(&.value)
     after = Beryl::DnsZone.apply_mode(mode, type, before, values)
     change = Beryl::DnsZone::Change.new(sub, type, before, after)
     if change.added.empty? && change.removed.empty?
@@ -1102,8 +1103,8 @@ module Beryl::CLI::Apply
     elsif dry_run
       {true, I18n.t("apply.dns_record.would_change", line: line, added: change.added.size, removed: change.removed.size)}
     else
-      dns.replace_rrset(zone.name, sub, type, after)
-      dns.refresh_zone(zone.name)
+      dns.replace_rrset!(sub, type, after)
+      dns.refresh!
       {true, I18n.t("apply.dns_record.changed", line: line, added: change.added.size, removed: change.removed.size)}
     end
   end

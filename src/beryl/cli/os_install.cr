@@ -1,35 +1,35 @@
+require "option_parser"
+require "./adapter_scope"
+require "./config_git"
 require "./dns_check"
 require "./host_keys"
-require "./config_git"
-require "../host_key"
-require "option_parser"
-require "./scope"
 require "./option_errors"
-require "api-ovh/ovh_api"
+require "./scope"
+require "../adapters"
 require "../config"
-require "./credentials"
+require "../host_key"
 require "../i18n"
+require "../server"
 
 # Sous-commande `beryl os-install <host> [--list] [--os MODÈLE] [--apply]` :
-# installe un système Linux du catalogue OVH sur un serveur dédié, par l'API
-# (`POST /dedicated/server/{sn}/reinstall`). Pour l'hôte porteur Linux d'une
-# VM FreeBSD (recette `kvm-freebsd-guest`) : FreeBSD lui-même s'installe par
-# `beryl bootstrap`.
+# installe un système Linux du catalogue de l'hébergeur sur un serveur, par
+# l'adaptateur de son hébergeur (`os_images`, `os_install!`). Pour l'hôte
+# porteur Linux d'une VM FreeBSD (recette `kvm-freebsd-guest`) : FreeBSD
+# lui-même s'installe par `beryl bootstrap`.
 #
 # * `--list` : modèles compatibles avec le serveur (lecture seule) ;
-# * `--os MODÈLE` : requête qui serait envoyée (essai à blanc) ;
+# * `--os MODÈLE` : plan de l'installation (essai à blanc) ;
 # * `--os MODÈLE --apply` : demande de taper OUI (le disque est EFFACÉ),
-#   envoie la requête, puis suit l'installation jusqu'au bout.
+#   lance l'installation, puis la suit jusqu'au bout.
 #
 # Garde-fou : la fiche doit déclarer `os: linux` ; un serveur FreeBSD n'est
 # jamais effacé par cette commande, même nommé par erreur. Un serveur
 # `protected: true` est refusé.
 #
-# La requête porte le nom d'hôte (FQDN de la fiche) et la clé publique
-# `<identity_file>.pub` ; le partitionnement est celui du modèle.
-#
-# Droits de la clé API : `GET`/`POST /dedicated/server/*`, déjà accordés
-# (pas de régénération).
+# La demande porte le nom d'hôte (FQDN de la fiche), la clé publique
+# `<identity_file>.pub` et les disques de la fiche (`linux.zfs`,
+# `linux.swap_gb`) ; l'adaptateur refuse ceux que l'hébergeur ne sait pas
+# faire.
 module Beryl::CLI::OsInstall
   EXIT_OK        = 0
   EXIT_USAGE     = 1
@@ -40,16 +40,14 @@ module Beryl::CLI::OsInstall
   # Suivi de l'installation : intervalle et durée maximale.
   POLL    = 20.seconds
   TIMEOUT = 90.minutes
-  # États finaux d'une tâche OVH (`dedicated.TaskStatusEnum`).
-  TASK_DONE   = "done"
-  TASK_FAILED = %w[cancelled customerError error ovhError]
-  # Disques (`linux.zfs`) : taille de /boot (Mio), swap par défaut (Gio,
-  # comme `freebsd.swap_gb`), niveaux de RAID ZFS acceptés par OVH.
-  BOOT_MIB        = 1024
-  DEFAULT_SWAP_GB =    4
-  ZFS_RAID_LEVELS = [0, 1, 5, 6, 7]
+  # Swap par défaut (Gio, comme `freebsd.swap_gb`).
+  DEFAULT_SWAP_GB = 4
 
-  def self.run(config_root : String, args : Array(String), confirm_io : IO = STDIN) : Int32
+  # `fresh` : construction de l'adaptateur (specs : faux client) ; `poll` :
+  # intervalle du suivi.
+  def self.run(config_root : String, args : Array(String), confirm_io : IO = STDIN,
+               fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
+               poll : Time::Span = POLL) : Int32
     list = false
     template : String? = nil
     dry_run = true
@@ -70,20 +68,20 @@ module Beryl::CLI::OsInstall
     end
 
     root = Beryl::Config::Root.load(config_root)
-    hosts = Beryl::CLI::Scope.hosts("os-install", root, scope, I18n.t("os-install.not_ovh")) { |h| h.provider == "ovh" && !h.ovh_service_name.nil? } || return EXIT_USAGE
+    hosts = Beryl::CLI::Scope.hosts("os-install", root, scope, I18n.t("os-install.not_capable")) { |h| Beryl::CLI::AdapterScope.capable?(h, "os_install!") } || return EXIT_USAGE
     if hosts.size > 1
       STDERR.puts I18n.t("os-install.one_host", count: hosts.size, scope: scope)
       return EXIT_USAGE
     end
     host = hosts.first
-    sn = host.ovh_service_name.not_nil!
     Beryl.log_host = host.short_name
     root.env_file.apply_all_to_env(host.account_name, overwrite: true)
-    client = Beryl::CLI::Credentials.ovh_client
+    server = Beryl::Server.new(host, fresh.call(Beryl::Server.for(host).adapter))
+    ref = server.ref.value
 
-    templates = compatible(client, sn)
+    templates = server.os_images
     if list
-      puts I18n.t("os-install.list", count: templates.size, host: host.fqdn, sn: sn)
+      puts I18n.t("os-install.list", count: templates.size, host: host.fqdn, ref: ref)
       templates.each { |t| puts "  #{t}" } # i18n: format
       return EXIT_OK
     end
@@ -106,25 +104,19 @@ module Beryl::CLI::OsInstall
     # Le nom du serveur doit déjà pointer sur lui (beryl sync, ssh ensuite).
     return EXIT_USAGE unless Beryl::CLI::DnsCheck.ok?(host, dry_run, "os-install")
 
-    pools = host.linux_zpools
-    storage = nil
-    unless pools.empty?
-      storage, problem = storage_from(pools, host.linux_int("swap_gb") || DEFAULT_SWAP_GB)
-      if problem
-        STDERR.puts I18n.t("os-install.refused", host: host.fqdn, reason: problem)
-        return EXIT_USAGE
-      end
+    request = Beryl::Adapter::OsInstall.new(
+      image: t, hostname: host.fqdn, ssh_key: key,
+      pools: host.linux_zpools, swap_gb: host.linux_int("swap_gb") || DEFAULT_SWAP_GB,
+    )
+    begin
+      plan = server.os_install_plan(request)
+    rescue ex : Beryl::Adapter::Refused
+      STDERR.puts I18n.t("os-install.refused", host: host.fqdn, reason: ex.message)
+      return EXIT_USAGE
     end
-
-    body = request_body(t, host.fqdn, key, storage)
-    puts I18n.t("os-install.plan.title", host: host.fqdn, sn: sn, template: t)
+    puts I18n.t("os-install.plan.title", host: host.fqdn, ref: ref, template: t)
     puts I18n.t("os-install.plan.details", host: host.fqdn, ssh_key: key.split.last)
-    if storage
-      storage_lines(storage).each { |l| puts "  #{l}" } # i18n: format
-    else
-      puts I18n.t("os-install.plan.default_storage")
-    end
-    puts "  POST /dedicated/server/#{sn}/reinstall" # i18n: format
+    plan.each { |l| puts "  #{l}" } # i18n: format
     if dry_run
       puts
       puts I18n.t("os-install.dry_run_hint", short: host.short_name, template: t)
@@ -133,7 +125,7 @@ module Beryl::CLI::OsInstall
 
     puts
     puts "================================================================" # i18n: format
-    puts I18n.t("os-install.confirm.warning", host: host.fqdn, sn: sn)
+    puts I18n.t("os-install.confirm.warning", host: host.fqdn, ref: ref)
     puts "================================================================" # i18n: format
     print "#{I18n.t("os-install.confirm.prompt")} "
     STDOUT.flush
@@ -143,31 +135,12 @@ module Beryl::CLI::OsInstall
       return EXIT_CANCELLED
     end
 
-    task = client.call("POST", "/dedicated/server/#{sn}/reinstall", body: body)
-    task_id = task.try(&.["taskId"]?).try(&.as_i64?)
-    unless task_id
-      STDERR.puts I18n.t("os-install.no_task", response: task.to_json)
-      return EXIT_API_ERROR
-    end
-    log I18n.t("os-install.started", host: host.fqdn, task: task_id, seconds: POLL.total_seconds.to_i)
-    follow(client, sn, task_id, host, config_root)
-  rescue ex : Beryl::CLI::Credentials::MissingCredentials
-    STDERR.puts I18n.t("common.error", message: ex.message)
-    EXIT_USAGE
-  rescue ex : OvhApi::Error
+    task = server.os_install!(request)
+    log I18n.t("os-install.started", host: host.fqdn, task: task.id, seconds: poll.total_seconds.to_i)
+    follow(server, task, host, poll)
+  rescue ex : Beryl::Adapter::Error
     STDERR.puts I18n.t("os-install.api_error", message: ex.message)
     EXIT_API_ERROR
-  end
-
-  # Modèles OVH compatibles avec le serveur, triés.
-  def self.compatible(client : OvhApi::Client, sn : String) : Array(String)
-    templates(client.call("GET", "/dedicated/server/#{sn}/install/compatibleTemplates"))
-  end
-
-  # Réponse de `install/compatibleTemplates` → modèles du catalogue OVH
-  # (clé `ovh`), triés. Pur.
-  def self.templates(json : JSON::Any?) : Array(String)
-    json.try(&.["ovh"]?).try(&.as_a?).try(&.compact_map(&.as_s?)).try(&.sort) || [] of String
   end
 
   # Motif de refus de l'installation, nil si elle est permise. Pur.
@@ -176,107 +149,6 @@ module Beryl::CLI::OsInstall
     return I18n.t("os-install.refusal.protected") if locked
     return I18n.t("os-install.refusal.template", template: template) unless templates.includes?(template)
     nil
-  end
-
-  # Corps de `POST …/reinstall` : modèle, nom d'hôte et clé SSH, plus les
-  # disques (`linux.storage` de la fiche) s'ils sont décrits ; sinon le
-  # partitionnement par défaut du modèle. Pur.
-  def self.request_body(template : String, hostname : String, key : String, storage : JSON::Any? = nil) : Hash(String, JSON::Any)
-    body = {
-      "customizations" => JSON::Any.new({
-        "hostname" => JSON::Any.new(hostname),
-        "sshKey"   => JSON::Any.new(key),
-      }),
-      "operatingSystem" => JSON::Any.new(template),
-    }
-    body["storage"] = storage if storage
-    body
-  end
-
-  # Disques de la fiche (`linux.zfs`, syntaxe de `freebsd.zfs`) → champ
-  # `storage` de l'API OVH, ou motif de refus. Un seul pool, celui de
-  # démarrage (`boot: true`), monté sur `mountpoint` (défaut `/`) ;
-  # `/boot` en ext4 sur RAID logiciel (`boot_raid`) et `swap_gb` de swap
-  # sur chaque disque, devant lui. Niveaux de RAID d'OVH pour ZFS : 0
-  # (bandes), 1 (miroir), 5/6/7 (raidz1/2/3) ; pas de 10. OVH choisit les
-  # disques du groupe : les noms de la fiche n'en donnent que le nombre. Pur.
-  def self.storage_from(pools : Array(Beryl::Config::Pool), swap_gb : Int32) : {JSON::Any?, String?}
-    return {nil, I18n.t("os-install.refusal.pools", count: pools.size)} unless pools.size == 1
-    pool = pools.first
-    return {nil, I18n.t("os-install.refusal.boot", pool: pool.name)} unless pool.boot
-    return {nil, I18n.t("os-install.refusal.no_disks", pool: pool.name)} if pool.disks.empty?
-    unless ZFS_RAID_LEVELS.includes?(pool.raid)
-      return {nil, I18n.t("os-install.refusal.raid", pool: pool.name, raid: pool.raid)}
-    end
-    n = pool.disks.size
-    json = JSON.build do |j|
-      j.array do
-        j.object do
-          j.field "partitioning" do
-            j.object do
-              j.field "disks", n
-              j.field "layout" do
-                j.array do
-                  j.object do
-                    j.field "fileSystem", "ext4"
-                    j.field "mountPoint", "/boot"
-                    j.field "raidLevel", boot_raid(pool.raid, n)
-                    j.field "size", BOOT_MIB
-                  end
-                  if swap_gb > 0
-                    j.object do
-                      j.field "fileSystem", "swap"
-                      j.field "mountPoint", "swap"
-                      j.field "size", swap_gb * 1024
-                    end
-                  end
-                  j.object do
-                    j.field "extras" { j.object { j.field "zp" { j.object { j.field "name", pool.name } } } }
-                    j.field "fileSystem", "zfs"
-                    j.field "mountPoint", pool.mountpoint || "/"
-                    j.field "raidLevel", pool.raid
-                    j.field "size", 0
-                  end
-                end
-              end
-            end
-          end
-        end
-      end
-    end
-    {JSON.parse(json), nil}
-  end
-
-  # RAID logiciel de `/boot` (ext4) : celui de la fiche, sauf raidz3 (7),
-  # que l'ext4 ne connaît pas (raidz2 → 6 au plus) ; aucun sur un seul
-  # disque. Pur.
-  def self.boot_raid(raid : Int32, disks : Int32) : Int32
-    return 0 if disks < 2
-    raid == 7 ? 6 : raid
-  end
-
-  # Résumé lisible des disques demandés : une ligne par partition (point de
-  # montage, système de fichiers, taille, RAID). Pur.
-  def self.storage_lines(storage : JSON::Any) : Array(String)
-    (storage.as_a? || [] of JSON::Any).flat_map do |group|
-      parts = group["partitioning"]?.try(&.["layout"]?).try(&.as_a?) || [] of JSON::Any
-      disks = group["partitioning"]?.try(&.["disks"]?).try(&.as_i?)
-      parts.map do |p|
-        size = p["size"]?.try(&.as_i?) || 0
-        fs = p["fileSystem"]?.try(&.as_s?) || "?"
-        # Swap jamais en RAID chez OVH : une partition sur chaque disque.
-        next I18n.t("os-install.plan.swap", size: "#{size} Mio") if fs == "swap"
-        if zp = p["extras"]?.try(&.["zp"]?).try(&.["name"]?).try(&.as_s?)
-          fs = "#{fs} #{zp}"
-        end
-        I18n.t("os-install.plan.partition",
-          mount: p["mountPoint"]?.try(&.as_s?) || "?",
-          fs: fs,
-          size: size == 0 ? I18n.t("os-install.plan.rest") : "#{size} Mio",
-          raid: p["raidLevel"]?.try { |r| r.as_i?.try(&.to_s) || r.as_s? } || "1",
-          disks: disks.try(&.to_s) || I18n.t("os-install.plan.all_disks"))
-      end
-    end
   end
 
   # Clé publique associée à la clé privée de la fiche, nil si absente.
@@ -293,13 +165,6 @@ module Beryl::CLI::OsInstall
     paths = ["#{identity_file}.pub"]
     paths << identity_file.rchop(".key") + ".pub" if identity_file.ends_with?(".key")
     paths
-  end
-
-  # Étapes de `install/status` (`progress`) → {libellé, état}. Pur.
-  def self.steps(json : JSON::Any?) : Array({String, String})
-    (json.try(&.["progress"]?).try(&.as_a?) || [] of JSON::Any).map do |s|
-      {s["comment"]?.try(&.as_s?) || "?", s["status"]?.try(&.as_s?) || "?"}
-    end
   end
 
   # Ancienne clé du serveur retirée du `known_hosts` de la société (commité) :
@@ -319,38 +184,36 @@ module Beryl::CLI::OsInstall
   end
 
   # Suit la tâche jusqu'à son état final ; affiche chaque étape qui change.
-  private def self.follow(client : OvhApi::Client, sn : String, task_id : Int64, host, config_root : String) : Int32
+  private def self.follow(server : Beryl::Server, task : Beryl::Adapter::Task, host, poll : Time::Span) : Int32
     seen = {} of String => String
     deadline = Time.instant + TIMEOUT
     loop do
-      sleep POLL
-      begin
-        steps(client.call("GET", "/dedicated/server/#{sn}/install/status")).each do |label, status|
-          next if seen[label]? == status
-          seen[label] = status
-          log I18n.t("os-install.step", host: host.fqdn, label: label, status: status)
-        end
-      rescue OvhApi::Error
-        # Pas d'installation en cours (avant son début, après sa fin) : la
-        # tâche dit le reste.
+      sleep poll
+      server.os_install_progress.each do |label, status|
+        next if seen[label]? == status
+        seen[label] = status
+        log I18n.t("os-install.step", host: host.fqdn, label: label, status: status)
       end
-      task = client.call("GET", "/dedicated/server/#{sn}/task/#{task_id}")
-      status = task.try(&.["status"]?).try(&.as_s?) || "?"
-      if status == TASK_DONE
+      state = task.state
+      if state.done?
         # Nouveau système, nouvelles clés d'hôte (créées par l'installeur
-        # d'OVH, inconnues d'avance) : les anciennes sont oubliées partout.
+        # de l'hébergeur, inconnues d'avance) : les anciennes sont oubliées
+        # partout.
         Beryl::CLI::HostKeys.forget(host, "os-install")
         drop_company_host_key(host)
         log I18n.t("os-install.done", host: host.fqdn, short: host.short_name)
         return EXIT_OK
       end
-      if TASK_FAILED.includes?(status)
-        comment = task.try(&.["comment"]?).try(&.as_s?)
-        STDERR.puts I18n.t("os-install.failed", host: host.fqdn, task: task_id, status: comment ? "#{status} : #{comment}" : status)
+      if state.failed?
+        if comment = task.comment
+          STDERR.puts I18n.t("os-install.failed_comment", host: host.fqdn, task: task.id, comment: comment)
+        else
+          STDERR.puts I18n.t("os-install.failed", host: host.fqdn, task: task.id)
+        end
         return EXIT_FAILED
       end
       if Time.instant > deadline
-        STDERR.puts I18n.t("os-install.timeout", host: host.fqdn, minutes: TIMEOUT.total_minutes.to_i, task: task_id, status: status)
+        STDERR.puts I18n.t("os-install.timeout", host: host.fqdn, minutes: TIMEOUT.total_minutes.to_i, task: task.id)
         return EXIT_FAILED
       end
     end

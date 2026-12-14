@@ -4,20 +4,61 @@ require "../../../src/beryl/cli/os_install"
 
 private SN = "ns1.ip-1-2-3.eu"
 
+# Configuration jetable : `ren` (Linux chez OVH, zroot en miroir), sa clé
+# publique, et `bsd` (FreeBSD, jamais effacé). Sans `inventory.ipv4` :
+# aucune vérification DNS.
+private def with_os_config(&)
+  root = File.join(Dir.tempdir, "beryl-os-install-spec-#{Random::Secure.hex(6)}")
+  dom = File.join(root, "initech", "initech.example")
+  Dir.mkdir_p(dom)
+  File.write(File.join(root, "id_admin.pub"), "ssh-ed25519 AAAA admin@initech.example\n")
+  File.write(File.join(root, "initech", "initech.example.domain.yml"),
+    "ssh_keys:\n  - ssh-ed25519 AAAA admin@initech.example\n")
+  File.write(File.join(dom, "ren.host.yml"), <<-YAML)
+    provider: ovh
+    os: linux
+    identity_file: #{File.join(root, "id_admin")}
+    ovh:
+      service_name: #{SN}
+    linux:
+      zfs:
+        zroot:
+          boot: true
+          raid: 1
+          disks: [/dev/nvme0n1, /dev/nvme1n1]
+    YAML
+  File.write(File.join(dom, "bsd.host.yml"), "provider: ovh\novh:\n  service_name: ns2.eu\n")
+  begin
+    yield root
+  ensure
+    FileUtils.rm_rf(root)
+  end
+end
+
+# OVH factice : catalogue, réinstallation (tâche 42), étapes, tâche finie
+# dans l'état `task_status`.
+private def os_transport(task_status : String) : FakeOvhTransport
+  t = FakeOvhTransport.new
+  t.stub("GET", /install\/compatibleTemplates$/, status: 200, body: %({"ovh":["debian13_64","debian12_64"]}))
+  t.stub("POST", /\/reinstall$/, status: 200, body: %({"taskId":42,"function":"reinstallServer","status":"init"}))
+  t.stub("GET", /install\/status$/, status: 200, body: %({"progress":[{"comment":"Deploying image","status":"doing"}]}))
+  t.stub("GET", /\/task\/42$/, status: 200, body: %({"taskId":42,"function":"reinstallServer","status":"#{task_status}"}))
+  t
+end
+
+private def os_fresh(t : FakeOvhTransport) : Beryl::CLI::AdapterScope::Fresh
+  ->(_registered : Beryl::Adapter::Abstract) do
+    a = Beryl::Adapter::Ovh.new
+    a.client = build_fake_ovh_client(t)
+    a.as(Beryl::Adapter::Abstract)
+  end
+end
+
+private def os_run(root : String, t : FakeOvhTransport, args : Array(String), answer : String = "") : Int32
+  Beryl::CLI::OsInstall.run(root, args, IO::Memory.new(answer), fresh: os_fresh(t), poll: 0.seconds)
+end
+
 describe Beryl::CLI::OsInstall do
-  it "modèles compatibles : catalogue OVH (clé ovh), triés" do
-    t = FakeOvhTransport.new
-    t.stub("GET", /install\/compatibleTemplates$/, status: 200,
-      body: %({"ovh":["ubuntu2404-server_64","debian13_64","debian12_64"],"personal":[]}))
-    Beryl::CLI::OsInstall.compatible(build_fake_ovh_client(t), SN).should eq(
-      ["debian12_64", "debian13_64", "ubuntu2404-server_64"])
-  end
-
-  it "réponse vide ou illisible : aucun modèle" do
-    Beryl::CLI::OsInstall.templates(nil).should eq([] of String)
-    Beryl::CLI::OsInstall.templates(JSON.parse(%({"personal":[]}))).should eq([] of String)
-  end
-
   describe ".refusal" do
     ok = ["debian13_64"]
 
@@ -38,74 +79,6 @@ describe Beryl::CLI::OsInstall do
     end
   end
 
-  it "requête : modèle, nom d'hôte et clé SSH" do
-    body = Beryl::CLI::OsInstall.request_body("debian13_64", "ren.example.net", "ssh-ed25519 AAAA admin")
-    JSON.parse(body.to_json).should eq JSON.parse(
-      %({"customizations":{"hostname":"ren.example.net","sshKey":"ssh-ed25519 AAAA admin"},"operatingSystem":"debian13_64"}))
-  end
-
-  describe ".storage_from (linux.zfs → storage d'OVH)" do
-    two = ["/dev/nvme0n1", "/dev/nvme1n1"]
-
-    it "zroot en miroir : /boot ext4 RAID 1, swap, / en ZFS sur le reste" do
-      pool = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 1, disks: two)
-      storage, problem = Beryl::CLI::OsInstall.storage_from([pool], 4)
-      problem.should be_nil
-      storage.should eq JSON.parse(%([{"partitioning":{"disks":2,"layout":[) +
-                                   %({"fileSystem":"ext4","mountPoint":"/boot","raidLevel":1,"size":1024},) +
-                                   %({"fileSystem":"swap","mountPoint":"swap","size":4096},) +
-                                   %({"extras":{"zp":{"name":"zroot"}},"fileSystem":"zfs","mountPoint":"/","raidLevel":1,"size":0}]}}]))
-      Beryl::CLI::OsInstall.storage_lines(storage.not_nil!).last.should eq "/ : zfs zroot, le reste du disque, RAID 1 sur 2 disque(s)"
-    end
-
-    it "/boot suit le RAID de la fiche (RAID 0 demandé → RAID 0)" do
-      pool = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 0, disks: two)
-      storage, _ = Beryl::CLI::OsInstall.storage_from([pool], 4)
-      layout = storage.not_nil![0]["partitioning"]["layout"].as_a
-      layout.first["raidLevel"].as_i.should eq 0
-      layout.last["raidLevel"].as_i.should eq 0
-      Beryl::CLI::OsInstall.boot_raid(7, 4).should eq 6
-    end
-
-    it "un seul disque : /boot sans RAID ; swap_gb 0 : pas de swap" do
-      pool = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 0, disks: ["/dev/sda"])
-      storage, _ = Beryl::CLI::OsInstall.storage_from([pool], 0)
-      layout = storage.not_nil![0]["partitioning"]["layout"].as_a
-      layout.map(&.["mountPoint"].as_s).should eq ["/boot", "/"]
-      layout[0]["raidLevel"].as_i.should eq 0
-    end
-
-    it "refus : pas de démarrage, plusieurs pools, sans disques, raid 10" do
-      boot = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 1, disks: two)
-      data = Beryl::Config::Pool.new(name: "zdata", boot: false, raid: 1, disks: two)
-      Beryl::CLI::OsInstall.storage_from([data], 4)[1].not_nil!.should contain("boot: true")
-      Beryl::CLI::OsInstall.storage_from([boot, data], 4)[1].not_nil!.should contain("un seul pool")
-      empty = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 1, disks: [] of String)
-      Beryl::CLI::OsInstall.storage_from([empty], 4)[1].not_nil!.should contain("sans disques")
-      r10 = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 10, disks: two + two)
-      Beryl::CLI::OsInstall.storage_from([r10], 4)[1].not_nil!.should contain("raid 10")
-    end
-
-    it "requête : storage ajouté au corps" do
-      pool = Beryl::Config::Pool.new(name: "zroot", boot: true, raid: 1, disks: two)
-      storage, _ = Beryl::CLI::OsInstall.storage_from([pool], 4)
-      body = Beryl::CLI::OsInstall.request_body("debian13_64", "ren.example.net", "ssh-ed25519 AAAA admin", storage)
-      body["storage"].should eq storage
-    end
-  end
-
-  it "disques : une ligne par partition" do
-    storage = JSON.parse(%([{"partitioning":{"disks":2,"layout":[) +
-                         %({"fileSystem":"ext4","mountPoint":"/boot","raidLevel":1,"size":1024},) +
-                         %({"fileSystem":"swap","mountPoint":"swap","size":4096},) +
-                         %({"fileSystem":"ext4","mountPoint":"/","raidLevel":"1","size":0}]}}]))
-    Beryl::CLI::OsInstall.storage_lines(storage).should eq([
-      "/boot : ext4, 1024 Mio, RAID 1 sur 2 disque(s)",
-      "swap : 4096 Mio sur chaque disque (sans RAID)",
-      "/ : ext4, le reste du disque, RAID 1 sur 2 disque(s)",
-    ])
-  end
-
   it "clé publique : <identity_file>.pub, sinon nom.key → nom.pub, nil si absente" do
     dir = File.tempname("os-install")
     Dir.mkdir(dir)
@@ -119,11 +92,41 @@ describe Beryl::CLI::OsInstall do
     FileUtils.rm_rf(dir) if dir
   end
 
-  it "étapes de install/status : libellé et état" do
-    json = JSON.parse(%({"elapsedTime":120,"progress":[) +
-                      %({"comment":"Preparing installation","status":"done","error":""},) +
-                      %({"comment":"Deploying image","status":"doing","error":""}]}))
-    Beryl::CLI::OsInstall.steps(json).should eq([{"Preparing installation", "done"}, {"Deploying image", "doing"}])
-    Beryl::CLI::OsInstall.steps(nil).should eq([] of {String, String})
+  describe "par l'adaptateur de l'hébergeur" do
+    it "--list : modèles compatibles du serveur" do
+      t = os_transport("done")
+      with_os_config { |root| os_run(root, t, ["ren", "--list"]).should eq Beryl::CLI::OsInstall::EXIT_OK }
+      t.requests.map(&.url).reject(&.ends_with?("/auth/time")).should eq ["https://eu.api.ovh.com/1.0/dedicated/server/#{SN}/install/compatibleTemplates"]
+    end
+
+    it "essai à blanc : plan, aucune écriture" do
+      t = os_transport("done")
+      with_os_config { |root| os_run(root, t, ["ren", "--os=debian13_64"]).should eq Beryl::CLI::OsInstall::EXIT_OK }
+      t.requests.none?(&.method.==("POST")).should be_true
+    end
+
+    it "jamais un serveur FreeBSD, même nommé" do
+      t = os_transport("done")
+      with_os_config { |root| os_run(root, t, ["bsd", "--os=debian13_64", "--apply"], "OUI\n").should eq Beryl::CLI::OsInstall::EXIT_USAGE }
+      t.requests.none?(&.method.==("POST")).should be_true
+    end
+
+    it "--apply sans OUI : annulé, rien n'est envoyé" do
+      t = os_transport("done")
+      with_os_config { |root| os_run(root, t, ["ren", "--os=debian13_64", "--apply"], "non\n").should eq Beryl::CLI::OsInstall::EXIT_CANCELLED }
+      t.requests.none?(&.method.==("POST")).should be_true
+    end
+
+    it "--apply + OUI : requête avec les disques de la fiche, puis suivi de la tâche (échec)" do
+      t = os_transport("customerError")
+      with_os_config { |root| os_run(root, t, ["ren", "--os=debian13_64", "--apply"], "OUI\n").should eq Beryl::CLI::OsInstall::EXIT_FAILED }
+      post = t.requests.find!(&.method.==("POST"))
+      post.url.should end_with("/dedicated/server/#{SN}/reinstall")
+      body = JSON.parse(post.body.not_nil!)
+      body["operatingSystem"].should eq "debian13_64"
+      body["customizations"]["sshKey"].should eq "ssh-ed25519 AAAA admin@initech.example"
+      body["storage"][0]["partitioning"]["disks"].should eq 2
+      t.requests.any?(&.url.ends_with?("/install/status")).should be_true
+    end
   end
 end

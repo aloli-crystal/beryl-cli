@@ -9,6 +9,375 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Adaptateurs d'hébergeurs : changer d'hébergeur sans changer de code (0.7.35)
+
+Fusion de la branche `feat/provider-adapters`. Chaque commande passe
+par un adaptateur d'hébergeur (`Beryl::Adapter`) ; un hébergeur nouveau
+s'ajoute en déclarant le sien, sans toucher à la CLI (Hetzner Robot en
+preuve). Les étapes de la branche, de la plus récente à la plus
+ancienne :
+
+==== Hetzner Robot, premier hébergeur sur le seul contrat
+
+* Nouvel adaptateur `hetzner` (serveurs dédiés Hetzner Robot), sur le
+  shard `api-hetzner`. Preuve du chantier : aucune ligne de `cli/` ne
+  change ; `provider: hetzner` et `hetzner.server_number` dans la fiche
+  suffisent à `rescue`, `boot-hd`, `reboot --hard`, `scan`, `info`,
+  `dns` (reverse) et `init`.
+* Rescue : ordre Linux avec l'empreinte MD5 de la clé de la fiche
+  (`hetzner.ssh_key_name`), puis bouton reset. L'ordre étant à usage
+  unique, la tâche finit quand Hetzner l'a consommé ; `boot-hd` retire
+  un ordre encore en attente avant de redémarrer.
+* Inventaire : gamme, centre de données, nom, IPv4, bloc IPv6 (/64) et
+  sa passerelle `fe80::1`. Ni disques, ni matériel, ni prix : l'API ne
+  les donne pas.
+* Verbes facultatifs : `find_by_ip`, `rename!`, `reverse_dns!`,
+  `servers`. Pas encore : facturation et résiliation, vSwitch.
+* Non validé sur un vrai compte : testé sur un faux Robot, spec de
+  conformité comprise.
+
+==== Fin de Beryl::Provider
+
+* Fonte de `Beryl::Provider`, lot 4 et dernier. Retirés : la classe
+  `Beryl::Provider`, son registre `Beryl::Providers`, les interfaces
+  `DnsProvider` et `ComputeProvider` (`src/beryl/providers*`). Un
+  hébergeur s'ajoute désormais en déclarant un adaptateur (macro
+  `adapter`), y compris depuis un shard tiers.
+* `EnvVarSpec`, `SshKeyInfo`, `DiskInventory` et `HardwareSpec` rejoignent
+  `src/beryl/adapter/types.cr`, noms inchangés.
+
+==== OVH sans ancien fournisseur
+
+* Fonte de `Beryl::Provider`, lot 3. `Beryl::Providers::Ovh` est retiré :
+  son code passe dans les adaptateurs OVH, réparti par sujet.
+** `OvhBase` : zones DNS, reverse, clés SSH ; compte et consumer key dans
+   `ovh_account.cr` (identifiants par la macro `credential`,
+   `REQUIRED_ACCESS_RULES`, amorçage, révocation de la clé remplacée).
+** `Ovh` : lectures d'inventaire, prix, réseau et vRack dans
+   `ovh_dedicated_api.cr`.
+** `OvhVps` : API des VPS et courriels du compte dans `ovh_vps_api.cr` ;
+   `OvhVpsRescueMail` lit par l'adaptateur VPS.
+* `beryl info --ovh-network` lit par l'adaptateur OVH.
+* Rattachement au vRack d'un serveur sans interface vRack : message
+  traduit (`adapter.ovh.vrack.no_interface`).
+* Retirés faute d'appelant : `ensure_record`, `request_rescue`,
+  `boot_from_disk`, `compute_task_*`, `commercial_range`,
+  `ip_to_service_index`, `owns?`.
+* Spec : `spec/beryl/providers/ovh_spec.cr` devient
+  `spec/beryl/ovh_adapter_api_spec.cr`.
+
+==== Gandi, Dedibox et Scaleway sans ancien fournisseur
+
+* Fonte de `Beryl::Provider`, lot 2. Les adaptateurs Gandi, Dedibox et
+  Scaleway portent eux-mêmes leurs appels à l'API, leurs identifiants
+  (macro `credential`) et leur aide. `Beryl::Providers::Gandi`,
+  `::Dedibox` et `::Scaleway` sont retirés, avec leurs specs ; ce qui
+  restait utile est repris dans `spec/beryl/adapters_spec.cr`.
+* Retirés faute d'appelant : `owns?`, `request_rescue`, `boot_from_disk`,
+  `compute_task_*` et `ensure_record` de ces trois classes.
+
+==== La CLI sur le registre des adaptateurs
+
+* Fonte de `Beryl::Provider`, lot 1. `beryl init`, `add-provider`,
+  `add-domain` et la primitive `dns-record` passent par les adaptateurs :
+  identifiants, aide, amorçage, clés SSH, capacités. Le registre
+  `Beryl::Providers` n'a plus d'appelant dans la CLI.
+* `Beryl::Adapter.for_provider` (adaptateur principal d'un hébergeur) et
+  `provider_capabilities` (toutes variantes réunies).
+* `Compute#ssh_key_settings` remplace `ssh_key_yaml_fragment` ; Scaleway
+  n'écrit plus `scaleway.ssh_key_ids` (lu par personne : le rescue pose
+  les clés du projet), et un bloc vide n'est plus écrit.
+* `Abstract#bootstrap_plan` : l'essai à blanc d'`add-provider` annonce
+  l'amorçage sans test sur le nom de l'hébergeur.
+* `dns-record` écrit par `Beryl::Zone`, sur un adaptateur neuf (identifiants
+  du compte de l'hôte).
+
+==== Petits retraits de l'étape 6
+
+* Étape 6 des adaptateurs, lot 9. Retirés, faute d'appelant :
+  `Beryl::CLI::MachineKind` (et le message `common.vps_refused`),
+  `Providers::Ovh#monthly_price`.
+* Alias `beryl ovh-firewall` retiré : `beryl firewall`, même usage.
+* Référence du serveur affichée pour tout hébergeur
+  (`AdapterScope.ref_value`) : `beryl list`, `beryl info <host>`, et les
+  colonnes « Référence » (ex-« Nom OVH », « Service OVH ») de
+  `info --adoc` / `--html`. Avant : `ovh.service_name` seulement (et
+  `scaleway.server_id` dans deux cas).
+
+==== Clients d'API construits par les adaptateurs
+
+* Étape 6 des adaptateurs, lot 8. `Beryl::CLI::Credentials` est retiré :
+  chaque adaptateur construit son client d'après ses propres identifiants
+  (`required_env` / `optional_env`), lus dans le `.env` du compte ou dans
+  `env=`. Avant, le client lisait l'ENV du processus et ignorait `env=`.
+* Identifiant absent : `Adapter::AuthError` (qui nomme la variable et
+  renvoie à `beryl init`) au lieu de `Credentials::MissingCredentials` ;
+  mêmes codes de sortie. `OVH_ENDPOINT` inconnu : refus clair.
+* Les fournisseurs historiques (`Beryl::Providers::*`) et
+  `ovh-credentials` prennent le client de l'adaptateur.
+
+==== `beryl scan --dns` par les adaptateurs
+
+* Étape 6 des adaptateurs, lot 7 (dernier de `scan`). `scan --dns` passe
+  par le cœur de `beryl dns host` (`DnsApply.for_host`) pour tout
+  hébergeur : les deux flux propres à Scaleway et Dedibox (≈ 220 lignes
+  d'appels directs à leurs API) sont retirés. `scan` ne contient plus
+  aucun appel propre à un hébergeur.
+* `reverse_dns!` reçoit la référence du serveur : Scaleway pose le
+  reverse par serveur (IPv4 par le `PATCH` du serveur, IPv6 par celui de
+  l'IP ; déjà en place : rien). OVH l'ignore.
+* Nouveau verbe facultatif `rename!` : nom du serveur dans la console de
+  l'hébergeur (Scaleway : `name` ; Dedibox : `hostname`). `beryl dns host`
+  et `scan --dns` l'affichent dans le plan et le posent (best-effort).
+* `DnsApply.for_host` accepte la référence trouvée par `scan` (fiche pas
+  encore relue). Inventaire Dedibox : IPv6 publique lue.
+* Gain pour `beryl dns host` : reverse Scaleway et nom dans la console.
+  Dedibox : toujours pas de reverse (son API ne l'offre pas), signalé.
+* Plafond des textes en dur à 998.
+
+==== `beryl scan` : disques annoncés et `--discover` par les adaptateurs
+
+* Étape 6 des adaptateurs, lot 6 (troisième de `scan`).
+* Avertissement « l'hébergeur déclare N disques, l'OS en voit moins » :
+  tiré de l'inventaire déjà lu avant le scan des disques (`disks`),
+  sans appel de plus, pour tout hébergeur qui le donne. Avant : OVH
+  seulement, par un second appel à l'API.
+* `--discover <société>` : parcourt chaque adaptateur qui liste ses
+  serveurs (`servers`) et dont la société a les identifiants (OVH dédiés
+  et VPS, Scaleway, Dedibox), au lieu d'OVH seul. Serveur déjà connu :
+  par la référence de sa fiche, ou par son IP (fiche sans référence).
+  Squelette écrit d'après l'adaptateur (`kind`, `provider`, bloc de
+  l'hébergeur avec zone, `inventory:`). Erreur d'un hébergeur : signalée,
+  les autres continuent (sortie 7).
+* `Info.ovh_block` retiré (plus d'appelant). Plafond des textes en dur à
+  1024.
+
+==== `beryl scan` : invite d'identifiant et erreurs communes
+
+* Étape 6 des adaptateurs, lot 5 (deuxième de `scan`).
+* Identifiant du serveur : la référence est cherchée AVANT le scan des
+  disques (fiche, `--server-id`, sinon IP publique). Introuvable, elle
+  est demandée à l'opérateur pour tout hébergeur dont les identifiants
+  se saisissent (`ref_example` : Dedibox, Scaleway), et validée par
+  l'adaptateur (`ref_from_id`). Avant : invite pour Dedibox seulement,
+  même quand l'IP aurait suffi. `--non-interactive` refuse toujours.
+* Erreurs : les branches par hébergeur (`ScalewayApi`, `DediboxApi`,
+  `OvhApi`) font place aux erreurs des adaptateurs. Clé sans les droits
+  (`Forbidden`) : la commande `add-provider --regen-credentials` est
+  proposée, au lieu de la liste des droits OVH. `--discover`, encore
+  propre à OVH, traite ses erreurs d'API sur place.
+* Plafond des textes en dur à 1032.
+
+==== `beryl scan` : référence et inventaire par les adaptateurs
+
+* Étape 6 des adaptateurs, lot 4 (premier de `scan`). La référence du
+  serveur et son inventaire passent par l'adaptateur de son hébergeur :
+  `--server-id` ou raccourci, sinon la fiche, sinon la recherche par
+  l'IP publique (`find_by_ip`), puis `inventory` pour la gamme et le
+  matériel. Avant, seuls les serveurs dédiés OVH étaient cherchés par
+  IP et inventoriés ; c'est maintenant le cas de tout hébergeur qui le
+  permet (VPS OVH, Scaleway, Dedibox).
+* `render_yaml` écrit le bloc de l'hébergeur d'après son adaptateur
+  (`<hébergeur>:` + champ de référence + zone), au lieu d'un cas par
+  hébergeur. Identifiant entier (Dedibox) toujours écrit nu.
+* Toujours best-effort : identifiants absents ou API muette → valeurs de
+  la fiche conservées. Messages dans `fr.yml` (`scan.provider.*`) ;
+  plafond des textes en dur à 1042.
+
+==== `beryl info --refresh` par les adaptateurs
+
+* Étape 6 des adaptateurs, lot 3. `--refresh` ne parle plus à l'API OVH
+  directement : chaque serveur de la portée passe par l'adaptateur de
+  son hébergeur (`inventory`), compte par compte. Il sert donc tout
+  hébergeur qui donne un inventaire (OVH, VPS OVH, Scaleway, Dedibox),
+  plus seulement les serveurs dédiés OVH.
+* Fiche sans référence chez l'hébergeur : le serveur est cherché par
+  l'IP de son nom (`find_by_ip`, là où l'hébergeur le permet), et la
+  référence trouvée est ajoutée à son bloc, sans effacer les autres clés
+  (`ssh_key_name`…). Avant, le bloc `ovh:` était récrit à chaque passage
+  avec la seule `service_name`.
+* Identifiants absents : un avertissement par compte et par hébergeur.
+  Erreur d'API sur un serveur : signalée, les autres continuent.
+* Messages dans `fr.yml` (`info.refresh.*`) ; plafond des textes en dur
+  à 1048.
+
+==== Retrait de `OvhTaskWait`
+
+* Étape 6 des adaptateurs, lot 2. `Beryl::CLI::OvhTaskWait` n'avait plus
+  d'appelant depuis le passage de `rescue` et `boot-hd` par les
+  adaptateurs : `Task#wait!` attend (15 min), `pending_task` retrouve le
+  `hardReboot` en cours, et l'adaptateur OVH lève `Busy` sur le refus
+  « A reboot has already been requested ». Les cas de
+  `already_requested?` passent dans la spec de l'adaptateur.
+
+==== Raccourci `<société>/<ID>` par les adaptateurs
+
+* Étape 6 des adaptateurs (nettoyage), premier lot. Le raccourci de
+  `rescue`, `scan` et `scaleway-reinstall` ne connaît plus les clients
+  d'API : l'adaptateur reconnaît la forme de l'identifiant
+  (`ref_from_id` : UUID Scaleway, entier Dedibox ; aucun chez OVH),
+  complète la référence (`located` : zone Scaleway, cherchée dans toutes
+  les zones) et donne l'IP par son inventaire.
+* `rescue` : les trois fabriques de clients (`ovh_client_factory`…) sont
+  remplacées par une fabrique d'adaptateur (`fresh`).
+* Messages : `provider-shortcut.no_ip` et `.resolved` remplacent les
+  messages propres à chaque hébergeur ; « UUID introuvable dans les
+  zones » passe dans l'adaptateur Scaleway. Plafond des textes en dur à
+  1055.
+
+==== `beryl vrack` passe par les adaptateurs
+
+* Étape 5 des adaptateurs, dernier lot : `beryl vrack` demande à
+  l'hébergeur par les verbes `private_network` (nouveau : réseau privé du
+  serveur), `private_networks` (ceux du compte, aussi sur
+  `Beryl::Server`) et `private_network_attach!`.
+* Le suivi du rattachement passe par `Task#wait!` : une tâche en échec
+  cite le commentaire de l'hébergeur s'il en donne un ; une réponse sans
+  identifiant de tâche est une erreur d'API.
+* Un VPS (ou tout serveur dont l'adaptateur ne rattache pas de réseau
+  privé) reçoit un refus clair, sans appel à l'API, au lieu du refus
+  propre aux VPS (`MachineKind.refuse_vps`, qui ne sert plus nulle part).
+* Plafond des textes en dur abaissé à 1056.
+
+==== `beryl scaleway-reinstall` passe par l'adaptateur Scaleway
+
+* Étape 5 des adaptateurs, cinquième lot. L'adaptateur Scaleway sait
+  installer : `os_images` (images de la zone en noms courts, `debian_13`,
+  `ubuntu_24.04_lts`), `os_install!` (avec toutes les clés SSH du projet),
+  `os_install_plan`, `os_install_progress`. `beryl os-install` marche donc
+  aussi sur un serveur Scaleway en `os: linux`.
+* `scaleway-reinstall` reste une commande à part, avec ses garde-fous :
+  pas de fiche ni d'`os: linux` exigés (`<société>/<UUID>`), REINSTALL à
+  taper ; nouveau : un serveur `protected: true` est refusé, et la clé
+  locale doit être dans le projet (sinon le rescue serait injoignable),
+  vérifié dès l'essai à blanc.
+* Image : `--os-prefix`, sinon Debian, sinon Ubuntu, la plus récente du
+  préfixe. L'OS de l'installation précédente n'est plus repris par défaut.
+* Messages dans les locales ; plafond des textes en dur abaissé à 1058.
+* `Adapter::Scaleway#inventory` trouve la zone d'un serveur désigné par son
+  seul UUID.
+
+==== Commentaire de l'hébergeur sur une tâche en échec
+
+* Verbe facultatif `task_comment` (OVH : champ `comment` de la tâche du
+  serveur) et `Task#comment`, lu en best-effort (affichage seulement).
+* `TaskFailed` cite le commentaire tel quel quand l'hébergeur en donne un
+  (`rescue`, `boot-hd`, `reboot`, `bootstrap`…), et `os-install` aussi :
+  la cause d'un échec n'est plus perdue depuis le passage par les
+  adaptateurs.
+
+==== `beryl os-install` passe par les adaptateurs
+
+* Étape 5 des adaptateurs, quatrième lot : `os-install` ne contient plus
+  d'appel à l'API OVH. Verbes facultatifs `os_images` (catalogue),
+  `os_install_plan` (plan, sans appel), `os_install!` (demande neutre
+  `Adapter::OsInstall` : modèle, nom d'hôte, clé, pools `linux.zfs`,
+  swap) et `os_install_progress` (étapes) ; suivi par l'état neutre de la
+  tâche.
+* La traduction des disques de la fiche en champ `storage` d'OVH, ses
+  refus (un seul pool de démarrage, RAID 0/1/5/6/7) et la lecture des
+  étapes passent dans `Adapter::OvhOsInstall`. Un refus de l'hébergeur
+  est une `Adapter::Refused`, affichée avant toute écriture.
+* Messages neutres : « catalogue de l'hébergeur », référence du serveur
+  au lieu du `service_name` OVH.
+
+==== `beryl dns` : adresses relues chez l'hébergeur
+
+* `dns host`, `dns alias` et `scan --dns` relisent l'IPv4 et le bloc IPv6
+  chez l'hébergeur à chaque fois, au lieu de faire confiance à
+  l'`inventory:` de la fiche : une fiche périmée ne pose jamais une
+  ancienne adresse. L'IPv6 de la fiche (`inventory.ipv6`) prime, car
+  c'est celle que `netif-ipv6` pose sur le serveur.
+* Nouveau verbe facultatif `public_addresses` (lecture légère : trois
+  appels chez OVH au lieu de la dizaine de l'inventaire) ; un hébergeur
+  sans ce verbe rend son inventaire complet.
+
+==== `beryl dns` passe par les adaptateurs
+
+* Étape 5 des adaptateurs, troisième lot. Plus aucun appel propre à un
+  hébergeur dans les commandes `dns` :
+** `dns record`, `import`, `export` : la zone est un `Beryl::Zone`, servi
+   par l'adaptateur de `dns_provider:` ;
+** `dns purge` : idem ; un rrset touché est réécrit sans les valeurs
+   supprimées (au lieu de supprimer chaque enregistrement OVH par son
+   identifiant). Une zone non déclarée prend le `dns_provider` du domaine
+   des serveurs, et non plus OVH d'office ;
+** `dns host` et `scan --dns` : forward par `Beryl::Zone` (rrset remplacé
+   par l'adresse, valeur périmée en trop retirée), reverse par
+   `Beryl::Server#reverse_dns!` ;
+** `dns alias` : mêmes briques ; plus de refus des VPS.
+* Adresses : celles de la fiche (`inventory.ipv4`, `inventory.ipv6`,
+  `inventory.ipv6_block`) ; une fiche sans `inventory.ipv4` les lit chez
+  l'hébergeur (`server.inventory`), quel qu'il soit. Avant : toujours
+  l'API OVH, et un refus pour tout autre hébergeur.
+* `DnsSetup` ne garde que des aides pures : la lecture des adresses par
+  l'API OVH (`build_plan`, `build_plan_vps`) est retirée.
+
+==== `beryl firewall` : pare-feu de l'hébergeur par les adaptateurs
+
+* Étape 5 des adaptateurs, deuxième lot. `beryl ovh-firewall` devient
+  `beryl firewall` ; l'ancien nom reste un alias. La commande ne parle
+  plus qu'à `Beryl::Server` : serveurs dont l'adaptateur sait faire
+  `edge_firewall` et dont la fiche donne `inventory.ipv4`.
+* Types neutres `FirewallFilter` (libellé, présent, actif, erreur) et
+  `FirewallState` (filtres et remarques) ; `edge_firewall!` rend les
+  libellés des filtres changés et n'en crée jamais.
+* Le code d'OVH (mode pare-feu GAME, pare-feu réseau, absorption
+  anti-DDoS, trace) passe dans `Adapter::OvhFirewall`, pour les serveurs
+  dédiés et les VPS.
+* `--debug` devient générique : `Abstract#trace`. Nouvelle erreur
+  `Adapter::Forbidden` (clé d'API sans les droits) : OVH la lève pour
+  tout appel, et la commande propose de régénérer la clé.
+
+==== `monitoring` et `terminate` passent par les adaptateurs
+
+* Étape 5 des adaptateurs, premier lot. Nouveaux verbes facultatifs :
+  `provider_monitoring` (lecture de la supervision), `billing`
+  (échéance, engagement, renouvellement, prix) et `cancel_termination!` ;
+  type neutre `Adapter::Billing`. L'adaptateur OVH les fournit, avec
+  `terminate!`.
+* `beryl monitoring` et `beryl terminate` ne parlent plus qu'à
+  `Beryl::Server` : les serveurs retenus sont ceux dont l'adaptateur sait
+  faire le verbe, plus seulement ceux d'OVH. Messages neutres, qui
+  nomment l'hébergeur.
+* `Beryl::CLI::AdapterScope` : charge les identifiants de chaque compte
+  et prend un adaptateur neuf par compte et par hébergeur (un client
+  construit pour un compte ne sert plus les serveurs d'un autre).
+* `Beryl::CLI::OvhMonitoring` est retiré.
+
+==== Inventaire neutre : écriture et migration des fiches
+
+* Étape 4 des adaptateurs, écriture. `scan`, `scan --discover` et
+  `info --refresh` écrivent l'inventaire dans `inventory:` ; le bloc
+  `ovh:` ne garde que `service_name`.
+* Prix structuré : `price: { amount, currency, period_months }`, tel que
+  facturé (montant de la période, devise `currencyCode` de l'API OVH,
+  durée). `Ovh#price` le lit ; `monthly_price` en dérive.
+* `beryl fmt` range une fiche à l'ancien format dans `inventory:`
+  (`commercial_name` → `commercial_range`, `price_eur` → `price` mensuel
+  en euros), commentaires gardés ; une valeur déjà dans `inventory:`
+  prime. Toute écriture de fiche (`Fmt.write`) fait de même.
+* Une fiche encore à l'ancien format est lue en repli, avec UN
+  avertissement par exécution qui donne la commande : `beryl fmt`.
+
+==== Inventaire neutre de la fiche : `host.inventory`
+
+* Étape 4 des adaptateurs, lecture. Ce que l'hébergeur décrit d'un
+  serveur se lit dans un bloc `inventory:` neutre (`commercial_range`,
+  `datacenter`, `ipv4`, `ipv6`, `ipv6_block`, `ipv6_gateway`,
+  `price: { amount, currency, period_months }`, `rack`), au même format
+  que l'inventaire lu dans l'API (`Adapter::Inventory`).
+* Repli champ par champ sur l'ancien emplacement (`ovh.ipv4`,
+  `ovh.commercial_name`, `ovh.price_eur`…) : aucune fiche existante ne
+  change de lecture. `scan` et `info --refresh` écrivent encore
+  l'ancien emplacement (lot suivant).
+* `beryl info`, `sync` (`{{ public_ip }}`, `{{ public_ip6 }}`,
+  `{{ public_ip6_gateway }}`), `dns`, `ovh-firewall`, `host-keys` et le
+  WireGuard du vRack lisent `host.inventory`. Les accesseurs
+  `ovh_commercial_name`, `ovh_datacenter`, `ovh_ipv4`, `ovh_ipv6*`,
+  `ovh_price` et `ovh_rack` sont retirés.
+* Le prix s'affiche avec sa devise et sa période (`960.00 € / 12 mois`) ;
+  les totaux du parc le ramènent au mois.
 === Bancs d'essai poudriere : état sous `/var/db/beryl/poudriere-bench/` (0.7.34)
 
 * Le dossier d'état porte le nom de la recette (`poudriere-bench`) au lieu

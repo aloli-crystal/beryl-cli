@@ -27,6 +27,7 @@ require "./cli/status"
 require "./cli/tang_enroll"
 require "./cli/zpool_create"
 require "./cli/env"
+require "./cli/firewall"
 require "./cli/keys"
 require "./cli/headscale_authkey"
 require "./cli/ssh_config"
@@ -40,7 +41,6 @@ require "./cli/portlint"
 require "./cli/session_log"
 require "./cli/monitoring"
 require "./cli/ovh_credentials"
-require "./cli/ovh_firewall"
 require "./cli/terminate"
 require "./i18n"
 
@@ -173,6 +173,7 @@ module Beryl::CLI
     when "unlock"             then Beryl::CLI::Unlock.run(config_root, sub_args)
     when "reboot"             then Beryl::CLI::Reboot.run(config_root, sub_args)
     when "monitoring"         then Beryl::CLI::Monitoring.run(config_root, sub_args)
+    when "firewall"           then Beryl::CLI::Firewall.run(config_root, sub_args)
     when "ssh-config"         then Beryl::CLI::SshConfig.run(config_root, sub_args)
     when "host-keys"          then Beryl::CLI::HostKeysImport.run(config_root, sub_args)
     when "status"             then Beryl::CLI::Status.run(config_root, sub_args)
@@ -186,7 +187,6 @@ module Beryl::CLI
     when "os-install"         then Beryl::CLI::OsInstall.run(config_root, sub_args)
     when "os-upgrade"         then Beryl::CLI::OsUpgrade.run(config_root, sub_args)
     when "ovh-credentials"    then Beryl::CLI::OvhCredentials.run(config_root, sub_args)
-    when "ovh-firewall"       then Beryl::CLI::OvhFirewall.run(config_root, sub_args)
     when "pg-upgrade"         then Beryl::CLI::PgUpgrade.run(config_root, sub_args)
     when "portlint"           then Beryl::CLI::Portlint.run(config_root, sub_args)
     when "version"            then puts "beryl #{Beryl::VERSION}"; 0
@@ -210,6 +210,7 @@ module Beryl::CLI
     {"build-status", "bst", I18n.t("cli.subcommand.build-status")},
     {"dns", "", I18n.t("cli.subcommand.dns")},
     {"env", "e", I18n.t("cli.subcommand.env")},
+    {"firewall", "", I18n.t("cli.subcommand.firewall")},
     {"fmt", "", I18n.t("cli.subcommand.fmt")},
     {"follow-install", "fi", I18n.t("cli.subcommand.follow-install")},
     {"headscale-authkey", "hak", I18n.t("cli.subcommand.headscale-authkey")},
@@ -224,7 +225,6 @@ module Beryl::CLI
     {"os-install", "", I18n.t("cli.subcommand.os-install")},
     {"os-upgrade", "", I18n.t("cli.subcommand.os-upgrade")},
     {"ovh-credentials", "", I18n.t("cli.subcommand.ovh-credentials")},
-    {"ovh-firewall", "", I18n.t("cli.subcommand.ovh-firewall")},
     {"pg-upgrade", "", I18n.t("cli.subcommand.pg-upgrade")},
     {"portlint", "pl", I18n.t("cli.subcommand.portlint")},
     {"prep-rescue", "pr", I18n.t("cli.subcommand.prep-rescue")},
@@ -306,6 +306,7 @@ module Beryl::CLI
     when "unlock"          then Beryl::CLI::Unlock.run(config_root, ["--help"])
     when "reboot"          then Beryl::CLI::Reboot.run(config_root, ["--help"])
     when "monitoring"      then Beryl::CLI::Monitoring.run(config_root, ["--help"])
+    when "firewall"        then Beryl::CLI::Firewall.run(config_root, ["--help"])
     when "ssh-config"      then Beryl::CLI::SshConfig.run(config_root, ["--help"])
     when "host-keys"       then Beryl::CLI::HostKeysImport.run(config_root, ["--help"])
     when "status"          then Beryl::CLI::Status.run(config_root, ["--help"])
@@ -316,7 +317,6 @@ module Beryl::CLI
     when "keys"            then Beryl::CLI::Keys.run(config_root, ["--help"])
     when "os-upgrade"      then Beryl::CLI::OsUpgrade.run(config_root, ["--help"])
     when "ovh-credentials" then Beryl::CLI::OvhCredentials.run(config_root, ["--help"])
-    when "ovh-firewall"    then Beryl::CLI::OvhFirewall.run(config_root, ["--help"])
     when "pg-upgrade"      then Beryl::CLI::PgUpgrade.run(config_root, ["--help"])
     when "portlint"        then Beryl::CLI::Portlint.run(config_root, ["--help"])
     when "version"
@@ -356,7 +356,7 @@ module Beryl::CLI
       return 0
     end
 
-    # Colonnes : FQDN, provider, groupe, service_name/id.
+    # Colonnes : FQDN, provider, groupe, référence chez l'hébergeur.
     rows = all.keys.sort.map do |fqdn|
       info = all[fqdn]
       rh = root.resolve(fqdn)
@@ -364,7 +364,7 @@ module Beryl::CLI
         fqdn,
         rh.provider || "-",
         rh.group_name || "-",
-        rh.ovh_service_name || rh.scaleway_server_id || "-",
+        Beryl::CLI::AdapterScope.ref_value(rh) || "-",
       ]
     end
     widths = (0...rows.first.size).map { |i| rows.map(&.[i].size).max }

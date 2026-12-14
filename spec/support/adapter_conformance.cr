@@ -66,12 +66,20 @@ end
 # Appel de chaque verbe facultatif de `Beryl::Server`, pour vérifier qu'un
 # verbe absent lève `Unsupported`.
 OPTIONAL_SERVER_CALLS = {
+  "billing"                 => ->(s : Beryl::Server) { s.billing; nil },
+  "cancel_termination!"     => ->(s : Beryl::Server) { s.cancel_termination!; nil },
   "check_rescue_key!"       => ->(s : Beryl::Server) { s.check_rescue_key!("ssh-ed25519 AAAA srv1@initech.example"); nil },
   "edge_firewall"           => ->(s : Beryl::Server) { s.edge_firewall("192.0.2.1"); nil },
   "edge_firewall!"          => ->(s : Beryl::Server) { s.edge_firewall!("192.0.2.1", true); nil },
-  "os_install!"             => ->(s : Beryl::Server) { s.os_install!("freebsd"); nil },
+  "os_images"               => ->(s : Beryl::Server) { s.os_images; nil },
+  "os_install!"             => ->(s : Beryl::Server) { s.os_install!(Beryl::Adapter::OsInstall.new("debian13_64", "srv1.initech.example", "ssh-ed25519 AAAA admin")); nil },
+  "os_install_plan"         => ->(s : Beryl::Server) { s.os_install_plan(Beryl::Adapter::OsInstall.new("debian13_64", "srv1.initech.example", "ssh-ed25519 AAAA admin")); nil },
+  "os_install_progress"     => ->(s : Beryl::Server) { s.os_install_progress; nil },
   "pending_task"            => ->(s : Beryl::Server) { s.pending_task; nil },
+  "private_network"         => ->(s : Beryl::Server) { s.private_network; nil },
   "private_network_attach!" => ->(s : Beryl::Server) { s.private_network_attach!("net-1"); nil },
+  "private_networks"        => ->(s : Beryl::Server) { s.private_networks; nil },
+  "provider_monitoring"     => ->(s : Beryl::Server) { s.provider_monitoring; nil },
   "provider_monitoring!"    => ->(s : Beryl::Server) { s.provider_monitoring!(false); nil },
   "reverse_dns!"            => ->(s : Beryl::Server) { s.reverse_dns!("192.0.2.1", "srv1.initech.example"); nil },
   "terminate!"              => ->(s : Beryl::Server) { s.terminate!; nil },

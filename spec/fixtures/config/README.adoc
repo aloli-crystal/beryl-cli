@@ -22,6 +22,8 @@ Un spec charge un cas via :
 
 == Cas disponibles
 
+- `inventory/`              : bloc `inventory:` neuf, repli sur
+                              l'ancien `ovh.*`, fiche sans inventaire.
 - `minimal-domain/`         : un seul domaine vide (juste identité).
 - `with-defaults-and-env/`  : _default.yml + .env.yml + un domaine.
 - `direct-hosts/`           : un domaine avec un host direct.

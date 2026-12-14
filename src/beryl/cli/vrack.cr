@@ -1,15 +1,17 @@
 require "option_parser"
-require "./scope"
-require "./option_errors"
+require "./adapter_scope"
 require "./fmt"
-require "../providers/ovh"
+require "./option_errors"
+require "./scope"
+require "../adapters"
 require "../apply"
-require "./machine_kind"
 require "../i18n"
+require "../server"
 
 module Beryl::CLI
-  # `beryl vrack <host> [--attach]` : interroge l'API OVH pour savoir si le
-  # serveur d'un host est dans un vRack, et le rattache avec `--attach`.
+  # `beryl vrack <host> [--attach]` : demande à l'hébergeur (adaptateur,
+  # verbes `private_network*`) si le serveur d'un host est dans un réseau
+  # privé (vRack chez OVH), et le rattache avec `--attach`.
   #
   #   beryl vrack han.example.net              # statut seulement
   #   beryl vrack han.example.net --attach              # essai à blanc
@@ -26,7 +28,11 @@ module Beryl::CLI
     POLL_INTERVAL = 5.seconds
     POLL_MAX      = 36 # ~3 min
 
-    def self.run(config_root : String, args : Array(String)) : Int32
+    # `fresh` : construction de l'adaptateur (specs : faux client) ; `poll` :
+    # intervalle du suivi du rattachement.
+    def self.run(config_root : String, args : Array(String),
+                 fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
+                 poll : Time::Span = POLL_INTERVAL) : Int32
       attach = false
       forced_vrack : String? = nil
       roles = [] of String
@@ -55,7 +61,7 @@ module Beryl::CLI
       all_args = args.dup
       Beryl::CLI.handle_option_errors(parser).parse(args)
       # Plusieurs serveurs (liste, groupe, domaine, société) : rejouée pour chacun.
-      if code = Beryl::CLI::Scope.fan_out("vrack", config_root, all_args, positional) { |a| run(config_root, a) }
+      if code = Beryl::CLI::Scope.fan_out("vrack", config_root, all_args, positional) { |a| run(config_root, a, fresh, poll) }
         return code
       end
 
@@ -70,11 +76,10 @@ module Beryl::CLI
 
       root = Beryl::Config::Root.load(config_root)
       host = root.resolve(parsed[:host], account_hint: account_hint, domain_hint: domain_hint)
-      return EXIT_USAGE if Beryl::CLI::MachineKind.refuse_vps(host, "vrack")
       # vRack imité par WireGuard : rien chez OVH (ni rattachement ni IP sur
       # une interface physique) ; le tunnel est posé par la recette.
       if host.vrack_wireguard?
-        log "#{host.fqdn} : vRack WireGuard (`vrack.transport: wireguard`) — rien à faire chez OVH ; tunnel posé par `beryl sync #{host.short_name} vrack-wireguard`."
+        log "#{host.fqdn} : vRack WireGuard (`vrack.transport: wireguard`) — rien à faire chez l'hébergeur ; tunnel posé par `beryl sync #{host.short_name} vrack-wireguard`."
         return EXIT_OK
       end
 
@@ -85,21 +90,16 @@ module Beryl::CLI
       return set_role(root, host, roles.first, via, apply) unless roles.empty?
       host.apply_all_credentials_to_env!
 
-      service = host.ovh_service_name
-      unless service
-        STDERR.puts "beryl : pas de `ovh.service_name` pour #{host.fqdn} (provider ovh ?)."
+      server = Beryl::Server.new(host, fresh.call(Beryl::Server.for(host).adapter))
+      unless server.supports?("private_network") && server.ref?
+        STDERR.puts "beryl : #{host.fqdn} : son hébergeur (#{server.adapter.display_name}) ne rattache pas de réseau privé par l'API, ou la fiche ne désigne pas le serveur."
         return EXIT_USAGE
       end
+      service = server.ref.value
 
-      provider = Beryl::Providers::Ovh.new
-      unless provider.available?
-        STDERR.puts "beryl : credentials OVH absents pour #{host.account_name} (cf. les credentials de la société)."
-        return EXIT_USAGE
-      end
+      log "host #{host.fqdn} → serveur #{server.ref}"
 
-      log "host #{host.fqdn} → service OVH #{service}"
-
-      current = provider.vrack_of_server(service)
+      current = server.private_network
       if current
         log "✅ #{service} est DÉJÀ dans le vRack #{current}."
         unless attach
@@ -124,9 +124,9 @@ module Beryl::CLI
         return EXIT_OK
       end
 
-      vracks = provider.list_vracks
+      vracks = server.private_networks
       if vracks.empty?
-        STDERR.puts "beryl : aucun vRack sur le compte. Commandez-en un dans le manager OVH (gratuit)."
+        STDERR.puts "beryl : aucun vRack sur le compte. Commandez-en un chez l'hébergeur (gratuit chez OVH)."
         return EXIT_FAIL
       end
       log "#{service} dans aucun vRack. vRack(s) du compte : #{vracks.join(", ")}"
@@ -148,34 +148,28 @@ module Beryl::CLI
         return EXIT_OK
       end
       log "rattachement de #{service} au vRack #{target}…"
-      task_id = provider.attach_dedicated_server(target, service)
-      if task_id.empty?
-        STDERR.puts "beryl : pas d'id de task retourné par l'API."
-        return EXIT_FAIL
-      end
-      log "task #{task_id} créée — suivi (1-2 min)…"
+      task = server.private_network_attach!(target)
+      log "task #{task.id} créée — suivi (1-2 min)…"
 
-      POLL_MAX.times do
-        sleep POLL_INTERVAL
-        status = provider.vrack_task_status(target, task_id)
-        # nil = task purgée par OVH une fois terminée → on considère OK.
-        if status.nil? || status == "done"
-          log "✅ #{service} rattaché au vRack #{target}. L'interface privée (ix1) montera dans quelques minutes."
-          log "ℹ le rattachement peut REDÉMARRER le serveur → si vous enchaînez un bootstrap, re-lancez d'abord `beryl rescue #{host.fqdn}`."
-          warn_if_no_vrack_ip(host)
-          return EXIT_OK
-        end
-        log "  task #{task_id} : #{status}"
-        if status == "error" || status == "cancelled"
-          STDERR.puts "beryl : la task de rattachement a échoué (#{status})."
-          return EXIT_FAIL
-        end
+      begin
+        task.wait!(timeout: poll * POLL_MAX, interval: poll,
+          on_state: ->(state : Beryl::Adapter::TaskState) { log "  task #{task.id} : #{state.to_s.downcase}"; nil })
+      rescue ex : Beryl::Adapter::TaskFailed
+        STDERR.puts "beryl : la task de rattachement a échoué — #{ex.message}"
+        return EXIT_FAIL
+      rescue Beryl::Adapter::TaskTimeout
+        log "task #{task.id} toujours en cours après #{(poll * POLL_MAX).total_seconds.to_i}s — vérifiez chez l'hébergeur."
+        return EXIT_OK
       end
-      log "task #{task_id} toujours en cours après #{(POLL_INTERVAL * POLL_MAX).total_seconds.to_i}s — vérifiez le manager OVH."
+      log "✅ #{service} rattaché au vRack #{target}. L'interface privée (ix1) montera dans quelques minutes."
+      log "ℹ le rattachement peut REDÉMARRER le serveur → si vous enchaînez un bootstrap, re-lancez d'abord `beryl rescue #{host.fqdn}`."
+      warn_if_no_vrack_ip(host)
       EXIT_OK
+    rescue ex : Beryl::Adapter::Error
+      STDERR.puts "beryl : erreur vrack — #{ex.message}"
+      EXIT_UNEXPECTED
     rescue ex
       STDERR.puts "beryl : erreur vrack — #{ex.class}: #{ex.message}"
-      STDERR.puts "  (refus d'accès /vrack ? Ré-autorisez la clé OVH : les droits ont changé, regénérez les credentials.)"
       EXIT_UNEXPECTED
     end
 

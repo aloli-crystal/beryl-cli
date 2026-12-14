@@ -6,8 +6,8 @@ require "../config"
 require "../server"
 require "ssh"
 require "./account_utils"
+require "./adapter_scope"
 require "./adapter_exit"
-require "./credentials"
 require "./provider_shortcut"
 require "./host_keys"
 require "./rescue_key"
@@ -52,9 +52,6 @@ module Beryl::CLI::Rescue
   # (hôte, port, délai) → vrai si sshd a cessé de répondre.
   alias SshDrop = Proc(String, Int32, Time::Span, Bool)
   alias RootCheck = Proc(Beryl::Config::ResolvedHost, Bool)
-  alias OvhClientFactory = -> OvhApi::Client
-  alias ScalewayClientFactory = -> ScalewayApi::Client
-  alias DediboxClientFactory = -> DediboxApi::Client
 
   DEFAULT_SERVER_FACTORY = ->(host : Beryl::Config::ResolvedHost, provider : String?) { Beryl::Server.for(host, provider: provider) }
 
@@ -78,10 +75,9 @@ module Beryl::CLI::Rescue
     root_check : RootCheck = ->root_by_key?(Beryl::Config::ResolvedHost),
     key_pusher : Beryl::CLI::RescueKey::Pusher = Beryl::CLI::RescueKey::DEFAULT_PUSHER,
     promoter : Beryl::CLI::RescueKey::Promoter = Beryl::CLI::RescueKey::DEFAULT_PROMOTER,
-    # Raccourci `<société>/<ID> --provider=<nom>` seulement (ProviderShortcut).
-    ovh_client_factory : OvhClientFactory = -> { Beryl::CLI::Credentials.ovh_client },
-    scaleway_client_factory : ScalewayClientFactory = -> { Beryl::CLI::Credentials.scaleway_client },
-    dedibox_client_factory : DediboxClientFactory = -> { Beryl::CLI::Credentials.dedibox_client },
+    # Raccourci `<société>/<ID> --provider=<nom>` seulement (ProviderShortcut) :
+    # adaptateur neuf, sur les identifiants de la société.
+    fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
   ) : Int32
     wait = true
     timeout = DEFAULT_SSH_WAIT_TIMEOUT
@@ -135,12 +131,8 @@ module Beryl::CLI::Rescue
     zone_override : String? = nil
     if (po = provider_override) && (acct = account_hint)
       root.env_file.apply_all_to_env(acct, overwrite: true)
-      resolved = Beryl::CLI::ProviderShortcut.resolve(
-        host_name, po,
-        ovh_factory: ovh_client_factory,
-        scaleway_factory: scaleway_client_factory,
-        dedibox_factory: dedibox_client_factory,
-      )
+      registered = Beryl::Adapter.find(po) || raise Beryl::Adapter::UnknownAdapter.new(po, Beryl::Adapter.names)
+      resolved = Beryl::CLI::ProviderShortcut.resolve(host_name, fresh.call(registered))
       if resolved
         log I18n.t("rescue.shortcut", provider: po, id: host_name, ip: resolved[:ip], zone: resolved[:zone] ? " (zone #{resolved[:zone]})" : "")
         host_name = resolved[:ip]
@@ -249,7 +241,7 @@ module Beryl::CLI::Rescue
   rescue ex : Beryl::Config::Root::UnknownDomain
     STDERR.puts "beryl : #{ex.message}"
     EXIT_USAGE
-  rescue ex : Beryl::CLI::Credentials::MissingCredentials
+  rescue ex : Beryl::Adapter::AuthError
     STDERR.puts "beryl : #{ex.message}"
     EXIT_BAD_CREDS
   rescue ex : MissingConfig

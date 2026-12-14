@@ -7,12 +7,59 @@ adapter:
   auth_error: "%{adapter} : identifiant manquant (%{variable}) — lancez `beryl init`"
   bad_ref: "%{adapter} : `%{field}` vaut « %{value} », ce n'est pas une référence de serveur valable"
   busy: "%{adapter} : un redémarrage du serveur est déjà en cours chez l'hébergeur (tâche %{id})"
+  forbidden: "%{adapter} : la clé d'API n'a pas les droits nécessaires — %{detail}"
+  hetzner:
+    no_soft_reset: "Hetzner : le serveur %{id} n'accepte pas le redémarrage logiciel (Ctrl+Alt+Suppr) ; utilisez --hard"
   missing_ref: "%{fqdn} : champ `%{field}` absent de la fiche, impossible de désigner le serveur chez l'hébergeur"
   not_declared: "%{fqdn} : aucun `provider:` dans la fiche (ni dans son groupe ou son domaine)"
+  ovh:
+    bad_endpoint: "OVH_ENDPOINT invalide : %{endpoint} (eu|ca|us|kimsufi_eu|kimsufi_ca|soyoustart_eu|soyoustart_ca)"
+    debug:
+      empty: "← (réponse vide)"
+      error: "← erreur : %{message}"
+      request: "→ %{method} %{path}"
+      request_body: "→ %{method} %{path} %{body}"
+    firewall:
+      filter:
+        edge: "pare-feu réseau"
+        game: "mode pare-feu GAME"
+      mitigation:
+        error: "absorption anti-DDoS non lue — %{message}"
+        "off": "absorption anti-DDoS au repos"
+        "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
+    os_install:
+      all_disks: "tous"
+      default_storage: "disques : partitionnement par défaut du modèle (aucun `linux.zfs` dans la fiche)"
+      no_task: "réponse d'OVH sans taskId : %{response}"
+      partition: "%{mount} : %{fs}, %{size}, RAID %{raid} sur %{disks} disque(s)"
+      refusal:
+        boot: "`linux.zfs.%{pool}` doit être le pool de démarrage (`boot: true`)"
+        no_disks: "`linux.zfs.%{pool}` sans disques (`disks:`)"
+        pools: "`linux.zfs` : un seul pool, celui de démarrage (%{count} déclarés)"
+        raid: "`linux.zfs.%{pool}` : raid %{raid} impossible chez OVH en ZFS (0, 1, 5, 6 ou 7)"
+      rest: "le reste du disque"
+      swap: "swap : %{size} sur chaque disque (sans RAID)"
+    vrack:
+      no_interface: "le serveur %{server} n'a pas d'interface vRack (gamme sans vRack ?)"
+      no_task: "pas d'identifiant de tâche dans la réponse d'OVH au rattachement"
   scaleway:
+    ip_not_found: "Scaleway : l'adresse %{ip} n'est pas celle du serveur %{id}"
     key_not_installed: "Scaleway : votre clé locale n'est pas parmi celles que le serveur %{id} pose sur son rescue (clés de l'installation : %{keys}). Scaleway n'y met que les clés posées à l'installation. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
     no_install_keys: "Scaleway : le serveur %{id} n'a pas été installé avec des clés SSH (`install.ssh_key_ids` vide) : son rescue serait injoignable. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
+    not_found: "Scaleway UUID %{id} : introuvable dans les zones connues (%{zones})"
+    os_install:
+      default_storage: "disques : partitionnement par défaut de l'image"
+      key_not_in_project: "votre clé locale (%{comment}) n'est pas dans le projet Scaleway : ajoutez-la (console, Identity and Access Management, SSH keys), sinon le rescue serait injoignable"
+      keys:
+        one: "clés SSH : %{count} clé du projet (%{names})"
+        other: "clés SSH : les %{count} clés du projet (%{names})"
+      no_keys: "aucune clé SSH dans le projet Scaleway : ajoutez-en une avant de réinstaller, sinon le rescue serait injoignable"
+      no_project: "SCW_DEFAULT_PROJECT_ID manquant dans le coffre (`<société>.scaleway`) : il faut le projet pour lister ses clés SSH. C'est l'UUID dans l'adresse d'un projet de la console (console.scaleway.com/project/<UUID>/…), ou « Default Project ID » dans Organization, Settings"
+      pools: "`linux.zfs` : beryl ne sait pas encore demander ces disques à Scaleway (partitionnement par défaut de l'image seulement)"
+      step: "installation Scaleway"
+      unknown_image: "image %{image} inconnue dans la zone du serveur"
   task_failed: "%{adapter} : la tâche %{id} a échoué chez l'hébergeur (serveur %{ref})"
+  task_failed_comment: "%{adapter} : la tâche %{id} a échoué chez l'hébergeur (serveur %{ref}) — %{comment}"
   task_timeout: "%{adapter} : la tâche %{id} n'est pas terminée au bout de %{minutes} min"
   unknown: "adaptateur d'hébergeur « %{name} » inconnu (connus : %{known})"
   unsupported: "%{adapter} : « %{verb} » non disponible chez cet hébergeur"
@@ -221,6 +268,7 @@ cli:
     build-status: "État des builds de paquets poudriere d'un builder (en cours, échecs, durées)"
     dns: "Zones DNS : enregistrements d'un host, alias, enregistrement quelconque, purge des serveurs rendus (sous-commandes)"
     env: "Gère le coffre de credentials chiffré (.env.toml.age)"
+    firewall: "Pare-feu de l'hébergeur en amont des serveurs (OVH : mode pare-feu GAME, pare-feu réseau) : état ; on/off — DRY-RUN par défaut, --apply pour exécuter"
     fmt: "Normalise les host.yml (clés triées, commentaires gardés, FQDN en tête)"
     follow-install: "Suit l'installation FreeBSD en cours"
     headscale-authkey: "Génère une pre-auth key sur le serveur Headscale (à injecter dans un node)"
@@ -231,11 +279,10 @@ cli:
     keys: "Clés ZFS des serveurs : import dans le coffre [tang], séquestre papier PDF — DRY-RUN par défaut"
     list-hosts: "Liste les hôtes de toutes les sociétés"
     lock: "Verrouille les pools chiffrés (unload-key + export) — inverse d'unlock"
-    monitoring: "Monitoring OVH des serveurs (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"
-    os-install: "Installe un Linux du catalogue OVH sur un serveur dédié en os: linux (--list ; DRY-RUN par défaut, --apply EFFACE le disque)"
+    monitoring: "Supervision des serveurs par leur hébergeur (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"
+    os-install: "Installe un Linux du catalogue de l'hébergeur sur un serveur en os: linux (--list ; DRY-RUN par défaut, --apply EFFACE le disque)"
     os-upgrade: "Met à jour le système FreeBSD (correctifs via --apply ; runbook pour une montée de release)"
     ovh-credentials: "Révoque chez OVH les anciennes clés de beryl (toutes sauf celle du coffre) — DRY-RUN par défaut, --apply pour exécuter"
-    ovh-firewall: "Filtres réseau d'OVH (mode pare-feu GAME, pare-feu réseau) : état ; on/off — DRY-RUN par défaut, --apply pour exécuter"
     pg-upgrade: "Migre PostgreSQL vers une version majeure (pg_upgrade) — DRY-RUN par défaut, --apply pour exécuter"
     portlint: "Lance portlint sur un builder poudriere (une ou plusieurs origines, --tree, --new) — lecture seule"
     prep-rescue: "HTTP local pour préparer un rescue Debian"
@@ -249,7 +296,7 @@ cli:
     status: "État pools / services chiffrés d'un host"
     sync: "Synchronise packages/users/clés SSH (recettes) — ex-`apply`"
     tang-enroll: "Enrôle les pools chiffrés via Tang"
-    terminate: "Arrête la facturation de serveurs OVH rendus (supprimés à l'échéance ; --undo) — DRY-RUN par défaut"
+    terminate: "Arrête la facturation de serveurs rendus (supprimés par l'hébergeur à l'échéance ; --undo) — DRY-RUN par défaut"
     unlock: "Déverrouille les pools chiffrés (clé du coffre ou du poste → SSH ; --key-file pour le séquestre)"
     update: "pkg update (rafraîchit le catalogue) sur une portée"
     upgrade: "pkg upgrade sur une portée — DRY-RUN par défaut, --apply pour exécuter"
@@ -286,15 +333,14 @@ common:
   option_missing_value: "%{command} : valeur manquante pour %{flag} (voir %{command} --help)"
   option_unknown: "%{command} : option inconnue : %{flag} (voir %{command} --help)"
   unexpected_error: "beryl : erreur inattendue — %{class}: %{message}"
-  vps_refused: "beryl : `%{command}` pilote l'API « serveur dédié » de l'hébergeur — pas encore disponible pour un VPS (%{host}, kind: vps)."
 dns:
   alias:
     forward_failed: "%{command} : échec du forward (%{provider}) — %{message}"
-    ip_detection_unsupported: "%{command} : détection d'IP non câblée pour provider=%{provider} (OVH seulement aujourd'hui)."
+    lookup_failed: "%{command} : adresses de %{host} illisibles chez l'hébergeur — %{message}"
     missing_host: "beryl dns alias : host non précisé. USAGE : beryl dns alias <host> --name <label>"
     missing_name: "beryl dns alias : `--name <label>` requis (ex. --name headscale)."
     no_dns_provider: "%{command} : aucun `dns_provider` pour %{host} (déclarez-le dans le .domain.yml)."
-    no_service_name: "%{command} : host OVH sans `ovh.service_name`."
+    no_public_ip: "%{command} : aucune IPv4 publique déclarée par l'hébergeur pour %{host}."
     no_zone: "beryl dns alias : zone indéterminée (ni --zone ni domaine du host) — précisez --zone."
     option:
       account: "Société (sinon déduite)"
@@ -303,7 +349,7 @@ dns:
       zone: "Zone DNS (défaut : domaine du host)"
     plan:
       forward_only: "PAS de reverse PTR, PAS de rename panel (≠ beryl dns host)."
-      ip_detection: "détection d'IP live OVH + ensure_record + refresh_zone (au run réel)."
+      ip_detection: "adresses relues chez l'hébergeur ; rrset remplacé, zone propagée (au run réel)."
       record: "A/AAAA  %{label}.%{zone} → IP de %{host}  (%{provider})"
       title: "Plan dns-alias pour %{label}.%{zone}"
     posed: "alias %{label}.%{zone} posé → %{ipv4}"
@@ -315,9 +361,9 @@ dns:
       sans reverse ni rename). Ex. failover Headscale : --name headscale.
   check:
     fix: "beryl dns host %{short} --apply"
-    mismatch: "%{host} pointe sur %{found}, la fiche dit %{ip} (ovh.ipv4)"
-    missing: "%{host} est inconnu du DNS (attendu : %{ip}, ovh.ipv4)"
-    no_ip: "%{host} : pas d'adresse publique dans la fiche (ovh.ipv4), DNS non vérifié"
+    mismatch: "%{host} pointe sur %{found}, la fiche dit %{ip} (inventory.ipv4)"
+    missing: "%{host} est inconnu du DNS (attendu : %{ip}, inventory.ipv4)"
+    no_ip: "%{host} : pas d'adresse publique dans la fiche (inventory.ipv4), DNS non vérifié"
     refused: "beryl %{command} : refusé — %{issue}. Posez d'abord le DNS : %{fix}"
     warning: "⚠ beryl %{command} : %{issue}. Avant --apply : %{fix}"
   export:
@@ -339,6 +385,9 @@ dns:
       hostname: "Nom court (défaut : nom du host)"
       non-interactive: "Refuse toute invite (suppose oui)"
       zone: "Zone DNS (défaut : le domaine du host)"
+    rename_failed: "nom dans la console non posé (%{provider}) — %{message}"
+    rename_label: "nom (%{provider})"
+    renamed: "nom dans la console %{provider} : %{name}"
     skipped: "beryl dns host : %{host} sauté — aucun `dns_provider` pour %{domain} (zone non gérée par beryl)."
     skipped_warning: "sauté : zone %{domain} sans dns_provider"
     usage: |-
@@ -371,7 +420,7 @@ dns:
     apply_hint: "(dry-run) Pour supprimer : beryl dns purge %{scope}%{zone_arg}%{name_arg} --apply"
     empty_zone: "beryl dns purge : --zone vide."
     missing_scope: "beryl : portée non précisée. USAGE : beryl dns purge <portée> [--zone=a,b] [--apply]"
-    no_ovh_ipv4: "aucun serveur avec ovh.ipv4"
+    no_public_ipv4: "aucun serveur avec une IPv4 publique (inventory.ipv4)"
     option:
       apply: "Applique réellement (sinon : dry-run, affiche ce qui serait supprimé)"
       name: "Noms à supprimer aussi, quelle que soit leur cible (sous-domaine ou nom complet, virgules)"
@@ -387,13 +436,14 @@ dns:
               leurs noms (serveurs rendus), plus les noms donnés par --name. Zone : celle de leur domaine,
               ou --zone. DRY-RUN par défaut.
     zone:
-      api_error: "Zone %{zone} : erreur API OVH — %{message}"
+      api_error: "Zone %{zone} : %{message}"
       deleted:
         one: "✓ %{count} supprimé, zone rafraîchie"
         other: "✓ %{count} supprimés, zone rafraîchie"
       doomed:
         one: "Zone %{zone} : %{count} enregistrement à supprimer (%{read} A/AAAA/CNAME lus)"
         other: "Zone %{zone} : %{count} enregistrements à supprimer (%{read} A/AAAA/CNAME lus)"
+      no_dns_provider: "Zone %{zone} : aucun `dns_provider` (ni pour la zone, ni pour le domaine des serveurs)"
       nothing: "Zone %{zone} : rien à supprimer (%{read} A/AAAA/CNAME lus)"
   record:
     absent: "  (absente, rien à retirer : %{value})"
@@ -472,10 +522,39 @@ env:
       force: "Écrase un coffre destination déjà présent (DANGEREUX)"
       no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
       purge-yaml: "Supprime la section migrée de .env.yml après écriture du coffre"
+firewall:
+  api_error: "%{host} : %{message}"
+  apply_hint: "(dry-run) Pour appliquer : beryl firewall %{scope} %{state} --apply"
+  bad_state: "beryl firewall : état attendu après la portée : on ou off (reçu : %{values})."
+  disabled: "%{host} (%{ip}) : coupé — %{filters}"
+  enabled: "%{host} (%{ip}) : remis en service — %{filters}"
+  missing_scope: "beryl : portée non précisée. USAGE : beryl firewall <portée> [on|off] [--apply]"
+  nothing_to_do: "%{host} (%{ip}) : rien à changer — %{status}"
+  option:
+    apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
+    debug: "Affiche sur la sortie d'erreur chaque requête à l'API de l'hébergeur et sa réponse brute"
+  out_of_scope: "hébergeur sans pare-feu pilotable par beryl, ou fiche sans `inventory.ipv4` (beryl info --refresh)"
+  regen_hint: "  Régénérez la clé d'API de beryl : beryl add-provider %{provider} --account=%{account} --regen-credentials"
+  state: "%{host} (%{ip}) : %{status}"
+  status:
+    absent: "absent"
+    error: "non lu — %{message}"
+    "off": "coupé"
+    "on": "actif"
+    unknown: "illisible"
+  usage: |-
+    USAGE : beryl firewall <portée> [on|off] [--apply] [--debug]
+            Pare-feu de l'hébergeur sur l'IPv4 publique (OVH : mode pare-feu GAME, UDP limité aux règles de jeu, et pare-feu réseau).
+            Sans on/off : état ; off : le coupe (filtrage par pf) ; on : le remet. DRY-RUN, --apply pour agir.
+            Portée : serveur, domaine ou société. L'absorption anti-DDoS d'OVH reste toujours active.
+  values_label: "états"
+  would_disable: "%{host} (%{ip}) : %{status} → couperait : %{filters}"
+  would_enable: "%{host} (%{ip}) : %{status} → remettrait : %{filters}"
 fmt:
   all_normalized:
     one: "Tout est déjà normalisé (%{count} fichier)."
     other: "Tout est déjà normalisé (%{count} fichiers)."
+  legacy_inventory: "beryl : ⚠️  inventaire à l'ancien emplacement (ex. %{host} : `%{field}`) — `beryl fmt` le range dans `inventory:`, puis relisez `git diff`."
   normalized:
     one: "%{changed}/%{count} fichier normalisé. Relisez `git diff` avant de committer."
     other: "%{changed}/%{count} fichiers normalisés. Relisez `git diff` avant de committer."
@@ -544,11 +623,24 @@ info:
     html: "Génère un site HTML triable dans <config>/<scope>/info/ (index + 1 page par serveur)"
     no-commit: "Avec --refresh : n'auto-commite pas les host.yml dans le dépôt git de config"
     ovh-network: "Réponses BRUTES de l'API OVH (IP/blocs + specifications/network, dont routing.ipv6) — lecture seule, pour un ticket"
-    refresh: "Rafraîchit gamme + specs + prix via l'API OVH (écrit les host.yml et les commite, SANS SSH)"
+    refresh: "Rafraîchit gamme + specs + prix via l'API de l'hébergeur (écrit les host.yml et les commite, SANS SSH)"
     system-ssh: "Pour --usage : utilise VOTRE ssh (~/.ssh/config + agent) au lieu de la clé beryl"
     updates: "Pour les paquets des recettes : version DISPONIBLE au dépôt vs installée (retards)"
     usage: "Utilisation LIVE (zpool/df via SSH)"
     versions: "Tableau LIVE des versions de paquets (serveurs en colonnes, paquets en lignes)"
+  refresh:
+    all: (tous)
+    api_error: "  ⚠ %{host} : %{message}"
+    commit: "info --refresh : fiches mises à jour par l'API de l'hébergeur (%{names})"
+    commit_pending: fiches déjà à jour, modifications en attente
+    done: "  ✓ %{host} : %{range}%{rack}%{price} — %{specs}"
+    no_credentials: "⚠ %{account} : identifiants %{provider} absents — serveurs ignorés."
+    no_ref: "  ⚠ %{host} : serveur introuvable chez %{provider} (référence absente de la fiche, recherche par IP impossible ou vaine) — ignoré."
+    no_specs: specs indisponibles
+    none: "Aucun serveur à rafraîchir dans le périmètre %{scope} (hébergeur sans inventaire ou fiche sans référence)."
+    range_unknown: gamme ?
+    specs: "%{cores}c/%{threads}t, %{ram} Go, %{disks} grp disque(s)"
+    summary: "%{ok}/%{total} serveur(s) rafraîchi(s). `beryl info` pour la vue d'ensemble."
 init:
   option:
     force: "Écrase _account.yml si existant"
@@ -596,75 +688,66 @@ lock:
 monitoring:
   already_off: "%{host} : déjà coupé"
   already_on: "%{host} : déjà actif"
-  api_error: "%{host} : erreur API OVH — %{message}"
+  api_error: "%{host} : %{message}"
   apply_hint: "(dry-run) Pour appliquer : beryl monitoring %{scope} %{state} --apply"
   bad_state: "beryl monitoring : état attendu après la portée : on ou off (reçu : %{values})."
   disabled: "%{host} : monitoring coupé"
   enabled: "%{host} : monitoring activé"
   missing_scope: "beryl : portée non précisée. USAGE : beryl monitoring <portée> [on|off] [--apply]"
-  no_ovh_server: "aucun serveur OVH"
   option:
     apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
+  out_of_scope: "hébergeur sans supervision pilotable par beryl, ou fiche sans référence de serveur"
   status:
     "off": "monitoring coupé"
     "on": "monitoring actif"
-    unknown: "état du monitoring illisible (champ `monitoring` absent de la réponse OVH)"
+    unknown: "état du monitoring illisible (absent de la réponse de l'hébergeur)"
   usage: |-
     USAGE : beryl monitoring <portée> [on|off] [--apply]
-            Monitoring OVH des serveurs (ping + intervention). Sans on/off : état ; on/off : DRY-RUN, --apply pour agir.
+            Supervision des serveurs par leur hébergeur (OVH : ping + intervention). Sans on/off : état ; on/off : DRY-RUN, --apply pour agir.
             Portée : serveur, domaine ou société. `beryl rescue` le coupe, `boot-hd`/`bootstrap` le remettent en service.
   values_label: "états"
   would_disable: "%{host} : %{status} → serait coupé"
   would_enable: "%{host} : %{status} → serait activé"
 os-install:
-  api_error: "beryl os-install : erreur API OVH — %{message}"
+  api_error: "beryl os-install : %{message}"
   cancelled: "beryl os-install : annulé (réponse %{answer})."
   confirm:
     prompt: "Tapez OUI ou YES en toutes lettres pour confirmer :"
-    warning: "TOUT LE DISQUE de %{host} (%{sn}) sera EFFACÉ."
+    warning: "TOUT LE DISQUE de %{host} (%{ref}) sera EFFACÉ."
   done: "%{host} : installation terminée — clé d'hôte neuve à inscrire (`beryl host-keys %{short} --apply`), puis `beryl sync %{short}` (à blanc d'abord)."
   dry_run_hint: "(dry-run) Pour installer (le disque est EFFACÉ) : beryl os-install %{short} --os %{template} --apply"
-  failed: "beryl os-install : %{host} — tâche %{task} en échec (%{status})."
+  failed: "beryl os-install : %{host} — tâche %{task} en échec chez l'hébergeur (voir les étapes ci-dessus)."
+  failed_comment: "beryl os-install : %{host} — tâche %{task} en échec chez l'hébergeur : %{comment}"
   host_key_commit: "os-install : ancienne clé d'hôte de %{host} retirée"
   host_key_drop_failed: "beryl os-install : ⚠ ancienne clé d'hôte de %{host} non retirée de %{path} (%{error}) — retirez sa ligne à la main."
   host_key_dropped: "%{host} : ancienne clé d'hôte retirée de %{path}"
   list:
-    one: "%{host} (%{sn}) : %{count} modèle compatible"
-    other: "%{host} (%{sn}) : %{count} modèles compatibles"
+    one: "%{host} (%{ref}) : %{count} modèle compatible"
+    other: "%{host} (%{ref}) : %{count} modèles compatibles"
   missing_key: "beryl os-install : %{host} — clé publique introuvable (`identity_file` de la fiche + `.pub`)."
   missing_os: "beryl os-install : --os MODÈLE manquant (`beryl os-install %{short} --list` pour les connaître)."
   missing_scope: "beryl : serveur non précisé. USAGE : beryl os-install <host> [--list] [--os MODÈLE] [--apply]"
-  no_task: "beryl os-install : réponse d'OVH sans taskId : %{response}"
-  not_ovh: "pas un serveur OVH"
+  not_capable: "son hébergeur n'installe pas de système par l'API, ou la fiche ne désigne pas le serveur"
   one_host: "beryl os-install : un seul serveur à la fois (%{count} dans « %{scope} »). Rien n'est lancé."
   option:
     apply: "Installe réellement (sinon : dry-run, affiche la requête)"
     list: "Modèles compatibles avec le serveur (lecture seule)"
     os: "Modèle à installer (ex. debian13_64, voir --list)"
   plan:
-    all_disks: "tous"
-    default_storage: "  disques : partitionnement par défaut du modèle (aucun `linux.zfs` dans la fiche)"
     details: "  nom d'hôte %{host}, clé %{ssh_key}"
-    partition: "%{mount} : %{fs}, %{size}, RAID %{raid} sur %{disks} disque(s)"
-    rest: "le reste du disque"
-    swap: "swap : %{size} sur chaque disque (sans RAID)"
-    title: "%{host} (%{sn}) : installation de %{template}"
+    title: "%{host} (%{ref}) : installation de %{template}"
   refusal:
-    boot: "`linux.zfs.%{pool}` doit être le pool de démarrage (`boot: true`)"
-    no_disks: "`linux.zfs.%{pool}` sans disques (`disks:`)"
     not_linux: "la fiche déclare os: %{os} (os-install n'efface qu'un serveur en `os: linux`)"
-    pools: "`linux.zfs` : un seul pool, celui de démarrage (%{count} déclarés)"
     protected: "serveur protégé (protected: true)"
-    raid: "`linux.zfs.%{pool}` : raid %{raid} impossible chez OVH en ZFS (0, 1, 5, 6 ou 7)"
     template: "modèle %{template} absent des modèles compatibles (voir --list)"
   refused: "beryl os-install : %{host} — %{reason}. Rien n'est lancé."
   started: "%{host} : installation lancée (tâche %{task}), suivi toutes les %{seconds} s…"
   step: "%{host} : %{label} — %{status}"
-  timeout: "beryl os-install : %{host} — toujours en cours après %{minutes} min (tâche %{task}, %{status}) ; suivi abandonné, l'installation continue chez OVH."
+  timeout: "beryl os-install : %{host} — toujours en cours après %{minutes} min (tâche %{task}) ; suivi abandonné, l'installation continue chez l'hébergeur."
   usage: |-
     USAGE : beryl os-install <host> [--list] [--os MODÈLE] [--apply]
 
-    Installe un système Linux du catalogue OVH sur un serveur dédié
+    Installe un système Linux du catalogue de l'hébergeur sur un serveur
     (fiche en `os: linux`). DESTRUCTIF avec --apply : le disque est effacé.
 os-upgrade:
   option:
@@ -699,46 +782,6 @@ ovh-credentials:
             Révoque chez OVH les anciennes clés de beryl : toutes celles de son application, sauf la clé du coffre.
             Les clés des autres applications du compte ne sont jamais touchées. DRY-RUN, --apply pour agir.
   would_revoke: "  révoquerait : %{line}"
-ovh-firewall:
-  api_error: "%{host} : erreur API OVH — %{message}"
-  apply_hint: "(dry-run) Pour appliquer : beryl ovh-firewall %{scope} %{state} --apply"
-  bad_state: "beryl ovh-firewall : état attendu après la portée : on ou off (reçu : %{values})."
-  debug:
-    empty: "← (réponse vide)"
-    error: "← erreur : %{message}"
-    request: "→ %{method} %{path}"
-    request_body: "→ %{method} %{path} %{body}"
-  disabled: "%{host} (%{ip}) : coupé — %{filters}"
-  enabled: "%{host} (%{ip}) : remis en service — %{filters}"
-  filter:
-    edge: "pare-feu réseau"
-    game: "mode pare-feu GAME"
-  missing_scope: "beryl : portée non précisée. USAGE : beryl ovh-firewall <portée> [on|off] [--apply]"
-  mitigation:
-    error: "absorption anti-DDoS non lue — %{message}"
-    "off": "absorption anti-DDoS au repos"
-    "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
-  no_ovh_server: "aucun serveur OVH avec `ovh.ipv4` (beryl info --refresh)"
-  nothing_to_do: "%{host} (%{ip}) : rien à changer — %{status}"
-  option:
-    apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
-    debug: "Affiche sur la sortie d'erreur chaque requête à l'API OVH et sa réponse brute"
-  regen_hint: "  La clé OVH de beryl n'a pas les droits /ip/* : beryl add-provider ovh --account=%{account} --regen-credentials"
-  state: "%{host} (%{ip}) : %{status}"
-  status:
-    absent: "absent"
-    error: "non lu — %{message}"
-    "off": "coupé"
-    "on": "actif"
-    unknown: "illisible"
-  usage: |-
-    USAGE : beryl ovh-firewall <portée> [on|off] [--apply] [--debug]
-            Filtres réseau d'OVH sur l'IPv4 publique : mode pare-feu GAME (UDP limité aux règles de jeu) et pare-feu réseau.
-            Sans on/off : état ; off : les coupe (filtrage par pf) ; on : les remet. DRY-RUN, --apply pour agir.
-            Portée : serveur, domaine ou société. L'absorption anti-DDoS d'OVH reste toujours active.
-  values_label: "états"
-  would_disable: "%{host} (%{ip}) : %{status} → couperait : %{filters}"
-  would_enable: "%{host} (%{ip}) : %{status} → remettrait : %{filters}"
 pg-upgrade:
   option:
     apply: "Exécute (sinon : détection + plan, rien n'est modifié)"
@@ -787,9 +830,8 @@ prep-rescue:
     pubkey: "Fichier de clé publique SSH (défaut : %{default_pubkey})"
     public: "Raccourci pour --bind 0.0.0.0 (exposer à internet)"
 provider-shortcut:
-  dedibox_no_ip: "Dedibox %{id} : aucune IP publique trouvée via l'API"
-  scaleway_no_ip: "Scaleway UUID %{id} : trouvé dans la zone %{zone}, mais aucune IP attachée"
-  scaleway_not_found: "Scaleway UUID %{id} : introuvable dans les zones connues (%{zones})"
+  no_ip: "%{provider} %{id} : aucune IP publique déclarée par l'hébergeur"
+  resolved: "%{provider} : id=%{id} → IP %{ip}%{zone} (lu chez l'hébergeur)"
 reboot:
   option:
     hard: "Reboot via API hébergeur (power cycle). Marche même si sshd ne répond plus."
@@ -840,10 +882,46 @@ rescue:
     mail_forbidden: "la clé OVH de beryl ne peut pas lire les courriels du compte : beryl add-provider ovh --account=<société> --regen-credentials --apply"
     secret_unavailable: "mot de passe du rescue de %{service} indisponible chez OVH (lien expiré ou déjà consulté ?) : repassez le VPS en mode normal, puis relancez beryl rescue"
 scaleway-reinstall:
+  aborted: "beryl : abandon"
+  confirm: "Exécuter l'installation ? Tapez `REINSTALL` pour confirmer :"
+  dry_run: "DRY-RUN : rien n'est envoyé (--apply pour réinstaller)"
+  images: "  Images de la zone du serveur :"
+  missing_host: "beryl : hôte non précisé. USAGE : beryl scaleway-reinstall <host>"
+  next: "l'installation prend en général 10 à 15 minutes ; ensuite : beryl rescue %{target} --provider=scaleway"
+  no_image: "beryl : aucune image ne commence par « %{prefix} » dans la zone du serveur."
+  no_images: "  Aucune image listée dans cette zone (réponse vide)."
+  not_scaleway: "%{host} : provider %{provider}, pas un serveur Scaleway"
   option:
     non-interactive: "Pas de prompt de confirmation (à combiner avec --yes)"
-    os-prefix: "Slug OS Scaleway à installer (défaut : %{default_os_prefix})"
+    os-prefix: "Début du nom de l'image à installer (défaut : %{default_os_prefix})"
+  plan:
+    hostname: "nom d'hôte : %{hostname}"
+    image: "image : %{image}"
+    title: "Plan de réinstallation Scaleway : %{ref}"
+    warning: "ATTENTION : le disque va être entièrement ÉCRASÉ par l'installation Scaleway."
+  protected: "%{host} : serveur protégé (protected: true), rien n'est lancé"
+  retry: "  Relancez par exemple avec : beryl scaleway-reinstall %{target} --os-prefix=%{prefix}"
+  started: "installation lancée sur %{ref} (serveur %{task})"
+  usage: |-
+    USAGE : beryl scaleway-reinstall <host> [options]
+
+    Réinstalle un serveur Elastic Metal Scaleway avec les clés SSH
+    actuellement déclarées dans le projet. DESTRUCTIF : le système installé
+    sur le disque est écrasé. À n'utiliser que sur un serveur neuf ou dont le
+    contenu peut être perdu.
 scan:
+  discover:
+    candidates: "%{account} : %{count} serveur(s) %{provider} sans fiche par référence, sur %{total} — lecture des inventaires…"
+    exists: "  ↷ %{ref} → %{short} : %{path} existe déjà, ignoré."
+    known_by_ip: "  ↷ %{ref} : IP %{ip} déjà dans une fiche (sans référence), ignoré."
+    listing: "%{account} : liste des serveurs %{provider} (API)…"
+    no_credentials: "beryl : aucun identifiant d'hébergeur qui liste ses serveurs pour %{account} (voir `beryl add-provider`)."
+    none: "%{account} : aucun nouveau serveur %{provider} (%{total} déjà connu(s))."
+    range_unknown: gamme ?
+    summary: "%{count} squelette(s) écrit(s) sous %{path}."
+    would_write: "  [dry-run] écrirait %{path} (%{summary})"
+    written: "  ✓ %{ref} → %{short}.host.yml (%{summary})"
+  dns_failed: "beryl : étape DNS non aboutie (%{error}) — la fiche est écrite ; relancez `beryl dns host %{host} --apply`."
   option:
     apply: "Applique : écrit le host.yml (chemin auto), puis propose le DNS (sinon : dry-run, prévisualise sans rien modifier)"
     discover: "Découvre les serveurs OVH du compte et écrit un host.yml minimal par NOUVEAU serveur (société : positionnel ou --account). Sans SSH ni rescue."
@@ -859,6 +937,18 @@ scan:
     server-id: "ID serveur côté hébergeur (ex: Dedibox entier, Scaleway UUID). Inutile pour OVH (le FQDN est le service_name)"
     write-to: "Écrit dans un chemin explicite (implique --apply)"
     zone: "Zone DNS (défaut : le domaine)"
+  provider:
+    found: "  ✓ %{field} = %{value}"
+    inventory: "  → inventaire %{provider} (gamme commerciale + matériel) via l'API…"
+    inventory_failed: "  ⚠ inventaire %{provider} indisponible (%{message}) — valeurs existantes conservées."
+    lookup: "  → recherche du serveur chez %{provider} par son IP (%{ip})…"
+    no_credentials: "  ⚠ identifiants %{provider} absents — référence et inventaire non lus dans l'API."
+    not_found: "  ⚠ aucun serveur %{provider} avec l'IP %{ip} — référence à mettre à la main dans la fiche."
+  ref:
+    invalid: "beryl : %{field} invalide (attendu : de la forme %{example}), reçu : %{answer}"
+    non_interactive: "beryl : %{field} inconnu (ni --server-id, ni la fiche, ni l'IP) — refus en --non-interactive."
+    prompt: "Identifiant du serveur chez %{provider} (ex. %{example}) : "
+  regen_hint: "  Régénérez la clé d'API de beryl : beryl add-provider %{provider} --account=%{account} --regen-credentials"
 scope:
   except:
     all: "beryl %{cmd} : --except retire tous les serveurs de la portée %{scope}, rien n'est lancé."
@@ -993,7 +1083,7 @@ tang-enroll:
   unlock_hint: "Lancez `beryl unlock %{account}/%{host}` puis ré-essayez."
   usage: "USAGE : beryl tang-enroll <host> [options]"
 terminate:
-  api_error: "%{host} : erreur API OVH — %{message}"
+  api_error: "%{host} : %{message}"
   apply_hint:
     one: "(dry-run) %{count} serveur à changer. Pour appliquer : beryl terminate %{scope}%{undo} --apply"
     other: "(dry-run) %{count} serveurs à changer. Pour appliquer : beryl terminate %{scope}%{undo} --apply"
@@ -1002,41 +1092,42 @@ terminate:
     engaged: "engagé jusqu'au %{date}"
     expiration: "échéance %{date}"
     manual_renewal: "renouvellement manuel"
-    price: "%{price} €/mois HT"
+    per_month: "%{price} / mois"
+    price: "%{price} HT"
     status: "statut %{status}"
     terminated: "RÉSILIÉ (supprimé à l'échéance)"
   cancelled: "beryl : annulé (réponse : %{answer})"
-  change_failed: "%{host} : ÉCHEC — OVH n'a pas pris le changement (%{billing})"
+  change_failed: "%{host} : ÉCHEC — %{provider} n'a pas pris le changement (%{billing})"
   confirm:
     prompt: "Tapez OUI ou YES en toutes lettres pour confirmer :"
     reversible: "Réversible jusqu'à l'échéance : beryl terminate %{scope} --undo --apply"
     warning:
       one: |-
         ATTENTION : %{count} serveur ne sera plus renouvelé et
-        sera SUPPRIMÉ par OVH à son échéance, données comprises :
+        sera SUPPRIMÉ par son hébergeur à son échéance, données comprises :
       other: |-
         ATTENTION : %{count} serveurs ne seront plus renouvelés et
-        seront SUPPRIMÉS par OVH à leur échéance, données comprises :
+        seront SUPPRIMÉS par leur hébergeur à leur échéance, données comprises :
   done:
     restored: "renouvellement rétabli (échéance %{date})"
-    terminated: "résilié, supprimé par OVH le %{date}"
+    terminated: "résilié, supprimé par %{provider} le %{date}"
   missing_scope: "beryl : portée non précisée. USAGE : beryl terminate <portée> [--undo] [--apply]"
-  no_ovh_server: "aucun serveur OVH"
   nothing_to_change: "Rien à changer."
   option:
     apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
     undo: "Rétablit le renouvellement (annule une résiliation pas encore échue)"
+  out_of_scope: "hébergeur sans résiliation pilotable par beryl, ou fiche sans référence de serveur"
   plan:
     already_renewed: "déjà renouvelé, rien à rétablir"
     already_terminated: "déjà résilié, supprimé le %{date}"
-    expired: "EXPIRÉ le %{date} : l'API ne rétablit plus rien — à repayer dans l'espace client OVH (renouvellement), tant que le serveur n'est pas supprimé"
-    refused: "REFUSÉ par OVH (canDeleteAtExpiration : false) — résiliation par le manager"
+    expired: "EXPIRÉ le %{date} : l'API ne rétablit plus rien — à repayer dans l'espace client de %{provider} (renouvellement), tant que le serveur n'est pas supprimé"
+    refused: "REFUSÉ par %{provider} — résiliation par son espace client"
     would_restore: "renouvellement à rétablir (plus de suppression le %{date})"
     would_terminate: "ne serait plus renouvelé : supprimé le %{date}"
     would_terminate_engaged: "ne serait plus renouvelé : supprimé le %{date} ; engagement dû jusqu'au %{engaged}"
   usage: |-
     USAGE : beryl terminate <portée> [--undo] [--apply]
-            Arrête la facturation de serveurs OVH rendus : plus de renouvellement, serveur SUPPRIMÉ par OVH
+            Arrête la facturation de serveurs rendus : plus de renouvellement, serveur SUPPRIMÉ par l'hébergeur
             à son échéance (rien de remboursé ; un engagement reste dû). DRY-RUN par défaut, --apply pour agir
             (confirmation OUI) ; --undo rétablit le renouvellement, jusqu'à l'échéance.
 unlock:

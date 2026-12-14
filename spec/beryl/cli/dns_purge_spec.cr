@@ -3,8 +3,15 @@ require "../../../src/beryl/cli/dns_purge"
 
 private alias P = Beryl::CLI::DnsPurge
 
-private def rec(id : Int64, sub : String, type : String, target : String, zone : String = "initech.example") : P::Rec
-  P::Rec.new(id: id, zone: zone, sub: sub, type: type, target: target)
+# `n` : numéro de l'enregistrement dans le test, pour lire le résultat
+# (`numbers`) ; un enregistrement n'a pas d'identifiant.
+private def rec(n : Int32, sub : String, type : String, target : String, zone : String = "initech.example") : P::Rec
+  P::Rec.new(zone: zone, sub: sub, type: type, target: target)
+end
+
+# Numéros (à partir de 1) des enregistrements condamnés.
+private def numbers(records : Array(P::Rec), doomed : Array({P::Rec, String})) : Array(Int32)
+  doomed.map { |d, _| records.index!(d) + 1 }
 end
 
 private TARGETS = P::Targets.new(
@@ -19,7 +26,7 @@ describe Beryl::CLI::DnsPurge do
       rec(2, "adi", "AAAA", "2001:41d0:0403:4752:0000:0000:0000:0001"),
       rec(3, "ah", "A", "51.75.1.2"),
     ]
-    P.select_doomed(records, TARGETS).map(&.[0].id).should eq [1_i64, 2_i64]
+    numbers(records, P.select_doomed(records, TARGETS)).should eq [1, 2]
   end
 
   it "CNAME vers le serveur, ou vers un nom supprimé (absolu ou relatif à la zone)" do
@@ -30,7 +37,7 @@ describe Beryl::CLI::DnsPurge do
       rec(4, "ovh", "CNAME", "ns31430756.ip-141-94-96.eu."),
       rec(5, "garde", "CNAME", "ah.initech.example."),
     ]
-    P.select_doomed(records, TARGETS).map(&.[0].id).should eq [1_i64, 2_i64, 3_i64, 4_i64]
+    numbers(records, P.select_doomed(records, TARGETS)).should eq [1, 2, 3, 4]
   end
 
   it "une autre zone (autre TLD) : CNAME relatif complété par CETTE zone" do
@@ -46,7 +53,9 @@ describe Beryl::CLI::DnsPurge do
       rec(2, "www.amersport", "CNAME", "amersport.initech.test.", zone: "initech.test"),
       rec(3, "amersports", "CNAME", "ga.initech.example.", zone: "initech.test"),
     ]
-    P.select_doomed(records, named).map { |r, why| {r.id, why} }.should eq [{1_i64, "nommé par --name"}, {2_i64, "nom de amersport.initech.test"}]
+    doomed = P.select_doomed(records, named)
+    numbers(records, doomed).should eq [1, 2]
+    doomed.map(&.[1]).should eq ["nommé par --name", "nom de amersport.initech.test"]
   end
 
   it "--name : un nom complet ne vise que sa zone" do

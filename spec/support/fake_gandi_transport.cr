@@ -1,4 +1,4 @@
-# Transport HTTP factice pour tester Beryl::Providers::Gandi sans réseau.
+# Transport HTTP factice pour tester l'adaptateur Gandi sans réseau.
 # Namespacé pour éviter tout conflit avec d'autres FakeTransport.
 require "api-gandi"
 

@@ -1,17 +1,14 @@
-require "api-ovh/ovh_api"
 require "../apply/primitives/netif6"
 
-# Helpers OVH compute pour le nommage d'un serveur dédié : détection des
-# IPs (IPv4/IPv6) à partir du `service_name`, dérivation du bloc /64 pour
-# le reverse, et renommage du `displayName` côté panel.
+# Aides pures du nommage d'un serveur : plan affiché (`Plan`), adresse
+# IPv6 usuelle d'un bloc, bloc /64 d'une adresse pour le reverse.
 #
-# Le FORWARD DNS (A/AAAA + refresh) ne vit plus ici : il passe par
-# l'abstraction multi-provider `Beryl::DnsProvider` (OVH, Gandi…) — voir
-# `Beryl::CLI::DnsApply`. Ce module ne garde que ce qui est spécifique au
-# compute OVH (lecture serveur + reverse au niveau bloc + rename).
+# La détection des adresses (`inventory:` de la fiche, sinon l'hébergeur),
+# le forward et le reverse passent par les adaptateurs : voir
+# `Beryl::CLI::DnsApply`.
 module Beryl::CLI::DnsSetup
-  # Infos d'un serveur OVH (IPs, displayName actuel) calculées par
-  # `build_plan` pour alimenter le flux de nommage. Exposé pour
+  # Infos d'un serveur (IPs) calculées par les flux de `scan`
+  # (Scaleway, Dedibox) pour alimenter le nommage. Exposé pour
   # affichage à l'opérateur avant confirmation.
   struct Plan
     getter service_name : String
@@ -27,61 +24,6 @@ module Beryl::CLI::DnsSetup
 
     def initialize(@service_name, @fqdn, @short_name, @zone, @ipv4, @ipv6, @ipv6_block : String? = nil)
     end
-  end
-
-  # Récupère les infos nécessaires (IPs) pour construire un Plan
-  # cohérent. Utilise `client.dedicated_servers.info`
-  # et `client.dedicated_servers.ips` du shard ovh-api 0.3.0.
-  def self.build_plan(
-    client : OvhApi::Client,
-    service_name : String,
-    short_name : String,
-    zone : String,
-  ) : Plan
-    server_info = client.dedicated_servers.info(service_name)
-    ipv4 = server_info["ip"]?.try(&.as_s) || raise "aucune IPv4 déclarée sur #{service_name}"
-
-    # Bloc IPv6 : celui ROUTÉ vers le serveur (`specifications/network` →
-    # `routing.ipv6`), à défaut le premier v6 de `/ips` — qui peut lister un
-    # ancien bloc (ADV recyclé). Format : "2001:...::/56" ou "/64".
-    ipv6 = nil
-    ipv6_block = routed_ipv6_block(client, service_name) ||
-                 client.dedicated_servers.ips(service_name).find(&.includes?(':'))
-    if cidr = ipv6_block
-      ipv6 = derive_ipv6_address(Beryl::Apply::Netif6.canonical(cidr.split('/').first), cidr)
-    end
-
-    fqdn = "#{short_name}.#{zone}"
-    Plan.new(service_name, fqdn, short_name, zone, ipv4, ipv6, ipv6_block)
-  end
-
-  # Plan d'un VPS OVH : ses IP viennent de `GET /vps/{service}/ips` (une
-  # IPv4 et, s'il en a une, une IPv6 seule, pas un bloc à dériver). Le
-  # reverse IPv6 garde le bloc /64 déduit de l'adresse (`set_reverse`).
-  def self.build_plan_vps(
-    client : OvhApi::Client,
-    service_name : String,
-    short_name : String,
-    zone : String,
-  ) : Plan
-    ips = client.call("GET", "/vps/#{service_name}/ips").try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
-    ipv4 = ips.find { |ip| !ip.includes?(':') } || raise "aucune IPv4 déclarée sur #{service_name}"
-    ipv6 = ips.find(&.includes?(':')).try { |ip| Beryl::Apply::Netif6.canonical(ip.split('/').first) }
-    Plan.new(service_name, "#{short_name}.#{zone}", short_name, zone, ipv4, ipv6)
-  end
-
-  # Bloc IPv6 du serveur selon `specifications/network` (`routing.ipv6.ip`,
-  # le /56 ou /64 ; PAS `.network`, le /48 agrégé de la baie), forme
-  # canonique + longueur de préfixe ; nil si absent.
-  def self.routed_ipv6_block(client : OvhApi::Client, service_name : String) : String?
-    v6 = client.call("GET", "/dedicated/server/#{service_name}/specifications/network")
-      .try(&.["routing"]?).try(&.["ipv6"]?)
-    raw = v6.try(&.["ip"]?).try(&.as_s?).presence
-    return unless raw && raw.includes?(':')
-    base, slash, len = raw.partition('/')
-    "#{Beryl::Apply::Netif6.canonical(base)}#{slash}#{len}"
-  rescue
-    nil
   end
 
   # À partir d'un bloc CIDR IPv6 (ex. "2001:41d0:2:6e01::/64"), déduit

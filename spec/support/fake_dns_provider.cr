@@ -1,15 +1,18 @@
-# Fournisseur DNS factice, en mémoire, pour les specs de `beryl dns record`,
-# `import`, `export` : enregistré sous le nom d'un vrai fournisseur (`ovh`)
-# le temps d'un test, puis le vrai est remis (`with_fake_dns`).
-require "../../src/beryl/providers"
+# Adaptateur DNS factice, en mémoire, pour les specs de `beryl dns record`,
+# `import`, `export`, `purge`, `host` : enregistré sous le nom d'un vrai
+# adaptateur (`ovh`) le temps d'un test, puis le vrai est remis
+# (`with_fake_dns`).
+require "../../src/beryl/adapters"
 
-class FakeDnsProvider < Beryl::Provider
-  include Beryl::DnsProvider
+class FakeDnsAdapter < Beryl::Adapter::Abstract
+  include Beryl::Adapter::Dns
 
   getter records : Array(Beryl::DnsEntry)
   getter replaced = [] of {String, String, Array(String), Int32?}
   getter refreshed = 0
 
+  # Pas de macro `adapter` : elle enregistrerait l'instance dès la
+  # définition de la classe, à la place du vrai `ovh`.
   def initialize(@records = [] of Beryl::DnsEntry, @name = "ovh")
   end
 
@@ -21,56 +24,41 @@ class FakeDnsProvider < Beryl::Provider
     "Factice"
   end
 
-  def capabilities : Array(Symbol)
-    [:dns]
+  def provider_name : String
+    @name
   end
 
-  def available? : Bool
-    true
+  def machine_kind : String?
+    nil
   end
 
-  def list_ssh_keys : Array(Beryl::SshKeyInfo)
-    [] of Beryl::SshKeyInfo
-  end
-
-  def ssh_key_yaml_fragment(key_id : String) : Hash(String, String | Array(String))
-    {} of String => String | Array(String)
-  end
-
-  def credentials_env_vars : Array(Beryl::EnvVarSpec)
+  def credentials : Array(Beryl::EnvVarSpec)
     [] of Beryl::EnvVarSpec
   end
 
-  def credentials_help_url : String
-    ""
-  end
-
-  def ensure_record(zone : String, field_type : String, sub_domain : String, target : String) : Nil
-    replace_rrset(zone, sub_domain, field_type, [target])
-  end
-
-  def refresh_zone(zone : String) : Nil
-    @refreshed += 1
-  end
-
-  def set_reverse(ip : String, reverse : String, block : String? = nil) : Nil
-  end
-
-  def zone_records(zone : String, name : String? = nil, type : String? = nil) : Array(Beryl::DnsEntry)
+  def records(zone : String, name : String? = nil, type : String? = nil) : Array(Beryl::DnsEntry)
     @records.select { |e| (name.nil? || e.name == name) && (type.nil? || e.type == type) }
   end
 
-  def replace_rrset(zone : String, name : String, type : String, values : Array(String), ttl : Int32? = nil) : Nil
+  def refresh_zone!(zone : String) : Nil
+    @refreshed += 1
+  end
+
+  def replace_rrset!(zone : String, name : String, type : String, values : Array(String), ttl : Int32? = nil) : Nil
     @replaced << {name, type, values, ttl}
     @records.reject! { |e| e.name == name && e.type == type }
     values.each { |v| @records << Beryl::DnsEntry.new(name, type, v, ttl) }
   end
 end
 
-# Joue le bloc avec `fake` à la place du fournisseur `ovh`, puis remet le vrai.
-def with_fake_dns(fake : FakeDnsProvider, &)
-  Beryl::Providers.register(fake)
-  yield
-ensure
-  Beryl::Providers.register(Beryl::Providers::Ovh.new)
+# Joue le bloc avec `fake` à la place de l'adaptateur de même nom (`ovh`,
+# `gandi`…), puis remet le vrai.
+def with_fake_dns(fake : Beryl::Adapter::Abstract, &)
+  real = Beryl::Adapter.find(fake.name)
+  Beryl::Adapter.register(fake)
+  begin
+    yield
+  ensure
+    real ? Beryl::Adapter.register(real) : Beryl::Adapter.unregister(fake.name)
+  end
 end

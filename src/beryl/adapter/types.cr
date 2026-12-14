@@ -57,11 +57,67 @@ module Beryl::Adapter
 
   # Prix de renouvellement déclaré par l'hébergeur. `currency` : nil si
   # l'API ne la donne pas (devise du compte).
-  record Price, amount : Float64, currency : String?, period_months : Int32
+  record Price, amount : Float64, currency : String?, period_months : Int32 do
+    # Montant ramené au mois, pour les totaux du parc.
+    def monthly : Float64
+      period_months > 1 ? amount / period_months : amount
+    end
 
-  # État du pare-feu amont de l'hébergeur pour une IP. `rules` : texte
-  # lisible, pour l'affichage seulement.
-  record FirewallState, enabled : Bool, rules : Array(String) = [] of String
+    # « 89.99 € », « 79.00 USD », « 960.00 € / 12 mois » ; sans devise
+    # connue, le montant seul.
+    def to_s(io : IO) : Nil
+      io << "%.2f" % amount
+      case currency
+      when nil   then nil
+      when "EUR" then io << " €"
+      else            io << ' ' << currency
+      end
+      io << " / " << period_months << " mois" if period_months > 1
+    end
+  end
+
+  # Facturation d'un serveur chez l'hébergeur (`beryl terminate`). Dates
+  # au format AAAA-MM-JJ.
+  #
+  # * `can_terminate` : faux si l'hébergeur refuse la résiliation par
+  #   l'API (seul son espace client la fait) ;
+  # * `expired` : échéance passée, plus rien ne se rétablit par l'API ;
+  # * `status` : écart signalé par l'hébergeur, tel quel, pour l'affichage
+  #   (nil quand tout est normal) ;
+  # * `terminating` : le serveur ne sera plus renouvelé, l'hébergeur le
+  #   supprime à `expiration`.
+  record Billing,
+    automatic_renewal : Bool? = nil,
+    can_terminate : Bool = true,
+    engaged_up_to : String? = nil,
+    expiration : String? = nil,
+    expired : Bool = false,
+    price : Price? = nil,
+    status : String? = nil,
+    terminating : Bool = false
+
+  # Un filtre du pare-feu amont de l'hébergeur sur une IP (OVH : mode
+  # pare-feu GAME, pare-feu réseau). `label` : nom lisible, donné par
+  # l'adaptateur. `present` faux : le filtre n'existe pas pour cette IP ;
+  # `enabled` nil : réponse sans l'état. `error` : l'hébergeur n'a pas su
+  # répondre, message tel quel ; rien n'en est déduit (ni absent, ni coupé)
+  # et rien n'est changé.
+  record FirewallFilter, label : String, present : Bool, enabled : Bool?, error : String? = nil do
+    # Vrai si le filtre existe et diffère de l'état voulu. Un filtre absent
+    # n'est jamais créé.
+    def to_change?(on : Bool) : Bool
+      present && enabled != on
+    end
+  end
+
+  # État du pare-feu amont de l'hébergeur pour une IP : ses filtres, et
+  # des remarques en lecture seule (absorption anti-DDoS en cours…).
+  record FirewallState, filters : Array(FirewallFilter), notes : Array(String) = [] of String do
+    # Filtres présents qui diffèrent de l'état voulu.
+    def to_change(on : Bool) : Array(FirewallFilter)
+      filters.select(&.to_change?(on))
+    end
+  end
 
   # Ce que l'hébergeur déclare d'un serveur, au format neutre. Un champ que
   # l'hébergeur ne fournit pas reste à nil : jamais de valeur inventée.
@@ -84,6 +140,17 @@ module Beryl::Adapter
   # `context` : donnée propre à l'adaptateur, opaque pour beryl (état
   # attendu, file de tâches à interroger…). `access` : moyen d'entrer sur
   # le rescue, quand l'hébergeur le donne dès la demande (Dedibox).
+  # Demande d'installation d'un système par l'hébergeur (`os_install!`) :
+  # modèle de son catalogue, nom d'hôte, clé SSH publique posée pour root,
+  # pools ZFS de la fiche (`linux.zfs` ; vide → partitionnement par défaut
+  # du modèle) et swap en Gio.
+  record OsInstall,
+    image : String,
+    hostname : String,
+    ssh_key : String,
+    pools : Array(Beryl::Config::Pool) = [] of Beryl::Config::Pool,
+    swap_gb : Int32 = 4
+
   class Task
     getter access : RescueAccess?
     getter adapter : Compute
@@ -98,6 +165,17 @@ module Beryl::Adapter
     def state : TaskState
       a = @adapter
       a.is_a?(Abstract) ? a.guard { a.task_state(self) } : a.task_state(self)
+    end
+
+    # Commentaire de l'hébergeur sur la tâche (cause d'un échec…), tel
+    # quel ; nil s'il n'en donne pas, ou s'il est illisible : il ne sert
+    # qu'à l'affichage.
+    def comment : String?
+      a = @adapter
+      return unless a.is_a?(Abstract) && a.supports?("task_comment")
+      a.guard { a.task_comment(self) }.presence
+    rescue Error
+      nil
     end
 
     # Attend la fin de la tâche. Lève `TaskFailed` si l'hébergeur la
@@ -116,10 +194,82 @@ module Beryl::Adapter
         on_state.try(&.call(current)) if current != last
         last = current
         return self if current.done?
-        raise TaskFailed.new(self) if current.failed?
+        raise TaskFailed.new(self, comment) if current.failed?
         raise TaskTimeout.new(self, timeout) if Time.instant >= deadline
         sleeper.call(interval)
       end
     end
   end
+end
+
+# Types partagés par les adaptateurs et la CLI, hors de `Beryl::Adapter`
+# pour garder leurs noms historiques.
+module Beryl
+  # Variable d'environnement attendue par un adaptateur (macro
+  # `credential`) : `beryl add-provider` la demande, l'enregistre dans le
+  # compte et affiche son aide.
+  struct EnvVarSpec
+    getter name : String        # "OVH_APPLICATION_KEY"
+    getter description : String # "Clé applicative (panel OVH → Mes APIs)"
+    getter optional : Bool
+    getter default : String?
+    getter secret : Bool # masque l'écho à l'écran (tokens)
+
+    def initialize(
+      @name : String,
+      @description : String,
+      @optional : Bool = false,
+      @default : String? = nil,
+      @secret : Bool = false,
+    )
+    end
+  end
+
+  # Clé SSH enregistrée chez un hébergeur (`Compute#ssh_keys`).
+  #
+  # `id` : identifiant stable chez l'hébergeur (label OVH, UUID
+  # Scaleway…), réutilisé par `Compute#ssh_key_settings`.
+  # `name` : nom lisible pour l'humain (souvent égal à `id` chez OVH,
+  # distinct chez Scaleway où `id` est un UUID).
+  # `public_key` : contenu complet `ssh-ed25519 AAAA... commentaire`,
+  # tel que renvoyé par l'API de l'hébergeur. Permet à `beryl init` de
+  # matcher avec les `.pub` locaux.
+  struct SshKeyInfo
+    getter id : String
+    getter name : String
+    getter public_key : String
+
+    def initialize(@id, @name, @public_key)
+    end
+
+    # Extrait le couple « type algo + base64 » d'une clé publique.
+    # Ignore le commentaire final (qui peut différer entre la version
+    # OVH et le fichier local sans que ce soit la « même » clé au
+    # sens cryptographique).
+    #
+    # Exemple : `"ssh-ed25519 AAAA... philippe@example.com"` → `"ssh-ed25519 AAAA..."`.
+    def crypto_fingerprint : String
+      tokens = public_key.strip.split(/\s+/, limit: 3)
+      tokens.size >= 2 ? "#{tokens[0]} #{tokens[1]}" : public_key.strip
+    end
+  end
+
+  # Inventaire disques DÉCLARÉ par l'API matériel d'un hébergeur (ex. OVH
+  # `specifications/hardware`). Sert à croiser avec les disques réellement
+  # vus par l'OS (`lsblk`) pour repérer un disque défaillant non énuméré.
+  # `flash` = SSD + NVMe, `spinning` = HDD ; `total` = somme de TOUS les
+  # disques déclarés (peut dépasser flash+spinning si un type est inconnu).
+  record DiskInventory, flash : Int32, spinning : Int32, total : Int32
+
+  # Caractéristiques matérielles DÉCLARÉES par l'API de l'hébergeur (ex. OVH
+  # `specifications/hardware`). Sert à `beryl info` (inventaire hors-ligne,
+  # écrit dans le host.yml par `beryl scan`). `disks` = lignes lisibles
+  # (ex. "2 x 960 GB SSD"). `raid` = contrôleur RAID matériel, nil si aucun.
+  record HardwareSpec,
+    cpu : String,
+    cores : Int32,
+    threads : Int32,
+    ram_gb : Int32,
+    disks : Array(String),
+    raid : String? = nil
 end

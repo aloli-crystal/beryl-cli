@@ -3,20 +3,14 @@ require "./scope"
 require "./option_errors"
 require "./fmt"
 require "socket"
-require "api-ovh/ovh_api"
-require "api-scaleway/scaleway_api"
-require "api-dedibox/dedibox_api"
 require "../config"
-require "../providers"
 require "ssh"
-require "./credentials"
-require "./dns_setup"
 require "./account_utils"
 require "./dns_apply"
 require "./provider_shortcut"
+require "./adapter_scope"
 require "./config_git"
 require "./raid_controller"
-require "./machine_kind"
 require "../i18n"
 
 # Sous-commande `beryl scan <host>` : se connecte au rescue Linux,
@@ -85,15 +79,6 @@ module Beryl::CLI::Scan
   end
 
   class Aborted < Exception
-  end
-
-  class MissingDediboxServerId < Exception
-    def initialize
-      super("provider=dedibox mais server_id inconnu (ni --server-id, ni dans le merge)")
-    end
-  end
-
-  class MissingProviderConfig < Exception
   end
 
   # Un pool ZFS déclaré par l'opérateur : nom ZFS, disques alloués,
@@ -219,20 +204,17 @@ module Beryl::CLI::Scan
     # `scaleway.server_id` mais sans `scaleway.zone`, et tout appel
     # ultérieur retomberait sur la zone par défaut du shard
     # (fr-par-2) → 404 si le serveur est ailleurs.
-    scaleway_zone_override : String? = nil
+    shortcut_zone : String? = nil
     if (po = provider_override) && (acct = account_hint)
       root.env_file.apply_all_to_env(acct, overwrite: true)
-      resolved = Beryl::CLI::ProviderShortcut.resolve(
-        host_name, po,
-        dedibox_factory: -> { Beryl::CLI::Credentials.dedibox_client },
-        scaleway_factory: -> { Beryl::CLI::Credentials.scaleway_client },
-      )
+      registered = Beryl::Adapter.find(po) || raise Beryl::Adapter::UnknownAdapter.new(po, Beryl::Adapter.names)
+      shortcut = registered.class.new
+      resolved = Beryl::CLI::ProviderShortcut.resolve(host_name, shortcut)
       if resolved
-        log "#{po} : id=#{host_name} → IP #{resolved[:ip]}" \
-            "#{resolved[:zone] ? " (zone #{resolved[:zone]})" : ""} (résolu via API)"
+        log Beryl::CLI::ProviderShortcut.message(shortcut, host_name, resolved)
         host_name = resolved[:ip]
         server_id_flag ||= resolved[:server_id]
-        scaleway_zone_override = resolved[:zone]
+        shortcut_zone = resolved[:zone]
       end
     end
 
@@ -241,22 +223,18 @@ module Beryl::CLI::Scan
     Beryl.log_host = host.short_name
     host.apply_all_credentials_to_env!
 
-    # Provider Dedibox : on a BESOIN d'un server_id (entier) pour
-    # écrire le YAML complet. S'il n'est ni en flag ni dans le merge,
-    # on prompte interactivement. En --non-interactive, on refuse.
     effective_provider = provider_override || host.provider
-    if effective_provider == "dedibox" && server_id_flag.nil? && host.dedibox_server_id.nil?
-      if non_interactive
-        STDERR.puts "beryl : provider=dedibox mais server_id inconnu (ni --server-id, ni dans le merge). " \
-                    "Refus en --non-interactive."
-        return EXIT_USAGE
-      end
-      answer = ask("ID serveur Dedibox (entier, ex: 186260) : ", default: "").strip
-      if answer.empty? || answer.to_i?.nil?
-        STDERR.puts "beryl : ID serveur Dedibox invalide (attendu : entier), reçu : #{answer.inspect}"
-        return EXIT_USAGE
-      end
-      server_id_flag = answer
+    # Référence du serveur chez son hébergeur (fiche, --server-id, sinon
+    # recherche par son IP publique) et son inventaire (gamme, matériel),
+    # AVANT le scan des disques : une référence introuvable se demande
+    # tout de suite. INDISPENSABLE : sans référence, le bootstrap ne peut
+    # pas repasser le serveur sur son disque → il revient en rescue (cf.
+    # garde-fou bootstrap).
+    scan_ref, scan_inventory = provider_facts(host, provider_override, server_id_flag, shortcut_zone)
+    unless scan_ref
+      asked = ask_ref(host, provider_override, non_interactive)
+      return EXIT_USAGE if asked == false
+      scan_ref = asked.as?(Beryl::Adapter::ServerRef)
     end
 
     # Scan disques : UNIQUEMENT hors dry-run. Le dry-run doit rester
@@ -279,7 +257,7 @@ module Beryl::CLI::Scan
         STDERR.puts
         STDERR.puts "Disques détectés sur #{host.fqdn} :"
         STDERR.puts disks_table(disks)
-        if (warning = disk_inventory_warning_for(host, effective_provider, disks))
+        if (warning = scan_inventory.try(&.disks).try { |inv| disk_inventory_warning(inv, disks) })
           STDERR.puts
           STDERR.puts warning
         end
@@ -316,7 +294,7 @@ module Beryl::CLI::Scan
         existing: host.virtual ? nil : host.node.source_path)
       effective_provider = provider_override || host.provider
       # Plan DNS (aucun appel d'API en dry-run).
-      run_dns(host, effective_provider, short, zone_flag, true, non_interactive, server_id_flag, scaleway_zone_override) if dns_setup
+      run_dns(host, short, zone_flag, true, non_interactive, scan_ref) if dns_setup
       STDERR.puts
       STDERR.puts "DRY-RUN : actions `beryl scan` prévues :"
       STDERR.puts "  - SSH vers #{Beryl.format_ssh_target(host)} pour `lsblk` (lecture disques)"
@@ -388,23 +366,8 @@ module Beryl::CLI::Scan
     # modèle signalés, cf. `mix_models`.
     pools = mix_models(pools, disks)
 
-    # OVH + service_name inconnu (host scanné par FQDN/IP) → on le résout
-    # via l'API (match de l'IP). INDISPENSABLE : sans service_name, le
-    # bootstrap ne peut pas faire boot_from_disk → le serveur revient en
-    # rescue (cf. garde-fou bootstrap).
-    ovh_sn_override = nil
-    ovh_commercial_override = nil
-    ovh_hardware_override = nil
-    if (provider_override || host.provider) == "ovh"
-      ovh_sn_override = resolve_ovh_service_name(host) if host.ovh_service_name.nil?
-      if effective_sn = (ovh_sn_override || host.ovh_service_name)
-        ovh_commercial_override, ovh_hardware_override = fetch_ovh_specs(host, effective_sn)
-      end
-    end
     yaml = render_yaml(host, short, pools,
-      provider_override: provider_override, server_id_override: server_id_flag,
-      scaleway_zone_override: scaleway_zone_override, ovh_service_name_override: ovh_sn_override,
-      ovh_commercial_override: ovh_commercial_override, ovh_hardware_override: ovh_hardware_override)
+      provider_override: provider_override, ref: scan_ref, inventory: scan_inventory)
     target = resolve_write_target(write_path, write_auto, config_root, host.account_name, host.domain_name, short,
       existing: host.virtual ? nil : host.node.source_path)
 
@@ -449,7 +412,7 @@ module Beryl::CLI::Scan
         no_commit,
       )
       if dns_setup && dns_wanted?("#{short}.#{host.domain_name}", non_interactive)
-        run_dns(host, effective_provider, short, zone_flag, false, non_interactive, server_id_flag, scaleway_zone_override)
+        run_dns(host, short, zone_flag, false, non_interactive, scan_ref)
       end
       log "Prochaine étape : beryl bootstrap #{host.account_name}/#{short}.#{host.domain_name}"
     else
@@ -484,36 +447,22 @@ module Beryl::CLI::Scan
   rescue Aborted
     STDERR.puts "beryl : abandon"
     EXIT_ABORTED
-  rescue ex : MissingDediboxServerId
-    STDERR.puts "beryl : #{ex.message}"
-    EXIT_USAGE
-  rescue ex : MissingProviderConfig
-    STDERR.puts "beryl : #{ex.message}"
-    EXIT_USAGE
-  rescue ex : ScalewayApi::Error
-    STDERR.puts "beryl : erreur API Scaleway — #{ex.message}"
-    EXIT_API_ERROR
-  rescue ex : DediboxApi::ApiError
-    STDERR.puts "beryl : erreur API Dedibox — #{ex.message}"
-    EXIT_API_ERROR
-  rescue ex : OvhApi::AuthenticationError
-    # 403 "This call has not been granted" : la consumer key n'a pas
-    # le bon access rule pour cette route. On liste les droits requis
-    # par beryl pour que l'utilisateur régénère sa clé avec le bon
-    # scope. Pas de workaround, pas de WARN silencieux.
-    STDERR.puts "beryl : OVH refuse l'appel API — #{ex.message}"
-    STDERR.puts
-    STDERR.puts "Votre consumer key OVH n'a pas les droits nécessaires."
-    STDERR.puts "Régénérez-la à https://eu.api.ovh.com/createToken/ en cochant :"
-    Beryl::Providers::Ovh.new.required_access_rules.each do |rule|
-      STDERR.printf("  %-6s %s\n", rule[:verb], rule[:path])
-    end
-    STDERR.puts
-    STDERR.puts "Puis mettez à jour `~/.config/beryl/.env.yml` ou relancez `beryl init`."
+  rescue ex : Beryl::Adapter::Forbidden
+    # La clé d'API n'a pas les droits que beryl demande : elle se
+    # régénère, avec ces droits, par `add-provider --regen-credentials`.
+    STDERR.puts I18n.t("common.error", message: ex.message)
+    provider = Beryl::Adapter.find(ex.adapter).try(&.provider_name) || ex.adapter
+    STDERR.puts I18n.t("scan.regen_hint", provider: provider, account: host.try(&.account_name) || account_hint || "<société>") # i18n: format
     EXIT_BAD_CREDS
-  rescue ex : OvhApi::Error
-    STDERR.puts "beryl : erreur API OVH — #{ex.message}"
+  rescue ex : Beryl::Adapter::AuthError
+    STDERR.puts I18n.t("common.error", message: ex.message)
+    EXIT_BAD_CREDS
+  rescue ex : Beryl::Adapter::ApiError
+    STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_API_ERROR
+  rescue ex : Beryl::Adapter::Error
+    STDERR.puts I18n.t("common.error", message: ex.message)
+    EXIT_USAGE
   rescue ex
     STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
     EXIT_UNEXPECTED
@@ -604,25 +553,6 @@ module Beryl::CLI::Scan
       io << "   peut alors bloquer ~60 s par tentative au boot (serveur instable / retombe\n"
       io << "   en rescue). Vérifiez `dmesg | grep -iE 'nvme|ata|pcie'` AVANT de bootstrapper."
     end
-  end
-
-  # Variante « branchée » : récupère l'inventaire OVH pour ce host et
-  # délègue à `disk_inventory_warning`. nil si non-OVH, pas de service_name,
-  # credentials absents, ou API indisponible — JAMAIS bloquant (un souci
-  # d'API ou de droits ne doit pas casser le scan).
-  private def self.disk_inventory_warning_for(host : Beryl::Config::ResolvedHost, provider_name : String?, detected : Array(Disk)) : String?
-    return unless provider_name == "ovh"
-    return if host.vps? # pas d'inventaire matériel pour une machine virtuelle
-    service = host.ovh_service_name
-    return unless service
-    host.apply_all_credentials_to_env!
-    ovh = Beryl::Providers::Ovh.new
-    return unless ovh.available?
-    inv = ovh.hardware_disk_inventory(service)
-    return unless inv
-    disk_inventory_warning(inv, detected)
-  rescue
-    nil
   end
 
   # Propose la reconstruction RAID quand un contrôleur matériel est détecté.
@@ -1153,11 +1083,8 @@ module Beryl::CLI::Scan
     short : String,
     pools : Array(PoolSpec),
     provider_override : String? = nil,
-    server_id_override : String? = nil,
-    scaleway_zone_override : String? = nil,
-    ovh_service_name_override : String? = nil,
-    ovh_commercial_override : String? = nil,
-    ovh_hardware_override : Beryl::HardwareSpec? = nil,
+    ref : Beryl::Adapter::ServerRef? = nil,
+    inventory : Beryl::Adapter::Inventory? = nil,
   ) : String
     String.build do |io|
       io << "# Généré par `beryl scan` le " << Beryl.format_timestamp(Time.local) << '\n'
@@ -1174,34 +1101,7 @@ module Beryl::CLI::Scan
       io << "kind: vps\n" if host.vps?
       if effective_provider
         io << "provider: " << yaml_scalar(effective_provider) << '\n'
-        case effective_provider
-        when "ovh"
-          if sn = (ovh_service_name_override || host.ovh_service_name)
-            io << "ovh:\n  service_name: " << yaml_scalar(sn) << '\n'
-            # Nom commercial (gamme OVH) à CÔTÉ de service_name. Fallback sur la
-            # valeur existante si l'API n'a rien renvoyé (pas d'écrasement).
-            if cn = (ovh_commercial_override || host.ovh_commercial_name)
-              io << "  commercial_name: " << yaml_scalar(cn) << '\n'
-            end
-          end
-        when "scaleway"
-          sid = server_id_override || host.scaleway_server_id
-          if sid
-            io << "scaleway:\n  server_id: " << yaml_scalar(sid) << '\n'
-            # Priorité à la zone découverte par le shortcut : c'est
-            # la source autoritaire (l'API a confirmé que ce server_id
-            # vit dans cette zone), plus fiable que le YAML parent.
-            if zone = scaleway_zone_override || host.scaleway_zone
-              io << "  zone: " << yaml_scalar(zone) << '\n'
-            end
-          end
-        when "dedibox"
-          sid = server_id_override || host.dedibox_server_id
-          if sid
-            # Nu exprès : ID entier Dedibox (`dedibox_server_id` lit l'entier natif).
-            io << "dedibox:\n  server_id: " << sid << '\n'
-          end
-        end
+        provider_block(io, host, effective_provider, ref, inventory)
       end
       # Pas de `hostname:` : le nom se déduit du fichier de la fiche.
       io << "\nfreebsd:\n"
@@ -1218,7 +1118,7 @@ module Beryl::CLI::Scan
       end
       # Bloc `hardware:` (specs déclarées par le provider) — alimente `beryl
       # info` hors-ligne. Fallback sur l'existant si l'API n'a rien renvoyé.
-      if hw = (ovh_hardware_override || host.hardware)
+      if hw = (inventory.try(&.hardware) || host.hardware)
         io << "\nhardware:             # specs provider (beryl info) — ne pas éditer à la main\n"
         # Clés par ordre alphabétique, comme `beryl fmt` et `info --refresh`.
         io << "  cores: " << hw.cores << '\n'
@@ -1263,7 +1163,7 @@ module Beryl::CLI::Scan
       elsif ks && scan.has_key?(k)
         # provider, bloc provider, hardware → rafraîchis par scan. Un BLOC
         # (mapping des deux côtés) est FUSIONNÉ, pas remplacé : les sous-clés
-        # que ce scan n'apporte pas restent (ex. `ovh.price_eur`, `rack`,
+        # que ce scan n'apporte pas restent (ex. `inventory.price`, `rack`,
         # `ipv4`, `ipv6` posés par `--discover` ou `info --refresh`).
         result[k] = merge_block(v, scan[k])
       elsif ks && KNOWN_PROVIDER_BLOCKS.includes?(ks) && ks != effective
@@ -1331,47 +1231,106 @@ module Beryl::CLI::Scan
     YAML::Any.new(merged)
   end
 
-  # Récupère (nom commercial, specs matériel) OVH pour un service_name connu.
-  # Best-effort : {nil, nil} si credentials absents / API muette → render_yaml
-  # retombe alors sur les valeurs déjà présentes dans le host.yml (pas d'écrasement
-  # destructif). JAMAIS bloquant.
-  private def self.fetch_ovh_specs(
-    host : Beryl::Config::ResolvedHost, service_name : String,
-  ) : Tuple(String?, Beryl::HardwareSpec?)
-    return {nil, nil} if host.vps?
-    host.apply_all_credentials_to_env!
-    ovh = Beryl::Providers::Ovh.new
-    return {nil, nil} unless ovh.available?
-    STDERR.puts "  → specs OVH (gamme commerciale + matériel) via l'API…"
-    {ovh.commercial_range(service_name), ovh.server_hardware(service_name)}
-  rescue ex
-    STDERR.puts "  ⚠ specs OVH indisponibles (#{ex.message}) — valeurs existantes conservées."
-    {nil, nil}
+  # Bloc de l'hébergeur dans la fiche : `<hébergeur>:` avec la référence du
+  # serveur (son champ, et sa zone s'il en a une), puis la gamme dans
+  # `inventory:`. Sans référence, ou hébergeur sans adaptateur : rien.
+  private def self.provider_block(io : IO, host : Beryl::Config::ResolvedHost, provider : String,
+                                  ref : Beryl::Adapter::ServerRef?, inventory : Beryl::Adapter::Inventory?) : Nil
+    compute = Beryl::Adapter.for_host(provider, host.kind).as?(Beryl::Adapter::Compute)
+    return unless compute
+    ref ||= compute.server_ref(host)
+    return unless ref
+    io << compute.provider_name << ":\n  " << compute.ref_field << ": " << ref_scalar(ref.value) << '\n'
+    ref.zone.try { |zone| io << "  zone: " << yaml_scalar(zone) << '\n' }
+    # Gamme commerciale : repli sur la valeur existante si l'API n'a rien
+    # renvoyé (pas d'écrasement).
+    if cn = (inventory.try(&.commercial_range) || host.inventory.commercial_range)
+      io << "inventory:\n  commercial_range: " << yaml_scalar(cn) << '\n'
+    end
   end
 
-  # Résout le service_name OVH d'un host scanné par FQDN/IP, via l'API
-  # (match de l'IP principale). nil si non joignable, credentials absents,
-  # IP non résolue, ou aucun match. JAMAIS bloquant.
-  private def self.resolve_ovh_service_name(host : Beryl::Config::ResolvedHost) : String?
-    return if host.vps?
-    # IP PUBLIQUE (rescue_ssh_host), jamais le vRack : l'API OVH matche un
-    # serveur sur son IP publique, pas sur une IP vRack privée.
-    ip = resolve_host_ipv4(host.rescue_ssh_host)
-    return unless ip
-    host.apply_all_credentials_to_env!
-    ovh = Beryl::Providers::Ovh.new
-    return unless ovh.available?
-    STDERR.puts "  → résolution du service_name OVH via l'API (IP #{ip})…"
-    sn = ovh.find_dedicated_server_by_ip(ip)
-    if sn
-      STDERR.puts "  ✓ service_name OVH = #{sn}"
-    else
-      STDERR.puts "  ⚠ aucun serveur dédié OVH avec l'IP #{ip} — `ovh.service_name` à mettre à la main."
+  # Identifiant entier (Dedibox) écrit nu, comme les fiches existantes ;
+  # le reste par `yaml_scalar`. Pur.
+  def self.ref_scalar(value : String) : String
+    value.matches?(/\A[1-9][0-9]*\z/) ? value : yaml_scalar(value)
+  end
+
+  # Référence du serveur chez son hébergeur et son inventaire, pour la
+  # fiche. Référence : `id` (--server-id, raccourci), sinon la fiche, sinon
+  # la recherche par l'IP PUBLIQUE (`rescue_ssh_host`, jamais le vRack).
+  # Inventaire : best-effort, nil si identifiants absents ou API muette ;
+  # `render_yaml` retombe alors sur les valeurs de la fiche. JAMAIS
+  # bloquant. `fresh` : specs.
+  def self.provider_facts(
+    host : Beryl::Config::ResolvedHost, provider : String?, id : String?, zone : String?,
+    fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
+    resolve_ip : Proc(String, String?) = ->(name : String) { resolve_host_ipv4(name) },
+  ) : {Beryl::Adapter::ServerRef?, Beryl::Adapter::Inventory?}
+    server = begin
+      registered = Beryl::Server.for(host, provider)
+      Beryl::Server.new(host, fresh.call(registered.adapter))
+    rescue Beryl::Adapter::Error
+      return {nil, nil}
     end
-    sn
-  rescue ex
-    STDERR.puts "  ⚠ résolution service_name OVH impossible (#{ex.message}) — à mettre à la main."
-    nil
+    return {nil, nil} unless server.adapter.is_a?(Beryl::Adapter::Compute)
+    server = server.with_ref(id, zone) if id
+    adapter = server.adapter
+    name = adapter.display_name
+    unless adapter.available?
+      STDERR.puts I18n.t("scan.provider.no_credentials", provider: name)
+      return {server.ref?, nil}
+    end
+    unless server.ref?
+      found = find_by_public_ip(server, resolve_ip) || return {nil, nil}
+      server = server.with_ref(found.value, found.zone)
+    end
+    STDERR.puts I18n.t("scan.provider.inventory", provider: name)
+    {server.ref, server.inventory}
+  rescue ex : Beryl::Adapter::Error
+    STDERR.puts I18n.t("scan.provider.inventory_failed", provider: server.try(&.adapter.display_name).to_s, message: ex.message)
+    {server.try(&.ref?), nil}
+  end
+
+  # Référence demandée à l'opérateur, quand ni la fiche, ni --server-id,
+  # ni l'IP ne l'ont donnée et que l'hébergeur a des identifiants qui se
+  # saisissent (`ref_example`). nil : pas de question (hébergeur sans
+  # adaptateur ou sans tels identifiants) ; false : refus (identifiant
+  # invalide, ou --non-interactive).
+  def self.ask_ref(host : Beryl::Config::ResolvedHost, provider : String?, non_interactive : Bool,
+                   input : Proc(String, String) = ->(prompt : String) { ask(prompt, default: "") }) : Beryl::Adapter::ServerRef | Bool?
+    adapter = begin
+      Beryl::Server.for(host, provider).adapter.as?(Beryl::Adapter::Compute)
+    rescue Beryl::Adapter::Error
+      nil
+    end
+    return unless adapter
+    example = adapter.ref_example || return
+    field = "#{adapter.provider_name}.#{adapter.ref_field}"
+    if non_interactive
+      STDERR.puts I18n.t("scan.ref.non_interactive", field: field)
+      return false
+    end
+    answer = input.call(I18n.t("scan.ref.prompt", provider: adapter.display_name, example: example)).strip
+    adapter.ref_from_id(answer) || begin
+      STDERR.puts I18n.t("scan.ref.invalid", field: field, example: example, answer: answer.inspect)
+      false
+    end
+  end
+
+  # Serveur de l'hébergeur qui porte l'IP publique de la fiche ; nil (avec
+  # un message) s'il n'y en a pas.
+  private def self.find_by_public_ip(server : Beryl::Server, resolve_ip : Proc(String, String?)) : Beryl::Adapter::ServerRef?
+    return unless server.supports?("find_by_ip")
+    adapter = server.adapter
+    ip = resolve_ip.call(server.host.rescue_ssh_host) || return
+    STDERR.puts I18n.t("scan.provider.lookup", provider: adapter.display_name, ip: ip)
+    ref = adapter.guard { adapter.as(Beryl::Adapter::Compute).find_by_ip(ip) }
+    if ref
+      STDERR.puts I18n.t("scan.provider.found", field: adapter.as(Beryl::Adapter::Compute).ref_field, value: ref.value)
+    else
+      STDERR.puts I18n.t("scan.provider.not_found", provider: adapter.display_name, ip: ip)
+    end
+    ref
   end
 
   # Résout une IPv4 depuis un host : déjà une IP → tel quel ; sinon DNS (A).
@@ -1404,9 +1363,11 @@ module Beryl::CLI::Scan
   # Domaine cible : si la société n'en a qu'UN, il est choisi d'office ;
   # si plusieurs, on prend `--domain` s'il est fourni, sinon on DEMANDE
   # (interactif) ou on REFUSE en `--non-interactive`.
-  private def self.discover_servers(root : Beryl::Config::Root, config_root : String,
-                                    account : String, domain_hint : String?,
-                                    non_interactive : Bool, dry_run : Bool) : Int32
+  def self.discover_servers(root : Beryl::Config::Root, config_root : String,
+                            account : String, domain_hint : String?,
+                            non_interactive : Bool, dry_run : Bool,
+                            fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
+                            resolve_ip : Proc(String, String?) = ->(name : String) { resolve_host_ipv4(name) }) : Int32
     acct = root.account?(account)
     unless acct
       STDERR.puts "beryl : société inconnue : #{account}. Connues : #{root.accounts.keys.sort.join(", ")}"
@@ -1434,72 +1395,83 @@ module Beryl::CLI::Scan
       end
 
     root.env_file.apply_all_to_env(account, overwrite: true)
-    ovh = Beryl::Providers::Ovh.new
-    unless ovh.available?
-      STDERR.puts "beryl : credentials OVH absents pour #{account} (voir `beryl add-provider`)."
+    # Adaptateurs qui listent leurs serveurs et dont la société a les
+    # identifiants (OVH : dédiés et VPS, deux adaptateurs).
+    adapters = Beryl::Adapter.all.compact_map do |registered|
+      next unless registered.is_a?(Beryl::Adapter::Compute) && registered.supports?("servers")
+      adapter = fresh.call(registered)
+      adapter if adapter.available?
+    end
+    if adapters.empty?
+      STDERR.puts I18n.t("scan.discover.no_credentials", account: account)
       return EXIT_BAD_CREDS
     end
 
-    puts "#{account} : liste des serveurs OVH (API)…"
-    # Dédiés et VPS : un VPS se reconnaît à sa présence dans `GET /vps`.
-    vps = ovh.vps_names
-    all = ovh.dedicated_server_names + vps
-    index = ovh.ip_to_service_index
-    known = Beryl::CLI::Info.scoped_hosts(root, account).select(&.provider.==("ovh")).compact_map do |h|
-      h.ovh_service_name || ((ip = resolve_host_ipv4(h.ssh_host)) ? index[ip]? : nil)
+    # Déjà connus : par la référence de leur fiche, sinon par l'IP de leur
+    # nom (fiche sans référence).
+    known = Set({String, String}).new
+    known_ips = Set(String).new
+    Beryl::CLI::Info.scoped_hosts(root, account).each do |h|
+      ref = begin
+        Beryl::Server.for(h).ref?
+      rescue Beryl::Adapter::Error
+        nil
+      end
+      if ref
+        known << {ref.adapter, ref.value}
+      elsif ip = resolve_ip.call(h.ssh_host)
+        known_ips << ip
+      end
     end
-    new_servers = all.reject { |sn| known.includes?(sn) }.sort
 
-    if new_servers.empty?
-      puts "#{account} : aucun nouveau serveur (#{all.size} déjà connu(s))."
-      return EXIT_OK
-    end
-    puts "#{account} : #{new_servers.size} nouveau(x) serveur(s) sur #{all.size} — récupération des métadonnées…"
-
+    code = EXIT_OK
     written = 0
     planned = [] of String
     existing = root.all_hosts_by_fqdn.values.map do |e|
       {account: e[:account].name, domain: e[:domain].name, short: e[:node].name}
     end
-    new_servers.each do |sn|
-      is_vps = vps.includes?(sn)
-      if is_vps
-        v = ovh.vps_detail(sn)
-        detail = {commercial: v[:commercial], datacenter: v[:datacenter], rack: nil, ipv4: v[:ipv4]}
-        ipv6_block = nil
-        ipv6 = v[:ipv6]
-        ipv6_gateway = v[:ipv6_gateway]
-        price = ovh.monthly_price(sn, "/vps")
-        display = v[:display_name]
-      else
-        detail = ovh.server_detail(sn)
-        ipv6_block = ovh.ipv6_block(sn)
-        ipv6 = ipv6_block.try { |b| Beryl::Providers::Ovh.host_ipv6(b) }
-        ipv6_gateway = ovh.ipv6_gateway(sn)
-        price = ovh.monthly_price(sn)
-        display = ovh.server_display_name(sn)
-      end
-      short = discover_short_name(display, sn, domain)
-      path = File.join(config_root, account, domain, "#{short}.host.yml")
-      if File.exists?(path)
-        puts "  ↷ #{sn} → #{short} : #{path} existe déjà, ignoré."
+    adapters.each do |adapter|
+      name = adapter.display_name
+      puts I18n.t("scan.discover.listing", account: account, provider: name)
+      all = adapter.guard { adapter.as(Beryl::Adapter::Compute).servers }
+      candidates = all.reject { |r| known.includes?({r.adapter, r.value}) }.sort_by(&.value)
+      if candidates.empty?
+        puts I18n.t("scan.discover.none", account: account, provider: name, total: all.size)
         next
       end
-      planned << Beryl::CLI::AccountUtils.host_ref(short, account, domain, existing)
-      if dry_run
-        puts "  [dry-run] écrirait #{path} (#{detail[:commercial] || "gamme ?"}#{price ? ", #{price} €/mois" : ""})"
-        next
+      puts I18n.t("scan.discover.candidates", account: account, provider: name, count: candidates.size, total: all.size)
+      candidates.each do |ref|
+        inv = adapter.guard { adapter.as(Beryl::Adapter::Compute).inventory(ref) }
+        if (ip = inv.ipv4) && known_ips.includes?(ip)
+          puts I18n.t("scan.discover.known_by_ip", ref: ref.value, ip: ip)
+          next
+        end
+        short = discover_short_name(inv.display_name, ref.value, domain)
+        path = File.join(config_root, account, domain, "#{short}.host.yml")
+        summary = "#{inv.commercial_range || I18n.t("scan.discover.range_unknown")}#{inv.price.try { |pr| ", #{pr}" }}" # i18n: format
+        if File.exists?(path)
+          puts I18n.t("scan.discover.exists", ref: ref.value, short: short, path: path)
+          next
+        end
+        planned << Beryl::CLI::AccountUtils.host_ref(short, account, domain, existing)
+        if dry_run
+          puts I18n.t("scan.discover.would_write", path: path, summary: summary)
+          next
+        end
+        Dir.mkdir_p(File.dirname(path))
+        Beryl::CLI::Fmt.write(path, discover_skeleton(short, domain, adapter, ref, inv))
+        written += 1
+        puts I18n.t("scan.discover.written", ref: ref.value, short: short, summary: summary)
       end
-      Dir.mkdir_p(File.dirname(path))
-      Beryl::CLI::Fmt.write(path, discover_skeleton(short, domain, sn, detail, ipv6, price, ipv6_gateway, ipv6_block, is_vps))
-      written += 1
-      puts "  ✓ #{sn} → #{short}.host.yml (#{detail[:commercial] || "gamme ?"}#{price ? ", #{price} €/mois" : ""})"
+    rescue ex : Beryl::Adapter::Error
+      STDERR.puts I18n.t("common.error", message: ex.message)
+      code = EXIT_API_ERROR
     end
 
     puts
-    puts "#{written} squelette(s) écrit(s) sous #{config_root}/#{account}/#{domain}/."
+    puts I18n.t("scan.discover.summary", count: written, path: "#{config_root}/#{account}/#{domain}/")
     puts discover_next_steps(account, planned, dry_run)
-    EXIT_OK
+    code
   end
 
   # Demande interactivement dans quel domaine placer les host.yml
@@ -1551,26 +1523,27 @@ module Beryl::CLI::Scan
     end.chomp
   end
 
-  # Squelette host.yml minimal : en-tête + provider + bloc ovh (API, sans
-  # rescue). Réutilise `Info.ovh_block`. Les disques/ZFS/hardware seront
-  # ajoutés plus tard par `beryl scan <host> --apply`.
-  private def self.discover_skeleton(short : String, domain : String, service_name : String,
-                                     detail : NamedTuple(commercial: String?, datacenter: String?, rack: String?, ipv4: String?),
-                                     ipv6 : String?, price : String?,
-                                     ipv6_gateway : String? = nil, ipv6_block : String? = nil,
-                                     vps : Bool = false) : String
+  # Squelette host.yml minimal : en-tête, sorte de machine, hébergeur, bloc
+  # de l'hébergeur (référence et zone) et inventaire neutre, d'après
+  # l'adaptateur (API, sans rescue). Disques/ZFS/hardware : ajoutés plus
+  # tard par `beryl scan <host> --apply`.
+  def self.discover_skeleton(short : String, domain : String, adapter : Beryl::Adapter::Abstract,
+                             ref : Beryl::Adapter::ServerRef, inv : Beryl::Adapter::Inventory) : String
+    compute = adapter.as(Beryl::Adapter::Compute)
     stamp = Time.local.to_s("%d/%m/%Y %Hh%Mm%S")
     lines = [
       "# #{short}.#{domain}",
       "# Généré par `beryl scan --discover` le #{stamp} — SQUELETTE minimal.",
-      "# Métadonnées OVH via API (sans rescue). Complétez disques/ZFS/hardware",
-      "# via `beryl scan #{short}.#{domain} --apply` en mode rescue.",
+      "# Métadonnées de l'hébergeur via son API (sans rescue). Complétez",
+      "# disques/ZFS/hardware via `beryl scan #{short}.#{domain} --apply` en mode rescue.",
       "",
       "installed: false # sauté par update/upgrade/os-upgrade ; retiré par `beryl bootstrap`",
     ]
-    lines << "kind: vps" if vps
-    lines << "provider: ovh"
-    lines.concat(Beryl::CLI::Info.ovh_block(service_name, detail[:commercial], detail[:rack], detail[:ipv4], ipv6, price, ipv6_gateway, detail[:datacenter], ipv6_block))
+    adapter.machine_kind.try { |kind| lines << "kind: #{kind}" }
+    lines << "provider: #{adapter.provider_name}"
+    lines << "#{adapter.provider_name}:" << "  #{compute.ref_field}: #{ref_scalar(ref.value)}"
+    ref.zone.try { |zone| lines << "  zone: #{yaml_scalar(zone)}" }
+    lines.concat(Beryl::CLI::Info.inventory_block(inv))
     lines.join('\n') + "\n"
   end
 
@@ -1606,227 +1579,6 @@ module Beryl::CLI::Scan
     Beryl.rerun_hint("scan", args, extras, replace_host: replace)
   end
 
-  # Variante Dedibox du flux `--dns`. Différences :
-  #   - IPs + current_hostname viennent de l'API Dedibox
-  #     (`GET /server/{id}`), pas OVH.
-  #   - records A/AAAA posés via le dns_provider RÉEL de la zone
-  #     (OVH, Gandi… selon `host.dns_provider`), via
-  #     `DnsApply.forward_via_dns_provider`.
-  #   - rename console : `DediboxApi::Client.servers.update_hostname`
-  #     (API validée live 24 avril 2026).
-  #   - reverse DNS : **skip**, l'API Dedibox ne l'expose pas.
-  #     Warning explicite pour que l'opérateur le pose manuellement
-  #     dans https://console.online.net.
-  def self.run_dns_setup_dedibox(
-    host : Beryl::Config::ResolvedHost,
-    hostname_flag : String?,
-    zone_flag : String?,
-    non_interactive : Bool,
-    dry_run : Bool,
-    server_id_str : String,
-  ) : Beryl::CLI::DnsSetup::Plan
-    server_id = server_id_str.to_i? || raise "dedibox.server_id doit être un entier : #{server_id_str.inspect}"
-    short = hostname_flag || (non_interactive ? raise("--dns + --non-interactive requiert --hostname=NAME") : ask("Nom court du serveur (ex: cookie) : ", default: ""))
-    raise Aborted.new if short.empty?
-    zone = zone_flag || host.domain_name
-
-    dedibox = Beryl::CLI::Credentials.dedibox_client
-    info = dedibox.servers.info(server_id)
-    ipv4 = info.public_ip || raise "aucune IP publique sur serveur Dedibox #{server_id}"
-    # Dedibox IPv6 : pas encore remonté dans le struct Server
-    # (présent dans info.raw["ip"][i] si type=public et v6). À étendre
-    # au besoin — pour l'instant on pose seulement v4.
-    ipv6 = info.ips.find { |ip| ip.public? && ip.address.includes?(':') }.try(&.address)
-    current_hostname = info.hostname
-    fqdn = "#{short}.#{zone}"
-
-    plan = Beryl::CLI::DnsSetup::Plan.new(
-      service_name: server_id.to_s,
-      fqdn: fqdn,
-      short_name: short,
-      zone: zone,
-      ipv4: ipv4,
-      ipv6: ipv6,
-    )
-    STDERR.puts
-    STDERR.puts "Actions DNS + Dedibox prévues pour serveur #{server_id} :"
-    STDERR.puts "  1. Créer (ou vérifier) A     #{short}.#{zone}  →  #{ipv4}"
-    if v6 = ipv6
-      STDERR.puts "  2. Créer (ou vérifier) AAAA  #{short}.#{zone}  →  #{v6}"
-    else
-      STDERR.puts "  2. AAAA : aucune IPv6 publique détectée côté Dedibox, ignoré"
-    end
-    STDERR.puts "  3. Rafraîchir la zone #{zone}"
-    if current_hostname == short
-      STDERR.puts "  4. hostname console Dedibox déjà à #{short}, rien à faire"
-    else
-      STDERR.puts "  4. Renommer console Dedibox : #{current_hostname.empty? ? "(aucun)" : current_hostname}  →  #{short}"
-    end
-    STDERR.puts "  5. Reverse DNS : NON câblé (l'API Dedibox ne l'expose pas)."
-    STDERR.puts "     → à poser manuellement dans https://console.online.net"
-    STDERR.puts "       (Serveur → IP failover / Reverse DNS) pour #{ipv4}#{ipv6 ? " et #{ipv6}" : ""}."
-    STDERR.puts
-
-    if dry_run
-      log "DRY-RUN : plan DNSDedibox affiché, aucun appel API effectué"
-      return plan
-    end
-    unless non_interactive
-      ans = ask("Exécuter ces actions ? [o/N] : ", default: "N")
-      raise Aborted.new unless ans.downcase.starts_with?("o") || ans.downcase.starts_with?("y")
-    end
-
-    # Forward A/AAAA via le dns_provider RÉEL de la zone (multi-provider) :
-    # OVH, Gandi… selon `host.dns_provider`. Plus de hardcode OVH (la zone
-    # pouvait être hébergée ailleurs → 404). Le reverse Dedibox reste
-    # manuel (l'API ne l'expose pas, cf. plan ci-dessus).
-    logger = Proc(String, Nil).new { |m| log(m); nil }
-    Beryl::CLI::DnsApply.forward_via_dns_provider(host, zone, short, ipv4, ipv6, logger)
-
-    # Rename côté console Dedibox (via PUT /server/{id}).
-    if current_hostname != short
-      log "3 Dedibox : renomme hostname console : #{server_id} → #{short}"
-      dedibox.servers.update_hostname(server_id, short)
-    end
-
-    log "3 Dedibox : nommage DNS posé : #{fqdn} ↔ serveur #{server_id} (reverse DNS à poser manuellement)"
-    plan
-  end
-
-  # Variante Scaleway de `run_dns_setup`. Différences vs Dedibox :
-  #
-  #   - IPs + current_name viennent de l'API Scaleway
-  #     (`client.baremetal.servers.get(uuid, zone)`). Si la zone
-  #     n'est pas fournie explicitement (cas d'un UUID brut venu
-  #     du shortcut), on la retrouve via `find_any_zone`.
-  #   - Records A/AAAA posés via le dns_provider RÉEL de la zone
-  #     (OVH, Gandi…). Même code que Dedibox (`forward_via_dns_provider`).
-  #   - Rename console : `client.baremetal.servers.update(name:)`.
-  #     Scaleway n'a pas de séparation « nom système / nom console »
-  #     comme Dedibox : le `name` sert de nom d'affichage dans la
-  #     console et dans les logs d'install.
-  #   - Reverse DNS : EXPOSÉ par l'API Scaleway,
-  #     `client.baremetal.servers.update(reverse:)`. Contrairement
-  #     à Dedibox (qui force l'opérateur à passer par la console
-  #     web), on peut le poser automatiquement.
-  def self.run_dns_setup_scaleway(
-    host : Beryl::Config::ResolvedHost,
-    hostname_flag : String?,
-    zone_flag : String?,
-    non_interactive : Bool,
-    dry_run : Bool,
-    server_id : String,
-    zone_override : String?,
-  ) : Beryl::CLI::DnsSetup::Plan
-    short = hostname_flag || (non_interactive ? raise("--dns + --non-interactive requiert --hostname=NAME") : ask("Nom court du serveur (ex: chouquette) : ", default: ""))
-    raise Aborted.new if short.empty?
-    dns_zone = zone_flag || host.domain_name
-    fqdn = "#{short}.#{dns_zone}"
-
-    scaleway = Beryl::CLI::Credentials.scaleway_client
-    # Zone Scaleway : priorité au flag → YAML → scan multi-zones.
-    # Si le scan ne trouve pas, message d'erreur clair.
-    server = if zone_override
-               scaleway.baremetal.servers.get(server_id: server_id, zone: zone_override)
-             else
-               scaleway.baremetal.servers.find_any_zone(server_id) ||
-                 raise "Scaleway UUID #{server_id} : introuvable dans les zones connues"
-             end
-    scw_zone = server.zone || raise "Scaleway : zone indéterminée pour #{server_id}"
-    ipv4_obj = server.ips.find { |ip| ip.version == "IPv4" } ||
-               server.ips.first? ||
-               raise "aucune IP attachée au serveur Scaleway #{server_id}"
-    ipv6_obj = server.ips.find { |ip| ip.version == "IPv6" }
-    ipv4 = ipv4_obj.address
-    ipv6 = ipv6_obj.try(&.address)
-    current_name = server.name || ""
-    current_reverse_v4 = ipv4_obj.reverse
-    current_reverse_v6 = ipv6_obj.try(&.reverse)
-
-    plan = Beryl::CLI::DnsSetup::Plan.new(
-      service_name: server_id,
-      fqdn: fqdn,
-      short_name: short,
-      zone: dns_zone,
-      ipv4: ipv4,
-      ipv6: ipv6,
-    )
-    STDERR.puts
-    STDERR.puts "Actions DNS + Scaleway prévues pour serveur #{server_id} (zone #{scw_zone}) :"
-    STDERR.puts "  1. Créer (ou vérifier) A     #{fqdn}  →  #{ipv4}"
-    if v6 = ipv6
-      STDERR.puts "  2. Créer (ou vérifier) AAAA  #{fqdn}  →  #{v6}"
-    else
-      STDERR.puts "  2. AAAA : aucune IPv6 publique détectée côté Scaleway, ignoré"
-    end
-    STDERR.puts "  3. Rafraîchir la zone #{dns_zone}"
-    if current_name == short
-      STDERR.puts "  4. nom console Scaleway déjà à #{short}, rien à faire"
-    else
-      STDERR.puts "  4. Renommer console Scaleway : #{current_name.empty? ? "(aucun)" : current_name}  →  #{short}"
-    end
-    if current_reverse_v4 == fqdn
-      STDERR.puts "  5. Reverse DNS IPv4 déjà à #{fqdn}, rien à faire"
-    else
-      STDERR.puts "  5. Reverse DNS IPv4 : #{current_reverse_v4 || "(aucun)"}  →  #{fqdn}"
-    end
-    if ipv6_obj
-      if current_reverse_v6 == fqdn
-        STDERR.puts "  6. Reverse DNS IPv6 déjà à #{fqdn}, rien à faire"
-      else
-        STDERR.puts "  6. Reverse DNS IPv6 : #{current_reverse_v6 || "(aucun)"}  →  #{fqdn}"
-      end
-    end
-    STDERR.puts
-
-    if dry_run
-      log "DRY-RUN : plan DNSScaleway affiché, aucun appel API effectué"
-      return plan
-    end
-    unless non_interactive
-      ans = ask("Exécuter ces actions ? [o/N] : ", default: "N")
-      raise Aborted.new unless ans.downcase.starts_with?("o") || ans.downcase.starts_with?("y")
-    end
-
-    # Forward A/AAAA via le dns_provider RÉEL de la zone (multi-provider) :
-    # OVH, Gandi… selon `host.dns_provider`. Le reverse + rename ci-dessous
-    # restent spécifiques au compute Scaleway (API baremetal).
-    logger = Proc(String, Nil).new { |m| log(m); nil }
-    Beryl::CLI::DnsApply.forward_via_dns_provider(host, dns_zone, short, ipv4, ipv6, logger)
-
-    # Rename + reverse IPv4 via un PATCH global sur l'API Scaleway.
-    # `servers.update(reverse:)` ne s'applique qu'à l'IP primaire
-    # (IPv4). L'update est idempotent côté Scaleway : renvoyer un
-    # nom ou un reverse déjà en place n'est pas une erreur.
-    new_name = current_name == short ? nil : short
-    new_reverse_v4 = current_reverse_v4 == fqdn ? nil : fqdn
-    if new_name || new_reverse_v4
-      log "3 Scaleway : PATCH server name=#{new_name || "(inchangé)"} reverse_v4=#{new_reverse_v4 || "(inchangé)"}"
-      scaleway.baremetal.servers.update(
-        server_id: server_id,
-        zone: scw_zone,
-        name: new_name,
-        reverse: new_reverse_v4,
-      )
-    end
-
-    # Reverse IPv6 via un PATCH par IP (endpoint séparé côté Scaleway,
-    # scaleway-api 0.4.2+). Si pas d'IPv6 ou reverse déjà en place,
-    # on ne fait rien.
-    if ipv6_obj && current_reverse_v6 != fqdn
-      log "3 Scaleway : PATCH ip #{ipv6_obj.id} reverse_v6=#{fqdn}"
-      scaleway.baremetal.servers.update_ip(
-        server_id: server_id,
-        ip_id: ipv6_obj.id,
-        reverse: fqdn,
-        zone: scw_zone,
-      )
-    end
-
-    log "3 Scaleway : nommage DNS posé : #{fqdn} ↔ serveur #{server_id} (zone #{scw_zone})"
-    plan
-  end
-
   # DNS du host, APRÈS le scan et l'écriture de la fiche : forward via le
   # dns_provider RÉEL de la zone (Gandi, OVH… ; ADR-014), reverse + rename chez
   # l'hébergeur — même cœur que `beryl dns` (Beryl::CLI::DnsApply). BEST-EFFORT :
@@ -1834,26 +1586,11 @@ module Beryl::CLI::Scan
   # scan. Constaté qsbg, 9 juin 2026 : quand le DNS passait en premier, un 404
   # OVH sur une zone Gandi avortait TOUT le scan. `short` = le nom de la fiche.
   # En dry-run, chaque flux respecte le flag et n'appelle aucune API.
-  private def self.run_dns(host : Beryl::Config::ResolvedHost, provider : String?, short : String, zone_flag : String?,
-                           dry_run : Bool, non_interactive : Bool, server_id_flag : String?, scaleway_zone_override : String?) : Nil
-    case provider
-    when "ovh"
-      Beryl::CLI::DnsApply.for_host(host, short, zone_flag, dry_run, non_interactive, cmd: "beryl scan")
-    when "scaleway"
-      sid = server_id_flag || host.scaleway_server_id || raise MissingProviderConfig.new(
-        "DNS + provider=scaleway : server_id manquant (ni --server-id, ni scaleway.server_id dans le merge)"
-      )
-      zone = scaleway_zone_override || host.scaleway_zone
-      run_dns_setup_scaleway(host, short, zone_flag, non_interactive, dry_run, sid, zone)
-    when "dedibox"
-      sid = server_id_flag || host.dedibox_server_id || raise MissingDediboxServerId.new
-      run_dns_setup_dedibox(host, short, zone_flag, non_interactive, dry_run, sid)
-    else
-      STDERR.puts "beryl : DNS non câblé pour provider=#{provider.inspect} (supportés : dedibox, ovh, scaleway)."
-    end
+  private def self.run_dns(host : Beryl::Config::ResolvedHost, short : String, zone_flag : String?,
+                           dry_run : Bool, non_interactive : Bool, ref : Beryl::Adapter::ServerRef?) : Nil
+    Beryl::CLI::DnsApply.for_host(host, short, zone_flag, dry_run, non_interactive, cmd: "beryl scan", ref: ref) # i18n: nom de commande
   rescue ex
-    STDERR.puts "beryl : étape DNS non aboutie (#{ex.class}: #{ex.message}) — la fiche est écrite ; " \
-                "relancez `beryl dns host #{host.account_name}/#{short}.#{host.domain_name}`."
+    STDERR.puts I18n.t("scan.dns_failed", error: "#{ex.class}: #{ex.message}", host: Beryl::CLI::AccountUtils.host_ref(host)) # i18n: format
   end
 
   # Question posée après l'écriture de la fiche (oui par défaut ; oui sans

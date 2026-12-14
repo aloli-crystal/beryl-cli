@@ -7,18 +7,28 @@ module Beryl::Adapter
 
   # Verbes facultatifs, relevés par `Abstract#defined_verbs`.
   OPTIONAL_VERBS = %w[
+    billing
+    cancel_termination!
     check_rescue_key!
     edge_firewall
     edge_firewall!
     find_by_ip
+    os_images
     os_install!
+    os_install_plan
+    os_install_progress
     pending_task
+    private_network
     private_network_attach!
     private_networks
+    provider_monitoring
     provider_monitoring!
+    public_addresses
+    rename!
     rescue_access
     reverse_dns!
     servers
+    task_comment
     terminate!
   ]
 
@@ -43,6 +53,19 @@ module Beryl::Adapter
     candidates = @@registry.values.select { |a| a.provider_name == provider }
     candidates.find { |a| a.machine_kind == kind } ||
       (kind == "dedicated" ? candidates.find { |a| a.machine_kind.nil? } : nil)
+  end
+
+  # Adaptateur principal d'un hébergeur (valeur de `provider:`) : celui des
+  # serveurs dédiés, sinon le premier. Sert aux identifiants, partagés par
+  # toutes ses variantes (`ovh`, `ovh_vps`).
+  def self.for_provider(provider : String) : Abstract?
+    candidates = all.select { |a| a.provider_name == provider }
+    candidates.find { |a| a.machine_kind.nil? } || candidates.first?
+  end
+
+  # Capacités d'un hébergeur, toutes variantes réunies, triées.
+  def self.provider_capabilities(provider : String) : Array(Symbol)
+    all.select { |a| a.provider_name == provider }.flat_map(&.capabilities).uniq!.sort!
   end
 
   # Valeurs acceptées pour `provider:`, triées.

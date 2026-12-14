@@ -31,6 +31,37 @@ module Beryl::Adapter
     # État d'une tâche lancée par cet adaptateur.
     abstract def task_state(task : Task) : TaskState
 
+    # Référence d'un serveur désigné par son seul identifiant chez
+    # l'hébergeur (raccourci `<société>/<ID>`), sans appel à l'API ; nil si
+    # `id` n'en a pas la forme, ou si l'hébergeur n'a pas de tel raccourci
+    # (le nom du serveur suffit).
+    def ref_from_id(id : String) : ServerRef?
+      nil
+    end
+
+    # Référence complétée de ce que l'hébergeur exige en plus de
+    # l'identifiant (zone…), quitte à le lui demander. Par défaut, telle
+    # quelle.
+    def located(ref : ServerRef) : ServerRef
+      ref
+    end
+
+    # Exemple d'identifiant de serveur, pour le demander à l'opérateur
+    # (`beryl scan`) quand ni la fiche ni l'IP ne le donnent ; nil si
+    # l'hébergeur n'a pas d'identifiant qui se saisit (la réponse est
+    # validée par `ref_from_id`).
+    def ref_example : String?
+      nil
+    end
+
+    # Réglages à écrire sous `<adaptateur>:` dans le fichier du domaine
+    # (`beryl add-domain`) pour que le rescue sache quelle clé poser,
+    # `key_id` venant de `ssh_keys`. Par défaut, `ssh_key_name` ; vide pour
+    # un hébergeur qui injecte toutes ses clés.
+    def ssh_key_settings(key_id : String) : Hash(String, String | Array(String))
+      {"ssh_key_name" => key_id} of String => String | Array(String)
+    end
+
     # Clé SSH du rescue lue dans la fiche (`<adaptateur>.ssh_key_name`).
     # Un adaptateur qui la range ailleurs redéfinit cette méthode.
     def rescue_key(host : Beryl::Config::ResolvedHost) : SshKeyRef?
@@ -55,6 +86,17 @@ module Beryl::Adapter
 
     # --- Facultatifs ---
 
+    # Facturation du serveur : échéance, renouvellement, résiliation.
+    def billing(ref : ServerRef) : Billing
+      unsupported!("billing")
+    end
+
+    # Annule une résiliation pas encore échue : le serveur est de nouveau
+    # renouvelé.
+    def cancel_termination!(ref : ServerRef) : Nil
+      unsupported!("cancel_termination!")
+    end
+
     # Vérifie, avant tout redémarrage, que le rescue acceptera la clé
     # publique donnée (`RescueFailed` sinon). Pour les hébergeurs qui
     # posent sur le rescue des clés choisies ailleurs (Scaleway : celles de
@@ -63,11 +105,15 @@ module Beryl::Adapter
       unsupported!("check_rescue_key!")
     end
 
+    # Pare-feu amont de l'hébergeur pour l'IP donnée (lecture seule).
     def edge_firewall(ip : String) : FirewallState
       unsupported!("edge_firewall")
     end
 
-    def edge_firewall!(ip : String, enabled : Bool) : Nil
+    # Pose l'état voulu sur les filtres présents qui en diffèrent ; n'en
+    # crée jamais. Rend les libellés des filtres changés (vide : rien à
+    # faire).
+    def edge_firewall!(ip : String, enabled : Bool) : Array(String)
       unsupported!("edge_firewall!")
     end
 
@@ -75,12 +121,38 @@ module Beryl::Adapter
       unsupported!("find_by_ip")
     end
 
-    def os_install!(ref : ServerRef, image : String) : Task
+    # Modèles de système que l'hébergeur sait installer sur le serveur, triés.
+    def os_images(ref : ServerRef) : Array(String)
+      unsupported!("os_images")
+    end
+
+    # Installe le système demandé : le disque est EFFACÉ. Lève `Refused` si
+    # la demande est impossible chez l'hébergeur.
+    def os_install!(ref : ServerRef, request : OsInstall) : Task
       unsupported!("os_install!")
+    end
+
+    # Lignes du plan d'installation (disques, clés, requête) : rien n'est
+    # écrit chez l'hébergeur (il peut être lu).
+    # Lève `Refused` comme `os_install!`.
+    def os_install_plan(ref : ServerRef, request : OsInstall) : Array(String)
+      unsupported!("os_install_plan")
+    end
+
+    # Étapes de l'installation en cours : {libellé, état} ; vide hors
+    # installation.
+    def os_install_progress(ref : ServerRef) : Array({String, String})
+      unsupported!("os_install_progress")
     end
 
     def pending_task(ref : ServerRef) : Task?
       unsupported!("pending_task")
+    end
+
+    # Réseau privé (vRack…) auquel le serveur est rattaché ; nil s'il n'est
+    # dans aucun.
+    def private_network(ref : ServerRef) : String?
+      unsupported!("private_network")
     end
 
     def private_network_attach!(ref : ServerRef, network : String) : Task
@@ -91,18 +163,48 @@ module Beryl::Adapter
       unsupported!("private_networks")
     end
 
+    # Supervision de l'hébergeur : active, coupée, ou nil si illisible.
+    def provider_monitoring(ref : ServerRef) : Bool?
+      unsupported!("provider_monitoring")
+    end
+
     def provider_monitoring!(ref : ServerRef, enabled : Bool) : Nil
       unsupported!("provider_monitoring!")
     end
 
-    def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
+    # Adresses publiques déclarées par l'hébergeur (`ipv4`, `ipv6`,
+    # `ipv6_block` d'un `Inventory`, le reste à nil) : lecture plus légère
+    # que `inventory`. Sans ce verbe, `Beryl::Server#public_addresses` lit
+    # l'inventaire complet.
+    def public_addresses(ref : ServerRef) : Inventory
+      unsupported!("public_addresses")
+    end
+
+    # Reverse DNS de `ip` (une adresse du serveur `ref`) vers `fqdn`.
+    # `block` : bloc IPv6 de l'adresse, chez qui le reverse se pose par
+    # bloc (OVH). `ref` : chez qui il se pose par serveur (Scaleway).
+    def reverse_dns!(ref : ServerRef, ip : String, fqdn : String, block : String? = nil) : Nil
       unsupported!("reverse_dns!")
+    end
+
+    # Nom du serveur dans la console de l'hébergeur (nom d'affichage).
+    def rename!(ref : ServerRef, name : String) : Nil
+      unsupported!("rename!")
     end
 
     def servers : Array(ServerRef)
       unsupported!("servers")
     end
 
+    # Commentaire de l'hébergeur sur une tâche (cause d'un échec…), tel
+    # quel ; nil s'il n'en donne pas.
+    def task_comment(task : Task) : String?
+      unsupported!("task_comment")
+    end
+
+    # Résilie le serveur : il n'est plus renouvelé et l'hébergeur le
+    # supprime à son échéance. Réversible par `cancel_termination!` tant
+    # que l'échéance n'est pas passée.
     def terminate!(ref : ServerRef) : Nil
       unsupported!("terminate!")
     end

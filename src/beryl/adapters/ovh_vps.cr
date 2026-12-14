@@ -1,4 +1,5 @@
 require "./ovh_base"
+require "./ovh_vps_api"
 require "./ovh_vps_rescue_mail"
 
 module Beryl::Adapter
@@ -44,7 +45,7 @@ module Beryl::Adapter
     end
 
     def inventory(ref : ServerRef) : Inventory
-      d = legacy.vps_detail(ref.value)
+      d = vps_detail(ref.value)
       Inventory.new(
         commercial_range: d[:commercial],
         datacenter: d[:datacenter],
@@ -59,8 +60,8 @@ module Beryl::Adapter
     # redémarrerait sinon. `hard` est sans effet.
     def reboot!(ref : ServerRef, hard : Bool) : Task
       sn = ref.value
-      legacy.vps_netboot!(sn, "local")
-      task(ref, legacy.vps_reboot!(sn) || "reboot", context: RUNNING)
+      vps_netboot!(sn, "local")
+      task(ref, vps_reboot!(sn) || "reboot", context: RUNNING)
     end
 
     # Les courriels déjà reçus sont relevés avant la demande : seul un
@@ -70,8 +71,8 @@ module Beryl::Adapter
     # dernier reçu vaut.
     def rescue!(ref : ServerRef, ssh_key : SshKeyRef) : Task
       sn = ref.value
-      mail = OvhVpsRescueMail.new(legacy, sn)
-      mail.remember_existing unless legacy.vps_state(sn) == RESCUED
+      mail = OvhVpsRescueMail.new(self, sn)
+      mail.remember_existing unless vps_state(sn) == RESCUED
       @rescue_mails[sn] = mail
       switch_netboot(ref, "rescue", RESCUED)
     end
@@ -80,8 +81,8 @@ module Beryl::Adapter
     # Sinon, l'état du VPS doit être celui attendu.
     def task_state(task : Task) : TaskState
       sn = task.ref.value
-      return TaskState::Running if legacy.vps_task_pending?(sn)
-      legacy.vps_state(sn) == task.context ? TaskState::Done : TaskState::Running
+      return TaskState::Running if vps_task_pending?(sn)
+      vps_state(sn) == task.context ? TaskState::Done : TaskState::Running
     end
 
     # --- Facultatifs ---
@@ -90,13 +91,13 @@ module Beryl::Adapter
     # courriel n'est pas arrivé.
     def rescue_access(task : Task) : RescueAccess?
       sn = task.ref.value
-      mail = @rescue_mails[sn]? || OvhVpsRescueMail.new(legacy, sn)
+      mail = @rescue_mails[sn]? || OvhVpsRescueMail.new(self, sn)
       mail.password.try { |pw| RescueAccess.new("root", pw) }
     end
 
     def find_by_ip(ip : String) : ServerRef?
       wanted = ip.split('/').first
-      legacy.vps_names.each do |sn|
+      vps_names.each do |sn|
         ips = client.call("GET", "/vps/#{sn}/ips").try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
         return ServerRef.new(name, sn) if ips.any? { |a| a.split('/').first == wanted }
       end
@@ -104,7 +105,7 @@ module Beryl::Adapter
     end
 
     def servers : Array(ServerRef)
-      legacy.vps_names.map { |sn| ServerRef.new(name, sn) }
+      vps_names.map { |sn| ServerRef.new(name, sn) }
     end
 
     # Bascule le mode de démarrage puis redémarre, sauf si OVH l'a fait de
@@ -112,11 +113,11 @@ module Beryl::Adapter
     # pas de second redémarrage).
     private def switch_netboot(ref : ServerRef, mode : String, expected : String) : Task
       sn = ref.value
-      return task(ref, "none", context: expected) if legacy.vps_state(sn) == expected
-      legacy.vps_netboot!(sn, mode)
+      return task(ref, "none", context: expected) if vps_state(sn) == expected
+      vps_netboot!(sn, mode)
       @sleeper.call(NETBOOT_SETTLE)
-      return task(ref, "netboot", context: expected) if legacy.vps_task_pending?(sn)
-      task(ref, legacy.vps_reboot!(sn) || "reboot", context: expected)
+      return task(ref, "netboot", context: expected) if vps_task_pending?(sn)
+      task(ref, vps_reboot!(sn) || "reboot", context: expected)
     end
   end
 end

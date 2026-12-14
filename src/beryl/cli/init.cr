@@ -4,7 +4,7 @@ require "./option_errors"
 require "./fmt"
 require "file_utils"
 require "../config"
-require "../providers"
+require "../adapters"
 require "./account_utils"
 require "./add_provider"
 require "./add_domain"
@@ -158,7 +158,7 @@ module Beryl::CLI::Init
       STDERR.puts
       implemented = Beryl::CLI::AccountUtils.implemented_providers
       already = Beryl::CLI::AccountUtils.providers_of(config_root, account)
-      remaining = implemented.reject { |p| already.includes?(p.name) }
+      remaining = implemented.reject { |p| already.includes?(p.provider_name) }
 
       if remaining.empty?
         STDERR.puts "[beryl init] 1 Tous les fournisseurs disponibles sont déjà configurés pour `#{account}`."
@@ -167,14 +167,14 @@ module Beryl::CLI::Init
 
       STDERR.puts "[beryl init] 1 Fournisseurs disponibles pour `#{account}` (que fournit chacun) :"
       remaining.each_with_index do |p, i|
-        STDERR.puts "  #{i + 1}. #{p.name.ljust(12)} #{p.display_name.ljust(25)}  → #{capabilities_label(p.capabilities)}"
+        STDERR.puts "  #{i + 1}. #{p.provider_name.ljust(12)} #{p.display_name.ljust(25)}  → #{capabilities_label(Beryl::Adapter.provider_capabilities(p.provider_name))}"
       end
 
       ans = Beryl::CLI::AccountUtils.ask("Lequel ajouter ? (nom, ou Entrée pour passer) :", "")
       break if ans.empty?
 
       provider_name = if idx = ans.to_i?
-                        remaining[(idx - 1).clamp(0, remaining.size - 1)].name
+                        remaining[(idx - 1).clamp(0, remaining.size - 1)].provider_name
                       else
                         ans
                       end

@@ -3,7 +3,7 @@ require "option_parser"
 require "./option_errors"
 require "./fmt"
 require "../config"
-require "../providers"
+require "../adapters"
 require "./account_utils"
 require "./config_git"
 require "../i18n"
@@ -114,8 +114,7 @@ module Beryl::CLI::AddDomain
       STDERR.puts "        Configurez-le d'abord avec `beryl add-provider #{account}/#{dns_provider}`."
       return EXIT_USAGE
     end
-    dns_prov_instance = Beryl::Providers.find(dns_provider)
-    unless dns_prov_instance && dns_prov_instance.capable_of?(:dns)
+    unless Beryl::Adapter.provider_capabilities(dns_provider).includes?(:dns)
       STDERR.puts "beryl : `#{dns_provider}` ne sait pas gérer le DNS (pas de capability :dns)."
       return EXIT_USAGE
     end
@@ -128,14 +127,18 @@ module Beryl::CLI::AddDomain
       return EXIT_USAGE
     end
 
-    compute_prov_instance = Beryl::Providers.find(compute_provider).not_nil!
+    compute_prov_instance = Beryl::Adapter.for_provider(compute_provider).try(&.class.new).as?(Beryl::Adapter::Compute)
+    unless compute_prov_instance
+      STDERR.puts "beryl : `#{compute_provider}` n'héberge pas de serveurs (pas de capability :compute)."
+      return EXIT_USAGE
+    end
 
     if dry_run
       STDERR.puts
       STDERR.puts "DRY-RUN : actions `beryl add-domain #{account}/#{domain_name}` prévues :"
       STDERR.puts "  - DNS provider    : #{dns_provider}"
       STDERR.puts "  - Compute provider : #{compute_provider}"
-      STDERR.puts "  - Sélection SSH key côté #{compute_provider} (appel API `list_ssh_keys`)"
+      STDERR.puts "  - Sélection SSH key côté #{compute_provider} (appel API `ssh_keys`)"
       STDERR.puts "  - Écriture du fichier : #{domain_yml}"
       STDERR.puts
       STDERR.puts "DRY-RUN : aucune action exécutée, aucune API appelée."
@@ -184,8 +187,7 @@ module Beryl::CLI::AddDomain
     return flag if flag
     # Filtre les providers DNS-capable parmi les configurés
     dns_capable = configured.select do |p|
-      prov = Beryl::Providers.find(p)
-      prov && prov.capable_of?(:dns)
+      Beryl::Adapter.provider_capabilities(p).includes?(:dns)
     end
     case dns_capable.size
     when 0
@@ -209,8 +211,7 @@ module Beryl::CLI::AddDomain
   private def self.resolve_compute_provider(flag : String?, configured : Array(String), dns_provider : String, non_interactive : Bool) : String?
     return flag if flag
     compute_capable = configured.select do |p|
-      prov = Beryl::Providers.find(p)
-      prov && prov.capable_of?(:compute)
+      Beryl::Adapter.provider_capabilities(p).includes?(:compute)
     end
     return if compute_capable.empty?
     # S'il y a un seul compute-capable, auto.
@@ -239,13 +240,13 @@ module Beryl::CLI::AddDomain
   # init.cr). Peut retourner nil si l'utilisateur annule ou si l'API
   # provider est indisponible.
   private def self.select_ssh_key(
-    provider : Beryl::Provider,
+    provider : Beryl::Adapter::Compute,
     ssh_key_name_flag : String?,
     admin_key_flag : String?,
     non_interactive : Bool,
   ) : NamedTuple(provider_key_id: String, admin_key_content: String)?
     begin
-      remote_keys = provider.list_ssh_keys
+      remote_keys = provider.guard { provider.ssh_keys }
     rescue ex
       STDERR.puts "beryl : impossible de lister les clés SSH chez #{provider.display_name} : #{ex.message}"
       return
@@ -270,7 +271,7 @@ module Beryl::CLI::AddDomain
                auto = matches.select { |m| !m[:local].nil? }
                case auto.size
                when 1
-                 STDERR.puts "[beryl add-domain] 3 Clé #{provider.name} : #{auto.first[:remote].name} ↔ #{auto.first[:local]}"
+                 STDERR.puts "[beryl add-domain] 3 Clé #{provider.provider_name} : #{auto.first[:remote].name} ↔ #{auto.first[:local]}"
                  auto.first
                when 0
                  raise Beryl::CLI::AccountUtils::Aborted.new if non_interactive
@@ -316,7 +317,7 @@ module Beryl::CLI::AddDomain
   private def self.render_domain_yaml(
     dns_provider : String,
     provider : String,
-    compute_prov : Beryl::Provider,
+    compute_prov : Beryl::Adapter::Compute,
     provider_key_id : String,
     admin_key : String,
   ) : String
@@ -331,9 +332,9 @@ module Beryl::CLI::AddDomain
       io << "dns_provider: " << dns_provider << '\n'
       io << "provider: " << provider << "\n\n"
 
-      fragment = compute_prov.ssh_key_yaml_fragment(provider_key_id)
-      io << compute_prov.name << ":\n"
-      fragment.each do |k, v|
+      settings = compute_prov.ssh_key_settings(provider_key_id)
+      io << compute_prov.provider_name << ":\n" unless settings.empty?
+      settings.each do |k, v|
         case v
         when String
           io << "  " << k << ": " << v << '\n'

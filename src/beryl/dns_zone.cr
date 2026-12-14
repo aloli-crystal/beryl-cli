@@ -12,7 +12,7 @@ module Beryl
   # validation des valeurs par type, comparaison, lecture et écriture d'un
   # fichier de zone (RFC 1035), différence entre l'état d'une zone et l'état
   # voulu. Tout est PUR : les appels d'API vivent chez les fournisseurs
-  # (`Beryl::DnsProvider`).
+  # (`Beryl::Adapter::Dns`).
   #
   # L'unité de travail est le RRSET : toutes les valeurs d'un couple
   # (nom, type). Gandi LiveDNS raisonne ainsi nativement ; chez OVH, un rrset

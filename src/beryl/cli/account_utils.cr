@@ -1,4 +1,4 @@
-require "../providers"
+require "../adapters"
 require "../config"
 
 # Helpers partagés entre `beryl init`, `beryl add-provider`, `beryl
@@ -72,10 +72,10 @@ module Beryl::CLI::AccountUtils
     nil
   end
 
-  # Liste des fournisseurs implémentés dans ce build de beryl.
-  # Utilisé par `beryl init` et `add-provider` pour guider le prompt.
-  def self.implemented_providers : Array(Beryl::Provider)
-    Beryl::Providers.all.select(&.implemented?)
+  # Hébergeurs de ce build : l'adaptateur principal de chacun, trié par
+  # nom. Utilisé par `beryl init` et `add-provider` pour guider le prompt.
+  def self.implemented_providers : Array(Beryl::Adapter::Abstract)
+    Beryl::Adapter.provider_names.compact_map { |n| Beryl::Adapter.for_provider(n) }
   end
 
   # Liste des fournisseurs configurés pour une société (présents
@@ -126,9 +126,9 @@ module Beryl::CLI::AccountUtils
   #   2. les variables d'environnement du shell courant
   # Factorisé ici pour que tous les flux credentials (OVH, Scaleway,
   # Gandi…) partagent le même mécanisme.
-  def self.collect_pre_existing(provider : Beryl::Provider, current_file : Hash(String, String)) : Hash(String, String)
+  def self.collect_pre_existing(provider : Beryl::Adapter::Abstract, current_file : Hash(String, String)) : Hash(String, String)
     result = {} of String => String
-    provider.credentials_env_vars.each do |var|
+    provider.credentials.each do |var|
       if current_file.has_key?(var.name) && !current_file[var.name].empty?
         result[var.name] = current_file[var.name]
       elsif (shell_val = ENV[var.name]?) && !shell_val.empty?
@@ -142,30 +142,29 @@ module Beryl::CLI::AccountUtils
   # pour une société. Utilisé par `beryl add-provider` et indirectement
   # par `beryl init` (qui enchaîne add-provider). Applicable à
   # n'importe quel provider : la sémantique vient de
-  # `provider.credentials_env_vars` + du hook
-  # `provider.bootstrap_credentials_if_needed`.
+  # `provider.credentials` + du hook `provider.bootstrap_credentials`.
   #
   # Étapes :
   #   0. Détecter les credentials déjà en mémoire (fichier + shell).
   #      Si présents et interactif, demander à l'utilisateur s'il
   #      veut les réutiliser ou en générer/saisir de nouveaux.
   #   1-4. Récupération classique (fichier → shell → défaut → prompt).
-  #   5. Hook `bootstrap_credentials_if_needed` (OVH : génère la CK).
+  #   5. Hook `bootstrap_credentials` (OVH : génère la CK).
   #   6. Vérif des vars requises.
   #   7. Persist .env.yml + apply to ENV.
   #
   # Retourne true si tout s'est bien passé, false sinon (avec message
   # d'erreur déjà émis sur STDERR).
   def self.ensure_credentials(
-    provider : Beryl::Provider,
+    provider : Beryl::Adapter::Abstract,
     account : String,
     env_file : Beryl::Config::EnvFile,
     env_path : String,
     non_interactive : Bool,
     regen_credentials : Bool,
   ) : Bool
-    required = provider.credentials_env_vars.reject(&.optional)
-    current = env_file.for_account_provider(account, provider.name).dup
+    required = provider.credentials.reject(&.optional)
+    current = env_file.for_account_provider(account, provider.provider_name).dup
     regen = regen_credentials
     picked_up_from_shell = [] of String
     prompted = [] of String
@@ -174,8 +173,8 @@ module Beryl::CLI::AccountUtils
     # Étape 0 : détecter pré-existants, demander si utiliser/regen.
     pre_existing = collect_pre_existing(provider, current)
     if !pre_existing.empty? && !non_interactive && !regen
-      STDERR.puts "[beryl] J'ai trouvé des credentials existants pour `#{provider.name}` dans la société `#{account}` :"
-      provider.credentials_env_vars.each do |var|
+      STDERR.puts "[beryl] J'ai trouvé des credentials existants pour `#{provider.provider_name}` dans la société `#{account}` :"
+      provider.credentials.each do |var|
         next unless pre_existing.has_key?(var.name)
         value = pre_existing[var.name]
         display = var.secret ? mask_secret(value) : value
@@ -200,7 +199,7 @@ module Beryl::CLI::AccountUtils
     end
 
     # Étapes 1-4 : fichier → shell → défaut → prompt.
-    provider.credentials_env_vars.each do |var|
+    provider.credentials.each do |var|
       if current.has_key?(var.name) && !current[var.name].empty?
         kept_from_file << var.name
         next
@@ -218,8 +217,8 @@ module Beryl::CLI::AccountUtils
       end
       next if non_interactive
       if prompted.empty? && picked_up_from_shell.empty?
-        STDERR.puts "       Aide : #{provider.credentials_help_url}"
-        if details = provider.credentials_help_details
+        provider.help_url.try { |url| STDERR.puts "       Aide : #{url}" }
+        if details = provider.help_details
           details.each_line { |line| STDERR.puts "       #{line}" }
         end
       end
@@ -238,7 +237,7 @@ module Beryl::CLI::AccountUtils
 
     unless kept_from_file.empty?
       STDERR.puts "[beryl] Variables conservées :"
-      provider.credentials_env_vars.each do |var|
+      provider.credentials.each do |var|
         next unless kept_from_file.includes?(var.name)
         value = current[var.name]
         display = var.secret ? mask_secret(value) : value
@@ -248,7 +247,7 @@ module Beryl::CLI::AccountUtils
 
     # Étape 5 : hook provider (génération auto, ex: OVH CK).
     begin
-      current = provider.bootstrap_credentials_if_needed(
+      current = provider.bootstrap_credentials(
         current,
         force_regen: regen,
         interactive: !non_interactive,
@@ -266,9 +265,9 @@ module Beryl::CLI::AccountUtils
     end
 
     # Étape 7 : persist + apply ENV.
-    env_file.set_account_provider(account, provider.name, current)
+    env_file.set_account_provider(account, provider.provider_name, current)
     env_file.save
-    env_file.apply_to_env(account, provider.name, overwrite: true)
+    env_file.apply_to_env(account, provider.provider_name, overwrite: true)
 
     unless provider.available?
       STDERR.puts "beryl : credentials posés mais #{provider.display_name} se déclare indisponible. Vérifiez #{env_path}."

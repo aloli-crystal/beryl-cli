@@ -3,13 +3,15 @@ require "./option_errors"
 require "./scope"
 require "yaml-tidy"
 require "../i18n"
+require "../config/inventory_migration"
 
 module Beryl::CLI
   # `beryl fmt [host|société|domaine] [--check]` : normalise les fichiers de
   # config beryl — `*.host.yml`, `_default.yml`, `*.domain.yml`,
   # `_account.yml` : clés triées alpha (récursif) ET éléments des listes en bloc
   # (`- …`, yaml-tidy >= 0.1.5), commentaires préservés ; un
-  # `*.host.yml` reçoit en plus son FQDN en 1ʳᵉ ligne.
+  # `*.host.yml` reçoit en plus son FQDN en 1ʳᵉ ligne, et son inventaire
+  # rangé dans `inventory:` (`Config::InventoryMigration`).
   #
   # NE TOUCHE PAS aux secrets (`.env*`, `*.sample`). N'a PAS besoin du coffre :
   # c'est de la lecture/écriture de fichiers, aucune résolution de config.
@@ -45,7 +47,7 @@ module Beryl::CLI
       changed = 0
       files.sort.each do |path|
         before = File.read(path)
-        after = YamlTidy.tidy(before, header: host_fqdn(path))
+        after = normalize(path, before)
         next if before == after
         changed += 1
         label = path.lchop("#{config_root}/")
@@ -73,7 +75,15 @@ module Beryl::CLI
     # triées alpha à tous les niveaux, FQDN en tête d'un host.yml) : toute
     # commande qui écrit un host.yml, un _default.yml… passe par ici.
     def self.write(path : String, content : String) : Nil
-      File.write(path, YamlTidy.tidy(content, header: host_fqdn(path)))
+      File.write(path, normalize(path, content))
+    end
+
+    # Contenu rangé : inventaire d'une fiche d'hôte migré vers `inventory:`,
+    # puis clés triées et FQDN en tête.
+    def self.normalize(path : String, content : String) : String
+      fqdn = host_fqdn(path)
+      content = Beryl::Config::InventoryMigration.migrate(content) if path.ends_with?(".host.yml")
+      YamlTidy.tidy(content, header: fqdn)
     end
 
     def self.config_files(config_root : String) : Array(String)

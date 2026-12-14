@@ -3,10 +3,10 @@ require "./scope"
 require "./option_errors"
 require "./fmt"
 require "./config_git"
+require "./adapter_scope"
 require "../apply"
 require "../freebsd_release" # RELEASE FreeBSD disponibles en amont (--freebsd)
 require "./apply"            # Beryl::CLI::Apply.recipes_search_path (paquets gérés par recettes)
-require "./machine_kind"
 require "../vrack_plan"
 require "../ssh_config"
 require "../ipv6_plan"
@@ -58,7 +58,7 @@ module Beryl::CLI
                    "        beryl info --versions [--all-pkgs] [société|domaine]   (matrice serveurs × paquets, live)\n" \
                    "        beryl info --updates [société|domaine]                 (versions dispo vs installées, recettes)\n" \
                    "        beryl info --freebsd                                   (dernières RELEASE FreeBSD en amont, ex. 15.1)\n" \
-                   "        beryl info --refresh [société|domaine]                 (MAJ specs via API OVH)\n" \
+                   "        beryl info --refresh [société|domaine]                 (MAJ fiches via l'API de l'hébergeur)\n" \
                    "        beryl info --ovh-network <portée>                       (réponses brutes réseau de l'API OVH, lecture seule)"
         p.on("--usage", I18n.t("info.option.usage")) { usage = true }
         p.on("--system-ssh", I18n.t("info.option.system-ssh")) { system_ssh = true }
@@ -136,7 +136,7 @@ module Beryl::CLI
         [
           h.short_name,
           h.role || "—",
-          h.ovh_commercial_name || "—",
+          h.inventory.commercial_range || "—",
           hw ? "#{hw.cores}c/#{hw.threads}t" : "(non scanné)",
           hw ? "#{hw.ram_gb} Go" : "—",
           hw ? (hw.disks.empty? ? "—" : hw.disks.join(" + ")) : "—",
@@ -172,12 +172,12 @@ module Beryl::CLI
       puts "host:           #{host.fqdn}"
       puts "rôle:           #{host.role || "—"}"
       puts "provider:       #{host.provider || "—"}"
-      puts "service_name:   #{host.ovh_service_name || host.scaleway_server_id || "—"}"
-      puts "gamme:          #{host.ovh_commercial_name || "—"}"
-      puts "baie (rack):    #{host.ovh_rack || "—"}"
-      puts "prix/mois:      #{host.ovh_price ? "#{host.ovh_price} €" : "—"}"
-      puts "ipv4 publique:  #{host.ovh_ipv4 || "—"}"
-      puts "ipv6 publique:  #{host.ovh_ipv6 || "—"}"
+      puts "référence:      #{Beryl::CLI::AdapterScope.ref_value(host) || "—"}"
+      puts "gamme:          #{host.inventory.commercial_range || "—"}"
+      puts "baie (rack):    #{host.inventory.rack || "—"}"
+      puts "prix/mois:      #{host.inventory.price || "—"}"
+      puts "ipv4 publique:  #{host.inventory.ipv4 || "—"}"
+      puts "ipv6 publique:  #{host.inventory.ipv6 || "—"}"
       puts "ip vRack:       #{host.vrack_ip || "—"}"
       os_line = live_os ? "#{live_os} (live)" : host.os
       if live_os
@@ -699,7 +699,7 @@ module Beryl::CLI
       end
       hosts.group_by(&.account_name).each do |account, group|
         group.first.apply_all_credentials_to_env!
-        ovh = Beryl::Providers::Ovh.new
+        ovh = Beryl::Adapter::Ovh.new
         unless ovh.available?
           puts "⚠ #{account} : credentials OVH absents — #{group.size} serveur(s) ignoré(s)."
           next
@@ -707,8 +707,8 @@ module Beryl::CLI
         group.each do |h|
           sn = h.ovh_service_name.not_nil!
           raw = ovh.network_raw(sn)
-          puts "═══ #{h.short_name} — #{sn}#{h.ovh_rack ? " — baie #{h.ovh_rack}" : ""}"
-          puts "fiche : ipv6 #{h.ovh_ipv6 || "—"}, passerelle #{h.ovh_ipv6_gateway || "—"}"
+          puts "═══ #{h.short_name} — #{sn}#{h.inventory.rack ? " — baie #{h.inventory.rack}" : ""}"
+          puts "fiche : ipv6 #{h.inventory.ipv6 || "—"}, passerelle #{h.inventory.ipv6_gateway || "—"}"
           puts "GET /dedicated/server/#{sn}/ips :"
           puts raw[:ips].try(&.to_pretty_json) || "  (erreur API)"
           puts "GET /dedicated/server/#{sn}/specifications/network :"
@@ -719,96 +719,140 @@ module Beryl::CLI
       EXIT_OK
     end
 
-    private def self.refresh_metadata(root : Beryl::Config::Root, scope : String?, no_commit : Bool = false) : Int32
-      ovh_targets = scoped_hosts(root, scope).reject(&.virtual).select { |h| h.provider == "ovh" }
-      vps, ovh_targets = ovh_targets.partition(&.vps?)
-      vps.each { |h| puts "  ⚠ #{h.short_name} : VPS (kind: vps) — métadonnées « serveur dédié » non applicables, ignoré." }
-      if ovh_targets.empty?
-        puts "Aucun host OVH dans le périmètre #{scope || "(tous)"}."
+    # Inventaire d'un serveur selon son hébergeur, écrit par `--refresh`.
+    # `ref` : référence trouvée par l'IP, à écrire dans la fiche ; nil si la
+    # fiche la donnait déjà.
+    record Refreshed, inventory : Beryl::Adapter::Inventory, ref : Beryl::Adapter::ServerRef?
+
+    # `--refresh [portée]` : pour chaque serveur de la portée, l'inventaire
+    # que donne l'API de son hébergeur (gamme, baie, adresses, prix,
+    # matériel), écrit dans sa fiche puis commité. Aucun SSH, aucune
+    # modification du serveur. Fiche sans référence chez l'hébergeur : le
+    # serveur est cherché par l'IP de son nom (`find_by_ip`), et la
+    # référence trouvée est écrite. `fresh` et `resolve_ip` : specs.
+    def self.refresh_metadata(
+      root : Beryl::Config::Root,
+      scope : String?,
+      no_commit : Bool = false,
+      fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
+      resolve_ip : Proc(String, String?) = ->(name : String) { Beryl::CLI::Scan.resolve_host_ipv4(name) },
+    ) : Int32
+      targets = scoped_hosts(root, scope).reject(&.virtual).select do |h|
+        Beryl::CLI::AdapterScope.capable?(h, "inventory") ||
+          Beryl::CLI::AdapterScope.capable?(h, "find_by_ip", needs_ref: false)
+      end
+      if targets.empty?
+        puts I18n.t("info.refresh.none", scope: scope || I18n.t("info.refresh.all"))
         return EXIT_OK
       end
 
       ok = 0
-      ovh_targets.group_by(&.account_name).each do |account, hosts|
-        hosts.first.apply_all_credentials_to_env!
-        ovh = Beryl::Providers::Ovh.new
-        unless ovh.available?
-          puts "⚠ #{account} : credentials OVH absents — #{hosts.size} host(s) ignoré(s)."
+      # Par compte (un dépôt de configuration chacun) : fiches récrites, et
+      # noms courts de celles que CE passage a modifiées.
+      written = Hash(String?, Array(String)).new { |hash, k| hash[k] = [] of String }
+      changed = Hash(String?, Array(String)).new { |hash, k| hash[k] = [] of String }
+      warned = Set({String?, String}).new
+      Beryl::CLI::AdapterScope.each_server(root, targets, fresh) do |server|
+        h = server.host
+        unless server.adapter.available?
+          if warned.add?({h.account_name, server.adapter.name})
+            puts I18n.t("info.refresh.no_credentials", account: h.account_name.to_s, provider: server.adapter.display_name)
+          end
           next
         end
-        puts "société #{account} : index des serveurs OVH (API)…"
-        index = ovh.ip_to_service_index
-        written = [] of String           # fiches récrites (git ne commite que celles qui diffèrent du dernier commit)
-        changed = [] of {String, String} # {chemin, nom court} des fiches modifiées par CE passage
-        hosts.each do |h|
-          sn = h.ovh_service_name
-          if sn.nil?
-            ip = Beryl::CLI::Scan.resolve_host_ipv4(h.ssh_host)
-            sn = ip ? index[ip]? : nil
-          end
-          unless sn
-            puts "  ⚠ #{h.short_name} : service_name introuvable (DNS/IP) — ignoré."
-            next
-          end
-          detail = ovh.server_detail(sn)
-          hw = ovh.server_hardware(sn)
-          price = ovh.monthly_price(sn)
-          # IPv6 : le bloc ROUTÉ selon l'API OVH (<bloc>::1). Jamais l'AAAA du
-          # DNS : un AAAA ancien (serveur précédent du même nom) se recopiait
-          # dans la fiche, puis dans le serveur et le DNS (boucle, vu sur ke).
-          ipv6_block = ovh.ipv6_block(sn)
-          ipv6 = ipv6_block.try { |b| Beryl::Providers::Ovh.host_ipv6(b) }
-          ipv6_gateway = ovh.ipv6_gateway(sn)
-          path = h.node.source_path
-          before = File.read(path)
-          content = before
-          content = upsert_block(content, "ovh",
-            ovh_block(sn, detail[:commercial], detail[:rack], detail[:ipv4], ipv6, price, ipv6_gateway, detail[:datacenter], ipv6_block))
-          content = upsert_block(content, "hardware", hardware_block(hw)) if hw
-          Beryl::CLI::Fmt.write(path, content)
-          written << path
-          changed << {path, h.short_name} if File.read(path) != before
-          ok += 1
-          puts "  ✓ #{h.short_name} : #{detail[:commercial] || "gamme ?"}" \
-               "#{detail[:rack] ? " [#{detail[:rack]}]" : ""}#{price ? " — #{price} €/mois" : ""} — " \
-               "#{hw ? "#{hw.cores}c/#{hw.threads}t, #{hw.ram_gb} Go, #{hw.disks.size} grp disque(s)" : "specs indisponibles"}"
+        unless got = refresh_one(server, resolve_ip)
+          puts I18n.t("info.refresh.no_ref", host: h.short_name, provider: server.adapter.display_name)
+          next
         end
-        # Fiches récrites, confiées à git ensemble : il ne commite que celles qui
-        # diffèrent du dernier commit — y compris les modifications laissées par
-        # un --refresh antérieur — et dit « rien à committer » sinon. Le reste du
-        # dépôt de config n'est pas touché.
-        unless written.empty?
-          names = changed.empty? ? "fiches déjà à jour, modifications en attente" : changed.map(&.[1]).join(", ")
-          Beryl::CLI::ConfigGit.commit(written,
-            "info --refresh : fiches mises à jour par l'API OVH (#{names})", no_commit)
-        end
+        path = h.node.source_path
+        before = File.read(path)
+        content = before
+        got.ref.try { |ref| content = upsert_key(content, server.adapter.provider_name, server.adapter.as(Beryl::Adapter::Compute).ref_field, ref.value) }
+        content = upsert_block(content, "inventory", inventory_block(got.inventory))
+        got.inventory.hardware.try { |hw| content = upsert_block(content, "hardware", hardware_block(hw)) }
+        Beryl::CLI::Fmt.write(path, content)
+        written[h.account_name] << path
+        changed[h.account_name] << h.short_name if File.read(path) != before
+        ok += 1
+        puts refreshed_line(h.short_name, got.inventory)
+      rescue ex : Beryl::Adapter::Error
+        puts I18n.t("info.refresh.api_error", host: server.host.short_name, message: ex.message)
+      end
+      # Fiches récrites, confiées à git ensemble : il ne commite que celles
+      # qui diffèrent du dernier commit (modifications d'un --refresh
+      # antérieur comprises) et dit « rien à committer » sinon.
+      written.each do |account, paths|
+        names = changed[account]
+        names = names.empty? ? I18n.t("info.refresh.commit_pending") : names.join(", ")
+        Beryl::CLI::ConfigGit.commit(paths, I18n.t("info.refresh.commit", names: names), no_commit)
       end
       puts
-      puts "#{ok}/#{ovh_targets.size} host(s) rafraîchi(s). `beryl info` pour la vue d'ensemble."
+      puts I18n.t("info.refresh.summary", ok: ok, total: targets.size)
       EXIT_OK
     end
 
-    # Lignes du bloc `ovh:` (service_name + gamme + datacentre + rack + IPs + prix/mois).
-    def self.ovh_block(service_name : String, commercial : String?, rack : String?,
-                       ipv4 : String?, ipv6 : String?, price : String?,
-                       ipv6_gateway : String? = nil, datacenter : String? = nil,
-                       ipv6_block : String? = nil) : Array(String)
-      # Clés par ordre alphabétique, comme `beryl fmt` : un refresh ne réordonne
-      # pas le bloc (pas de va-et-vient refresh ↔ fmt).
-      b = ["ovh:"]
-      b << "  commercial_name: #{yaml_text(commercial)}" if commercial
-      b << "  datacenter: #{yaml_text(datacenter)}" if datacenter
-      b << "  ipv4: #{ipv4}" if ipv4
-      # IPv6 TOUJOURS quotée : pleine de `:` (et parfois finissant par `::`) →
-      # YAML la mal-parserait sans guillemets.
-      b << %(  ipv6: "#{ipv6}") if ipv6
-      # Bloc routé par OVH (contrôle « IPv6 hors du bloc » de `beryl info`).
-      b << %(  ipv6_block: "#{ipv6_block}") if ipv6_block
-      # Passerelle IPv6 d'OVH (netif-ipv6 : `{{ public_ip6_gateway }}`), quotée aussi.
-      b << %(  ipv6_gateway: "#{ipv6_gateway}") if ipv6_gateway
-      b << "  price_eur: #{price}" if price
-      b << "  rack: #{yaml_text(rack)}" if rack
-      b << "  service_name: #{yaml_text(service_name)}"
+    # Référence du serveur (fiche, sinon recherche par l'IP de son nom) et
+    # son inventaire. nil si l'hébergeur ne le trouve pas.
+    private def self.refresh_one(server : Beryl::Server, resolve_ip : Proc(String, String?)) : Refreshed?
+      if server.ref?
+        return Refreshed.new(server.inventory, nil)
+      end
+      return unless server.supports?("find_by_ip")
+      ip = resolve_ip.call(server.host.ssh_host) || return
+      compute = server.adapter.as(Beryl::Adapter::Compute)
+      ref = server.adapter.guard { compute.find_by_ip(ip) } || return
+      Refreshed.new(server.with_ref(ref.value).inventory, ref)
+    end
+
+    # Ligne de compte rendu d'un serveur rafraîchi. Pur.
+    def self.refreshed_line(name : String, inv : Beryl::Adapter::Inventory) : String
+      range = inv.commercial_range || I18n.t("info.refresh.range_unknown")
+      rack = inv.rack.try { |r| " [#{r}]" }     # i18n: format
+      price = inv.price.try { |pr| " — #{pr}" } # i18n: format
+      specs = inv.hardware.try { |hw| I18n.t("info.refresh.specs", cores: hw.cores, threads: hw.threads, ram: hw.ram_gb, disks: hw.disks.size) } ||
+              I18n.t("info.refresh.no_specs")
+      I18n.t("info.refresh.done", host: name, range: range, rack: rack.to_s, price: price.to_s, specs: specs)
+    end
+
+    # Pose `key: value` dans le bloc top-level `block:`, en gardant ses
+    # autres clés (remplace la ligne si la clé y est déjà) ; crée le bloc
+    # s'il est absent.
+    def self.upsert_key(content : String, block : String, key : String, value : String) : String
+      lines = content.split('\n')
+      line = "  #{key}: #{yaml_text(value)}"
+      start = lines.index { |l| l.rstrip == "#{block}:" }
+      return upsert_block(content, block, ["#{block}:", line]) unless start
+      i = start + 1
+      while i < lines.size && lines[i].starts_with?(" ")
+        if lines[i].starts_with?("  #{key}:")
+          lines[i] = line
+          return lines.join('\n')
+        end
+        i += 1
+      end
+      lines.insert(start + 1, line)
+      lines.join('\n')
+    end
+
+    # Lignes du bloc neutre `inventory:`, quel que soit l'hébergeur. Clés par
+    # ordre alphabétique, comme `beryl fmt` : un refresh ne réordonne pas le
+    # bloc. Un champ inconnu de l'hébergeur n'est pas écrit.
+    def self.inventory_block(inv : Beryl::Adapter::Inventory) : Array(String)
+      b = ["inventory:"]
+      inv.commercial_range.try { |v| b << "  commercial_range: #{yaml_text(v)}" }
+      inv.datacenter.try { |v| b << "  datacenter: #{yaml_text(v)}" }
+      inv.ipv4.try { |v| b << "  ipv4: #{v}" }
+      # IPv6 TOUJOURS quotées : pleines de `:` (et parfois finissant par `::`),
+      # YAML les lirait mal sans guillemets.
+      inv.ipv6.try { |v| b << %(  ipv6: "#{v}") }
+      inv.ipv6_block.try { |v| b << %(  ipv6_block: "#{v}") }
+      inv.ipv6_gateway.try { |v| b << %(  ipv6_gateway: "#{v}") }
+      if pr = inv.price
+        b << "  price:" << "    amount: #{"%.2f" % pr.amount}"
+        pr.currency.try { |c| b << "    currency: #{yaml_text(c)}" }
+        b << "    period_months: #{pr.period_months}"
+      end
+      inv.rack.try { |v| b << "  rack: #{yaml_text(v)}" }
       b
     end
 
@@ -883,7 +927,7 @@ module Beryl::CLI
 
         cores = hosts.sum { |h| h.hardware.try(&.cores) || 0 }
         ram = hosts.sum { |h| h.hardware.try(&.ram_gb) || 0 }
-        price = hosts.sum { |h| h.ovh_price.try(&.to_f?) || 0.0 }
+        price = hosts.sum { |h| h.inventory.price.try(&.monthly) || 0.0 }
         io << "== Synthèse\n\n[cols=\"1,>1\",frame=ends,grid=rows]\n|===\n"
         io << "| Serveurs | #{hosts.size}\n"
         io << "| Cœurs (vCPU) | #{cores}\n"
@@ -898,18 +942,18 @@ module Beryl::CLI
           hw = h.hardware
           # « Nom commercial » = la gamme SEULE (ex. RISE-1), sans le CPU qui
           # suit après `|` (redondant avec la colonne CPU).
-          gamme = (h.ovh_commercial_name || "—").split('|').first.strip
+          gamme = (h.inventory.commercial_range || "—").split('|').first.strip
           cells = [
             h.short_name,
             h.role || "—",
             gamme,
-            h.ovh_datacenter_label || "—",
-            h.ovh_rack || "—",
+            h.inventory.datacenter.try(&.upcase) || "—",
+            h.inventory.rack || "—",
             hw ? "#{hw.cpu} (#{hw.cores}c/#{hw.threads}t)" : "—",
             hw ? "#{hw.ram_gb} Go" : "—",
             # Un groupe de disques par LIGNE (`+` = saut de ligne AsciiDoc).
             (hw && !hw.disks.empty?) ? hw.disks.join(" +\n") : "—",
-            h.ovh_price ? "#{h.ovh_price} €" : "—",
+            h.inventory.price.try(&.to_s) || "—",
           ]
           io << "| " << cells.map { |c| esc.call(c) }.join(" | ") << '\n'
         end
@@ -919,7 +963,7 @@ module Beryl::CLI
         # perte simultanée → à éviter pour des serveurs redondants).
         racks = Hash(String, Array(String)).new
         hosts.each do |h|
-          if r = h.ovh_rack
+          if r = h.inventory.rack
             (racks[r] ||= [] of String) << h.short_name
           end
         end
@@ -934,14 +978,15 @@ module Beryl::CLI
           io << "====\n\n"
         end
 
-        net_hosts = hosts.select { |h| h.ovh_service_name || h.ovh_ipv4 || h.ovh_ipv6 || h.vrack_ip }
+        net_hosts = hosts.select { |h| Beryl::CLI::AdapterScope.ref_value(h) || h.inventory.ipv4 || h.inventory.ipv6 || h.vrack_ip }
         unless net_hosts.empty?
-          # « Nom OVH » : `ovh.service_name` (ns….eu), le nom du serveur dans le
-          # manager et les tickets OVH, distinct du FQDN.
+          # « Référence » : celle du serveur chez son hébergeur (OVH :
+          # `ovh.service_name`, ns….eu, le nom des tickets ; Scaleway : UUID…),
+          # distincte du FQDN.
           io << "== Réseau\n\n[options=\"header\",cols=\"2,3,2,3,2,2\"]\n|===\n"
-          io << "| Host | Nom OVH | IPv4 publique | IPv6 publique | vRack | Accès SSH\n\n"
+          io << "| Host | Référence | IPv4 publique | IPv6 publique | vRack | Accès SSH\n\n"
           net_hosts.each do |h|
-            io << "| #{h.short_name} | #{esc.call(h.ovh_service_name || "—")} | #{h.ovh_ipv4 || "—"} | #{h.ovh_ipv6 || "—"} "
+            io << "| #{h.short_name} | #{esc.call(Beryl::CLI::AdapterScope.ref_value(h) || "—")} | #{h.inventory.ipv4 || "—"} | #{h.inventory.ipv6 || "—"} "
             io << "| #{h.vrack_ip || "—"} | #{esc.call(adoc_role(h))}\n"
           end
           io << "|===\n\n"
@@ -1134,7 +1179,7 @@ module Beryl::CLI
 
         cores = hosts.sum { |h| h.hardware.try(&.cores) || 0 }
         ram = hosts.sum { |h| h.hardware.try(&.ram_gb) || 0 }
-        price = hosts.sum { |h| h.ovh_price.try(&.to_f?) || 0.0 }
+        price = hosts.sum { |h| h.inventory.price.try(&.monthly) || 0.0 }
         io << "<h2>Synthèse</h2>\n<table class=\"kv\">\n"
         io << "<tr><th>Serveurs</th><td>#{hosts.size}</td></tr>\n"
         io << "<tr><th>Cœurs (vCPU)</th><td>#{cores}</td></tr>\n"
@@ -1142,7 +1187,7 @@ module Beryl::CLI
         io << "<tr><th>Coût mensuel <em>(prix connus)</em></th><td>#{"%.2f" % price} €</td></tr>\n</table>\n"
 
         racks = Hash(String, Array(String)).new
-        hosts.each { |h| (racks[h.ovh_rack.not_nil!] ||= [] of String) << h.short_name if h.ovh_rack }
+        hosts.each { |h| (racks[h.inventory.rack.not_nil!] ||= [] of String) << h.short_name if h.inventory.rack }
         shared = racks.select { |_, v| v.size >= 2 }
         unless shared.empty?
           io << "<div class=\"warn\"><strong>Serveurs CO-LOCALISÉS</strong> (même baie → une panne de baie les perd ensemble) :\n<ul>\n"
@@ -1155,32 +1200,32 @@ module Beryl::CLI
         io << "</tr></thead>\n<tbody>\n"
         hosts.each do |h|
           hw = h.hardware
-          gamme = (h.ovh_commercial_name || "—").split('|').first.strip
+          gamme = (h.inventory.commercial_range || "—").split('|').first.strip
           io << "<tr>"
           io << "<td><a href=\"#{hesc(h.short_name)}.html\">#{hesc(h.short_name)}</a></td>"
           io << "<td>#{hesc(h.role || "—")}</td>"
           io << "<td>#{hesc(gamme)}</td>"
-          io << "<td>#{hesc(h.ovh_datacenter_label || "—")}</td>"
-          io << "<td>#{hesc(h.ovh_rack || "—")}</td>"
+          io << "<td>#{hesc(h.inventory.datacenter.try(&.upcase) || "—")}</td>"
+          io << "<td>#{hesc(h.inventory.rack || "—")}</td>"
           io << "<td>#{hesc(hw.try(&.cpu) || "—")}</td>"
           io << "<td data-sort=\"#{hw.try(&.cores) || 0}\">#{hw ? "#{hw.cores}c/#{hw.threads}t" : "—"}</td>"
           io << "<td data-sort=\"#{hw.try(&.ram_gb) || 0}\">#{hw ? "#{hw.ram_gb} Go" : "—"}</td>"
           io << "<td>#{hw && !hw.disks.empty? ? hesc(hw.disks.join(" / ")) : "—"}</td>"
-          io << "<td data-sort=\"#{h.ovh_price.try(&.to_f?) || 0.0}\">#{(p = h.ovh_price) ? "#{hesc(p)} €" : "—"}</td>"
+          io << "<td data-sort=\"#{h.inventory.price.try(&.monthly) || 0.0}\">#{(p = h.inventory.price) ? hesc(p.to_s) : "—"}</td>"
           io << "</tr>\n"
         end
         io << "</tbody></table>\n"
 
-        net_hosts = hosts.select { |h| h.ovh_service_name || h.ovh_ipv4 || h.ovh_ipv6 || h.vrack_ip }
+        net_hosts = hosts.select { |h| Beryl::CLI::AdapterScope.ref_value(h) || h.inventory.ipv4 || h.inventory.ipv6 || h.vrack_ip }
         unless net_hosts.empty?
           io << "<h2>Réseau</h2>\n<table class=\"sortable\">\n<thead><tr>"
-          ["Host", "Nom OVH", "IPv4 publique", "IPv6 publique", "vRack", "Accès SSH"].each { |th| io << "<th>#{hesc(th)}</th>" }
+          ["Host", "Référence", "IPv4 publique", "IPv6 publique", "vRack", "Accès SSH"].each { |th| io << "<th>#{hesc(th)}</th>" }
           io << "</tr></thead>\n<tbody>\n"
           net_hosts.each do |h|
             io << "<tr><td><a href=\"#{hesc(h.short_name)}.html\">#{hesc(h.short_name)}</a></td>"
-            io << "<td>#{hesc(h.ovh_service_name || "—")}</td>"
-            io << "<td data-sort=\"#{ipv4_sort_key(h.ovh_ipv4)}\">#{hesc(h.ovh_ipv4 || "—")}</td>"
-            io << "<td data-sort=\"#{ipv6_sort_key(h.ovh_ipv6)}\">#{hesc(h.ovh_ipv6 || "—")}</td>"
+            io << "<td>#{hesc(Beryl::CLI::AdapterScope.ref_value(h) || "—")}</td>"
+            io << "<td data-sort=\"#{ipv4_sort_key(h.inventory.ipv4)}\">#{hesc(h.inventory.ipv4 || "—")}</td>"
+            io << "<td data-sort=\"#{ipv6_sort_key(h.inventory.ipv6)}\">#{hesc(h.inventory.ipv6 || "—")}</td>"
             io << "<td data-sort=\"#{ipv4_sort_key(h.vrack_ip)}\">#{hesc(h.vrack_ip || "—")}</td><td>#{hesc(adoc_role(h))}</td></tr>\n"
           end
           io << "</tbody></table>\n"
@@ -1248,14 +1293,14 @@ module Beryl::CLI
         io << "<h1>#{hesc(host.fqdn)}</h1>\n<table class=\"kv\">\n"
         kv = ->(k : String, v : String) { io << "<tr><th>#{hesc(k)}</th><td>#{hesc(v)}</td></tr>\n" }
         kv.call("Provider", host.provider || "—")
-        kv.call("Service OVH", host.ovh_service_name || "—")
-        kv.call("Nom commercial", host.ovh_commercial_name || "—")
-        kv.call("Datacentre", host.ovh_datacenter_label || "—")
-        kv.call("Baie (rack)", host.ovh_rack || "—")
-        price = host.ovh_price
-        kv.call("Prix/mois", price ? "#{price} €" : "—")
-        kv.call("IPv4 publique", host.ovh_ipv4 || "—")
-        kv.call("IPv6 publique", host.ovh_ipv6 || "—")
+        kv.call("Référence", Beryl::CLI::AdapterScope.ref_value(host) || "—")
+        kv.call("Nom commercial", host.inventory.commercial_range || "—")
+        kv.call("Datacentre", host.inventory.datacenter.try(&.upcase) || "—")
+        kv.call("Baie (rack)", host.inventory.rack || "—")
+        price = host.inventory.price
+        kv.call("Prix/mois", price.try(&.to_s) || "—")
+        kv.call("IPv4 publique", host.inventory.ipv4 || "—")
+        kv.call("IPv6 publique", host.inventory.ipv6 || "—")
         kv.call("IP vRack", host.vrack_ip || "—")
         kv.call("Rôle", host.role || "—")
         kv.call("Accès réseau", adoc_role(host))

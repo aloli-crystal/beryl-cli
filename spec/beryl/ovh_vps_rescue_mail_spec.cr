@@ -15,7 +15,9 @@ private def stub_ids(transport, ids)
 end
 
 private def mail_for(transport) : Beryl::Adapter::OvhVpsRescueMail
-  Beryl::Adapter::OvhVpsRescueMail.new(Beryl::Providers::Ovh.new(build_fake_ovh_client(transport)), SERVICE)
+  vps = Beryl::Adapter::OvhVps.new
+  vps.client = build_fake_ovh_client(transport)
+  Beryl::Adapter::OvhVpsRescueMail.new(vps, SERVICE)
 end
 
 private def secret_requests(transport)

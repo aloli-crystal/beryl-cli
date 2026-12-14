@@ -57,6 +57,14 @@ module Beryl
       c.server_ref(@host) || raise Adapter::MissingRef.new(@adapter.provider_name, c.ref_field, fqdn)
     end
 
+    # Référence du serveur, ou nil si la fiche ne la donne pas (sans appel
+    # à l'API) : choix des serveurs d'une portée.
+    def ref? : Adapter::ServerRef?
+      ref
+    rescue Adapter::MissingRef | Adapter::Unsupported
+      nil
+    end
+
     # Clé SSH du rescue déclarée dans la fiche ; nil si absente.
     def rescue_key : Adapter::SshKeyRef?
       compute("rescue!").rescue_key(@host)
@@ -106,6 +114,14 @@ module Beryl
 
     # --- Facultatifs ---
 
+    def billing : Adapter::Billing
+      call("billing") { |c| c.billing(ref) }
+    end
+
+    def cancel_termination! : Nil
+      call("cancel_termination!") { |c| c.cancel_termination!(ref) }
+    end
+
     def check_rescue_key!(public_key : String) : Nil
       call("check_rescue_key!") { |c| c.check_rescue_key!(ref, public_key) }
     end
@@ -114,28 +130,64 @@ module Beryl
       call("edge_firewall") { |c| c.edge_firewall(ip) }
     end
 
-    def edge_firewall!(ip : String, enabled : Bool) : Nil
+    def edge_firewall!(ip : String, enabled : Bool) : Array(String)
       call("edge_firewall!") { |c| c.edge_firewall!(ip, enabled) }
     end
 
-    def os_install!(image : String) : Adapter::Task
-      call("os_install!") { |c| c.os_install!(ref, image) }
+    def os_images : Array(String)
+      call("os_images") { |c| c.os_images(ref) }
+    end
+
+    def os_install!(request : Adapter::OsInstall) : Adapter::Task
+      call("os_install!") { |c| c.os_install!(ref, request) }
+    end
+
+    def os_install_plan(request : Adapter::OsInstall) : Array(String)
+      call("os_install_plan") { |c| c.os_install_plan(ref, request) }
+    end
+
+    def os_install_progress : Array({String, String})
+      call("os_install_progress") { |c| c.os_install_progress(ref) }
     end
 
     def pending_task : Adapter::Task?
       call("pending_task") { |c| c.pending_task(ref) }
     end
 
+    def private_network : String?
+      call("private_network") { |c| c.private_network(ref) }
+    end
+
     def private_network_attach!(network : String) : Adapter::Task
       call("private_network_attach!") { |c| c.private_network_attach!(ref, network) }
+    end
+
+    # Réseaux privés du compte chez l'hébergeur du serveur.
+    def private_networks : Array(String)
+      call("private_networks", &.private_networks)
+    end
+
+    def provider_monitoring : Bool?
+      call("provider_monitoring") { |c| c.provider_monitoring(ref) }
     end
 
     def provider_monitoring!(enabled : Bool) : Nil
       call("provider_monitoring!") { |c| c.provider_monitoring!(ref, enabled) }
     end
 
+    # Adresses publiques déclarées par l'hébergeur ; son inventaire complet
+    # s'il n'a pas de lecture plus légère.
+    def public_addresses : Adapter::Inventory
+      return inventory unless supports?("public_addresses")
+      call("public_addresses") { |c| c.public_addresses(ref) }
+    end
+
+    def rename!(name : String) : Nil
+      call("rename!") { |c| c.rename!(ref, name) }
+    end
+
     def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
-      call("reverse_dns!") { |c| c.reverse_dns!(ip, fqdn, block) }
+      call("reverse_dns!") { |c| c.reverse_dns!(ref, ip, fqdn, block) }
     end
 
     def terminate! : Nil

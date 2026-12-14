@@ -8,8 +8,18 @@ module Beryl::Adapter
   class ApiError < Error
     getter adapter : String
 
-    def initialize(@adapter : String, detail : String?, cause : Exception? = nil)
-      super(I18n.t("adapter.api_error", adapter: @adapter, detail: detail || "?"), cause)
+    # `message` : texte d'une sous-classe ; par défaut, celui d'une erreur
+    # d'API quelconque.
+    def initialize(@adapter : String, detail : String?, cause : Exception? = nil, message : String? = nil)
+      super(message || I18n.t("adapter.api_error", adapter: @adapter, detail: detail || "?"), cause)
+    end
+  end
+
+  # L'hébergeur refuse l'appel : la clé d'API n'a pas les droits
+  # nécessaires (à régénérer, cf. `beryl add-provider --regen-credentials`).
+  class Forbidden < ApiError
+    def initialize(adapter : String, detail : String?, cause : Exception? = nil)
+      super(adapter, detail, cause, I18n.t("adapter.forbidden", adapter: adapter, detail: detail || "?"))
     end
   end
 
@@ -53,6 +63,11 @@ module Beryl::Adapter
     end
   end
 
+  # L'hébergeur ne sait pas faire ce que la fiche demande (disques d'une
+  # installation…) ; le message, déjà traduit, dit pourquoi.
+  class Refused < Error
+  end
+
   # Le rescue est démarré mais on ne peut pas y entrer (mot de passe
   # introuvable, clé locale absente des clés que l'hébergeur y pose…).
   class RescueFailed < Error
@@ -62,8 +77,9 @@ module Beryl::Adapter
   class TaskFailed < Error
     getter task : Task
 
-    def initialize(@task : Task)
-      super(I18n.t("adapter.task_failed", adapter: @task.adapter.name, id: @task.id, ref: @task.ref.value))
+    # `comment` : celui de l'hébergeur, cité tel quel s'il en donne un.
+    def initialize(@task : Task, comment : String? = nil)
+      super(comment ? I18n.t("adapter.task_failed_comment", adapter: @task.adapter.name, id: @task.id, ref: @task.ref.value, comment: comment) : I18n.t("adapter.task_failed", adapter: @task.adapter.name, id: @task.id, ref: @task.ref.value))
     end
   end
 

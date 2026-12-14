@@ -1,8 +1,8 @@
 require "./config"
 
-# Cohérence IPv6 des fiches OVH : l'adresse posée (`ovh.ipv6`, celle de
+# Cohérence IPv6 des fiches OVH : l'adresse posée (`inventory.ipv6`, celle de
 # `netif-ipv6` et de l'AAAA) doit appartenir au bloc qu'OVH route vers le
-# serveur (`ovh.ipv6_block`, lu dans l'API par `beryl info --refresh`).
+# serveur (`inventory.ipv6_block`, lu dans l'API par `beryl info --refresh`).
 # Affiché par `beryl info` à côté du plan d'adressage vRack. Une adresse hors
 # du bloc ne sort pas (vu sur ke : un ancien AAAA recopié dans la fiche).
 module Beryl::Ipv6Plan
@@ -11,8 +11,8 @@ module Beryl::Ipv6Plan
   # Problèmes, en phrases prêtes à afficher. Fiche sans bloc : pas de contrôle.
   def problems(hosts : Array(Beryl::Config::ResolvedHost)) : Array(String)
     hosts.compact_map do |h|
-      ip = h.ovh_ipv6
-      block = h.ovh_ipv6_block
+      ip = h.inventory.ipv6
+      block = h.inventory.ipv6_block
       next unless ip && block
       next if in_block?(ip, block)
       "#{h.short_name} : IPv6 #{ip} hors du bloc #{block} (OVH) — `beryl info #{h.short_name} --refresh` puis `beryl sync #{h.short_name} --apply`"

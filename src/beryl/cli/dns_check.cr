@@ -5,7 +5,7 @@ require "../i18n"
 module Beryl::CLI
   # Contrôle préalable des commandes qui (ré)installent un serveur
   # (`bootstrap`, `os-install`) : le nom complet du serveur doit déjà
-  # pointer sur son adresse publique (`ovh.ipv4`). Sans lui, la suite
+  # pointer sur son adresse publique (`inventory.ipv4`). Sans lui, la suite
   # (`beryl sync`, ssh) ne trouve pas le serveur : constaté le 4 déc. 2026
   # sur ren, réinstallé après la purge DNS des anciens serveurs.
   #
@@ -35,7 +35,7 @@ module Beryl::CLI
     # contrôle impossible, signalé, jamais bloquant.
     def ok?(host : Beryl::Config::ResolvedHost, dry_run : Bool, command : String) : Bool
       fqdn = host.fqdn
-      expected = host.ovh_ipv4
+      expected = host.inventory.ipv4
       unless expected
         STDERR.puts I18n.t("dns.check.no_ip", host: fqdn)
         return true

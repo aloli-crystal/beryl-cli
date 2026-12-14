@@ -304,12 +304,12 @@ describe Beryl::Config::ResolvedHost do
     rh.connection.host.should eq("192.168.42.50")
   end
 
-  it "ovh.commercial_name + bloc hardware: lus pour `beryl info`" do
+  it "inventory: + bloc hardware: lus pour `beryl info`" do
     rh = Beryl::Config::Root.load(fixture("ssh-host-override")).resolve("infohw")
-    rh.ovh_commercial_name.should eq("Advance-2")
-    rh.ovh_rack.should eq("16RA09")
-    rh.ovh_ipv4.should eq("1.2.3.4")
-    rh.ovh_price.should eq("89.99") # lu depuis un NOMBRE YAML
+    rh.inventory.commercial_range.should eq("Advance-2")
+    rh.inventory.rack.should eq("16RA09")
+    rh.inventory.ipv4.should eq("1.2.3.4")
+    rh.inventory.price.should eq(Beryl::Adapter::Price.new(89.99, "EUR", 1)) # prix structuré
     hw = rh.hardware.not_nil!
     hw.cpu.should eq("AMD EPYC 4344P")
     hw.cores.should eq(8)
@@ -356,6 +356,47 @@ describe Beryl::Config::ResolvedHost do
     rh.notes.should eq("Applications marteen.\nDisque à surveiller.")
   end
 
+  describe "#inventory" do
+    it "lit le bloc `inventory:` au format neutre" do
+      inv = Beryl::Config::Root.load(fixture("inventory")).resolve("neuf").inventory
+      inv.commercial_range.should eq("Advance-2")
+      inv.datacenter.should eq("gra3")
+      inv.ipv4.should eq("203.0.113.10")
+      inv.ipv6.should eq("2001:db8:364:3e00::1")
+      inv.ipv6_block.should eq("2001:db8:364:3e00::/56")
+      inv.ipv6_gateway.should eq("2001:db8:364:3eff:ff:ff:ff:ff")
+      inv.price.should eq(Beryl::Adapter::Price.new(960.0, "EUR", 12))
+      inv.rack.should eq("1234") # entier YAML
+    end
+
+    it "`inventory:` prime ; repli champ par champ sur l'ancien `ovh.*`" do
+      inv = Beryl::Config::Root.load(fixture("inventory")).resolve("mixte").inventory
+      inv.ipv4.should eq("203.0.113.11")
+      inv.commercial_range.should eq("Rise-1")
+      inv.rack.should eq("16RA09")
+      inv.price.should eq(Beryl::Adapter::Price.new(45.5, "EUR", 1)) # `price_eur` en chaîne
+    end
+
+    it "fiche sans inventaire : tout à nil, rien d'inventé" do
+      inv = Beryl::Config::Root.load(fixture("inventory")).resolve("nu").inventory
+      inv.should eq(Beryl::Adapter::Inventory.new)
+    end
+  end
+
+  describe Beryl::Adapter::Price do
+    it "affiche le montant, la devise et la période" do
+      Beryl::Adapter::Price.new(89.99, "EUR", 1).to_s.should eq("89.99 €")
+      Beryl::Adapter::Price.new(79.0, "USD", 1).to_s.should eq("79.00 USD")
+      Beryl::Adapter::Price.new(960.0, "EUR", 12).to_s.should eq("960.00 € / 12 mois")
+      Beryl::Adapter::Price.new(5.0, nil, 1).to_s.should eq("5.00")
+    end
+
+    it "ramène le montant au mois" do
+      Beryl::Adapter::Price.new(960.0, "EUR", 12).monthly.should eq(80.0)
+      Beryl::Adapter::Price.new(89.99, "EUR", 1).monthly.should eq(89.99)
+    end
+  end
+
   it "role / notes : nil quand absents" do
     rh = Beryl::Config::Root.load(fixture("ssh-host-override")).resolve("netbast")
     rh.role.should be_nil
@@ -365,7 +406,7 @@ describe Beryl::Config::ResolvedHost do
   it "hardware = nil si le host n'a pas été scanné (pas de bloc hardware:)" do
     rh = Beryl::Config::Root.load(fixture("ssh-host-override")).resolve("netbast")
     rh.hardware.should be_nil
-    rh.ovh_commercial_name.should be_nil
+    rh.inventory.commercial_range.should be_nil
   end
 
   it "vrack.bastion: true → bastion public (non caché, ssh_host = fqdn)" do

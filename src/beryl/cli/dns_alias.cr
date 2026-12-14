@@ -2,11 +2,9 @@ require "./scope"
 require "option_parser"
 require "./option_errors"
 require "./dns_apply"
-require "./dns_setup"
-require "./credentials"
+require "./adapter_scope"
 require "./account_utils"
 require "../config"
-require "./machine_kind"
 require "../i18n"
 
 module Beryl::CLI
@@ -29,7 +27,7 @@ module Beryl::CLI
     EXIT_USAGE   =  2
     EXIT_RUNTIME = 10
 
-    def self.run(config_root : String, args : Array(String)) : Int32
+    def self.run(config_root : String, args : Array(String), fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH) : Int32
       name_flag : String? = nil
       zone_flag : String? = nil
       account_hint : String? = nil
@@ -69,7 +67,6 @@ module Beryl::CLI
 
       root = Beryl::Config::Root.load(config_root)
       host = root.resolve(host_name, account_hint: account_hint, domain_hint: domain_hint)
-      return EXIT_USAGE if Beryl::CLI::MachineKind.refuse_vps(host, "dns alias")
 
       zone = zone_flag || host.domain_name
       if zone.nil? || zone.empty?
@@ -85,20 +82,6 @@ module Beryl::CLI
         return EXIT_USAGE
       end
 
-      # Détection d'IP (OVH uniquement aujourd'hui) — MÊME logique que
-      # DnsApply#for_host, volontairement DUPLIQUÉE ici pour ne pas modifier le
-      # `beryl dns host` éprouvé en prod. À factoriser si une 3ᵉ commande la réclame.
-      compute = host.provider
-      unless compute == "ovh"
-        STDERR.puts I18n.t("dns.alias.ip_detection_unsupported", command: cmd, provider: compute)
-        return EXIT_USAGE
-      end
-      service = host.ovh_service_name
-      if service.nil?
-        STDERR.puts I18n.t("dns.alias.no_service_name", command: cmd)
-        return EXIT_USAGE
-      end
-
       if dry_run
         STDERR.puts
         STDERR.puts I18n.t("dns.alias.plan.title", label: label, zone: zone)
@@ -109,15 +92,25 @@ module Beryl::CLI
         return EXIT_OK
       end
 
-      # Crédentials du coffre de la société (OVH_*, DNS…), comme `beryl dns host`.
+      # Crédentials du coffre de la société (hébergeur, DNS…), comme `beryl dns host`.
       host.apply_all_credentials_to_env!
-      ovh = Beryl::CLI::Credentials.ovh_client
-      plan = Beryl::CLI::DnsSetup.build_plan(ovh, service, label, zone)
-      ipv4 = plan.ipv4
-      ipv6 = plan.ipv6
+      # Adresses : MÊME règle que `beryl dns host` (relues chez l'hébergeur).
+      begin
+        server = Beryl::Server.new(host, fresh.call(Beryl::Server.for(host).adapter))
+        addresses = Beryl::CLI::DnsApply.public_addresses(host, server)
+      rescue ex : Beryl::Adapter::Error
+        STDERR.puts I18n.t("dns.alias.lookup_failed", command: cmd, host: host.fqdn, message: ex.message)
+        return EXIT_USAGE
+      end
+      ipv4 = addresses.ipv4
+      unless ipv4
+        STDERR.puts I18n.t("dns.alias.no_public_ip", command: cmd, host: host.fqdn)
+        return EXIT_USAGE
+      end
+      ipv6 = addresses.ipv6
 
       begin
-        Beryl::CLI::DnsApply.forward_via_dns_provider(host, zone, label, ipv4, ipv6, log)
+        Beryl::CLI::DnsApply.forward_via_dns_provider(host, zone, label, ipv4, ipv6, log, fresh)
       rescue ex
         STDERR.puts I18n.t("dns.alias.forward_failed", command: cmd, provider: dns_provider_name, message: ex.message)
         return EXIT_RUNTIME
