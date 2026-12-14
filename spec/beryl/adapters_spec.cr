@@ -402,6 +402,18 @@ describe Beryl::Adapter::Ovh do
     task.try(&.id).should eq("9")
   end
 
+  it "reconnaît le refus « redémarrage déjà demandé » sous ses deux formes (403)" do
+    msg = %(HTTP 403 : {"message":"A reboot has already been requested"})
+    Beryl::Adapter::Ovh.already_requested?(OvhApi::ApiError.new(msg, 403)).should be_true
+    Beryl::Adapter::Ovh.already_requested?(OvhApi::AuthenticationError.new("OVH API POST /dedicated/server/x/reboot → #{msg}")).should be_true
+  end
+
+  it "ne prend pas les autres erreurs pour ce refus" do
+    Beryl::Adapter::Ovh.already_requested?(OvhApi::ApiError.new("HTTP 403 : forbidden", 403)).should be_false
+    Beryl::Adapter::Ovh.already_requested?(OvhApi::ApiError.new("already been requested", 500)).should be_false
+    Beryl::Adapter::Ovh.already_requested?(Exception.new("already been requested")).should be_false
+  end
+
   it "redémarrage déjà demandé chez OVH : Busy, avec la tâche en cours" do
     h = OvhHarness.new
     sn = Regex.escape(OVH_SN)

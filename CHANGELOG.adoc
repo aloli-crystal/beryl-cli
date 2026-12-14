@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Retrait de `OvhTaskWait` (0.7.27)
+
+* Étape 6 des adaptateurs, lot 2. `Beryl::CLI::OvhTaskWait` n'avait plus
+  d'appelant depuis le passage de `rescue` et `boot-hd` par les
+  adaptateurs : `Task#wait!` attend (15 min), `pending_task` retrouve le
+  `hardReboot` en cours, et l'adaptateur OVH lève `Busy` sur le refus
+  « A reboot has already been requested ». Les cas de
+  `already_requested?` passent dans la spec de l'adaptateur.
+
 === Raccourci `<société>/<ID>` par les adaptateurs (0.7.26)
 
 * Étape 6 des adaptateurs (nettoyage), premier lot. Le raccourci de
