@@ -648,8 +648,7 @@ module Beryl::Config
 
     # ID entier Dedibox (stocké sous `dedibox.server_id` dans le YAML).
     # Retourne la valeur sous forme de String pour homogénéité avec
-    # les autres providers ; le parsing Int32 se fait côté
-    # `Beryl::Providers::Dedibox#request_rescue`.
+    # les autres hébergeurs ; l'adaptateur Dedibox la convertit en entier.
     def dedibox_server_id : String?
       explicit = provider_field("dedibox", "server_id")
       return explicit if explicit

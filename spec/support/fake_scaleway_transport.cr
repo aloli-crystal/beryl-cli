@@ -1,4 +1,4 @@
-# Transport HTTP factice pour tester Beryl::Providers::Scaleway.
+# Transport HTTP factice pour tester l'adaptateur Scaleway.
 # Équivalent du FakeTransport du shard scaleway-api, namespacé pour
 # éviter le conflit avec FakeOvhTransport.
 

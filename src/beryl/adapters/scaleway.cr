@@ -1,6 +1,5 @@
 require "api-scaleway/scaleway_api"
 require "../adapter"
-require "../providers"
 
 module Beryl::Adapter
   # Adaptateur Scaleway Elastic Metal (adoc/provider-adapters-architecture.adoc).
@@ -8,8 +7,6 @@ module Beryl::Adapter
   # Scaleway n'a pas de tâche à interroger : un redémarrage rend le serveur,
   # dont l'état (`stopping`, `starting`, `rescue`, `ready`…) dit où il en
   # est. La tâche porte donc en `context` l'état attendu.
-  #
-  # Transition : clés SSH et identifiants lus par `Beryl::Providers::Scaleway`.
   class Scaleway < Abstract
     include Compute
 
@@ -26,18 +23,38 @@ module Beryl::Adapter
       )
     end
 
-    # --- Identifiants : ceux du provider, source unique ---
+    # --- Identifiants ---
 
-    def credentials : Array(Beryl::EnvVarSpec)
-      meta.credentials_env_vars
-    end
+    # L'API s'authentifie par la clé secrète seule (X-Auth-Token) ; l'ID
+    # de la clé d'accès est gardé pour la retrouver dans la console.
+    credential :access_key, env: "SCW_ACCESS_KEY",
+      help: "ID de la clé d'accès (SCWxxxxxxxxxxxxxxxx, affiché dans la console)"
+    credential :secret_key, env: "SCW_SECRET_KEY", secret: true,
+      help: "Clé secrète (UUID, affichée UNE FOIS lors de la création dans la console)"
+    # Exigé pour découvrir le projet (`/account/v3/projects?organization_id=`) ;
+    # visible dans toutes les URL de la console (`/o/<UUID>/…`).
+    credential :organization_id, env: "SCW_DEFAULT_ORGANIZATION_ID",
+      help: "UUID de l'organisation — Console → menu utilisateur (haut droite) → Organization → ID"
+    credential :zone, env: "SCW_DEFAULT_ZONE", optional: true, default: "fr-par-2",
+      help: "Zone par défaut (fr-par-1, fr-par-2, nl-ams-1, pl-waw-1…)"
+    # Résolu par `beryl add-provider` (un seul projet : choisi d'office).
+    credential :project_id, env: "SCW_DEFAULT_PROJECT_ID", optional: true,
+      help: "UUID du projet (auto-détecté à add-provider via l'organization_id)"
+    help_url "https://console.scaleway.com/iam/api-keys"
+
+    # Jeux de droits IAM à cocher : Scaleway ne crée pas de clé d'API par
+    # l'API, l'opérateur la crée dans la console.
+    REQUIRED_PERMISSIONS = [
+      "BareMetalFullAccess",  # serveurs : liste, redémarrage, installation
+      "DomainsDNSFullAccess", # enregistrements, reverses
+      "IAMReadOnly",          # lecture des clés SSH
+    ]
 
     def help_details : String?
-      meta.credentials_help_details
-    end
-
-    def help_url : String?
-      meta.credentials_help_url
+      lines = ["Créez une API key dans la console Scaleway, onglet Permission sets :"]
+      REQUIRED_PERMISSIONS.each { |perm| lines << "  - #{perm}" }
+      lines << "Puis copiez la 'Secret Key' ci-dessous (pas l''Access Key', on n'en a pas besoin)."
+      lines.join("\n")
     end
 
     # --- Référence : `scaleway.server_id` (UUID) et `scaleway.zone` ---
@@ -116,7 +133,7 @@ module Beryl::Adapter
     end
 
     def ssh_keys : Array(Beryl::SshKeyInfo)
-      legacy.list_ssh_keys
+      client.ssh_keys.list.map { |k| Beryl::SshKeyInfo.new(id: k.id, name: k.name, public_key: k.public_key) }
     end
 
     def task_state(task : Task) : TaskState
@@ -260,17 +277,6 @@ module Beryl::Adapter
       ref = located(ref)
       srv = client.baremetal.servers.reboot(server_id: ref.value, boot_type: boot_type, zone: ref.zone)
       task(ref, srv.id, context: expected, access: access)
-    end
-
-    # Provider sans client : métadonnées, lisibles avant que les
-    # identifiants existent (`beryl init`).
-    private def meta : Beryl::Providers::Scaleway
-      Beryl::Providers::Scaleway.new
-    end
-
-    # Provider sur le client de l'adaptateur : appels à l'API.
-    private def legacy : Beryl::Providers::Scaleway
-      Beryl::Providers::Scaleway.new(client)
     end
   end
 end

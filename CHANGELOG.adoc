@@ -9,6 +9,16 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Gandi, Dedibox et Scaleway sans ancien fournisseur (0.7.36)
+
+* Fonte de `Beryl::Provider`, lot 2. Les adaptateurs Gandi, Dedibox et
+  Scaleway portent eux-mêmes leurs appels à l'API, leurs identifiants
+  (macro `credential`) et leur aide. `Beryl::Providers::Gandi`,
+  `::Dedibox` et `::Scaleway` sont retirés, avec leurs specs ; ce qui
+  restait utile est repris dans `spec/beryl/adapters_spec.cr`.
+* Retirés faute d'appelant : `owns?`, `request_rescue`, `boot_from_disk`,
+  `compute_task_*` et `ensure_record` de ces trois classes.
+
 === La CLI sur le registre des adaptateurs (0.7.35)
 
 * Fonte de `Beryl::Provider`, lot 1. `beryl init`, `add-provider`,

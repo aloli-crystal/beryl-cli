@@ -815,3 +815,64 @@ describe "Beryl::Adapter — hébergeur vu par init, add-provider et add-domain"
     Beryl::Adapter::Scaleway.new.bootstrap_plan.should be_nil
   end
 end
+
+describe "Beryl::Adapter — Gandi, Dedibox et Scaleway sans ancien fournisseur" do
+  it "Gandi : une entrée par valeur, @ = sommet ; un rrset nommé est lu seul" do
+    t = FakeGandiTransport.new
+    t.status = 200
+    t.response_body = %([{"rrset_name":"@","rrset_type":"MX","rrset_ttl":10800,"rrset_values":["1 mx0.example.org.","5 mx1.example.org."]},) +
+                      %({"rrset_name":"www","rrset_type":"CNAME","rrset_ttl":300,"rrset_values":["example.github.io."]}])
+    gandi = Beryl::Adapter::Gandi.new
+    gandi.client = build_fake_gandi_client(t)
+    gandi.records("example.org").should eq([
+      Beryl::DnsEntry.new("", "MX", "1 mx0.example.org.", 10800),
+      Beryl::DnsEntry.new("", "MX", "5 mx1.example.org.", 10800),
+      Beryl::DnsEntry.new("www", "CNAME", "example.github.io.", 300),
+    ])
+    one = FakeGandiTransport.new
+    one.status = 200
+    one.response_body = %({"rrset_name":"www","rrset_type":"CNAME","rrset_ttl":300,"rrset_values":["example.github.io."]})
+    gandi.client = build_fake_gandi_client(one)
+    gandi.records("example.org", "www", "CNAME").map(&.value).should eq(["example.github.io."])
+    one.last.url.should end_with("/records/www/CNAME")
+  end
+
+  it "Gandi : refresh_zone! sans appel (LiveDNS propage seul), jeton GANDI_PAT" do
+    t = FakeGandiTransport.new
+    gandi = Beryl::Adapter::Gandi.new
+    gandi.client = build_fake_gandi_client(t)
+    gandi.refresh_zone!("example.org")
+    t.requests.should be_empty
+    gandi.credentials.map(&.name).should eq(["GANDI_PAT"])
+    gandi.help_details.to_s.should contain("LiveDNS")
+  end
+
+  it "Dedibox : clés IAM du compte (id, description, clé publique)" do
+    t = FakeDediboxTransport.new
+    t.stub("GET", /\/user\/key\/ssh$/, status: 200, body: %(["/api/v1/user/key/ssh/42"]))
+    t.stub("GET", /\/user\/key\/ssh\/42$/, status: 200, body: %({"id":42,"description":"admin","key":"ssh-ed25519 AAAA admin@initech.example"}))
+    dedibox = Beryl::Adapter::Dedibox.new
+    dedibox.client = DediboxApi::Client.new(token: "test-token", transport: t)
+    keys = dedibox.ssh_keys
+    keys.map { |k| {k.id, k.name, k.public_key} }.should eq([{"42", "admin", "ssh-ed25519 AAAA admin@initech.example"}])
+    dedibox.credentials.map(&.name).should eq(["DEDIBOX_TOKEN"])
+  end
+
+  it "Scaleway : clés IAM du projet, identifiées par UUID" do
+    t = FakeScalewayTransport.new
+    t.stub("GET", /iam\/v1alpha1\/ssh-keys/, status: 200,
+      body: %({"ssh_keys":[{"id":"11111111-2222-3333-4444-555555555555","name":"admin","public_key":"ssh-ed25519 AAAA admin@initech.example"}]}))
+    scw = Beryl::Adapter::Scaleway.new
+    scw.client = build_fake_scaleway_client(t)
+    scw.ssh_keys.map { |k| {k.id, k.name} }.should eq([{"11111111-2222-3333-4444-555555555555", "admin"}])
+  end
+
+  it "Scaleway : organisation obligatoire, zone et projet facultatifs ; droits IAM dans l'aide" do
+    vars = Beryl::Adapter::Scaleway.new.credentials
+    vars.map(&.name).should eq(["SCW_ACCESS_KEY", "SCW_SECRET_KEY", "SCW_DEFAULT_ORGANIZATION_ID", "SCW_DEFAULT_ZONE", "SCW_DEFAULT_PROJECT_ID"])
+    vars.select(&.optional).map(&.name).should eq(["SCW_DEFAULT_ZONE", "SCW_DEFAULT_PROJECT_ID"])
+    vars.find!(&.name.==("SCW_DEFAULT_ZONE")).default.should eq("fr-par-2")
+    help = Beryl::Adapter::Scaleway.new.help_details.to_s
+    Beryl::Adapter::Scaleway::REQUIRED_PERMISSIONS.each { |perm| help.should contain(perm) }
+  end
+end
