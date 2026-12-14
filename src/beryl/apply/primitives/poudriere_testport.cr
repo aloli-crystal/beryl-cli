@@ -42,19 +42,24 @@ module Beryl::Apply
   # ISOLEMENT. Tout porte le nom `bench_<name>` : l'arbre (clone sous
   # /usr/local/poudriere/ports/), les jails `bench_<name>_fbsd<ver><arch>`,
   # les paquets et journaux `<jail>-bench_<name>` ; état sous
-  # `/var/db/beryl/poudriere-testport/<name>/`, entrée cron
+  # `/var/db/beryl/poudriere-bench/<name>/`, entrée cron
   # `beryl-poudriere-bench-<name>`. L'arbre `default`, ses jails et le dépôt
   # servi d'un builder de production restent intacts.
+  #
+  # MIGRATION (0.7.34). L'état était sous `/var/db/beryl/poudriere-testport/` :
+  # hors passage, le premier sync le déplace (résultats et branches déjà
+  # essayées gardés) ; pendant un passage, rien n'est touché.
   #
   # MODIFIABLE : fiche changée → script et cron réécrits, jails sorties de la
   # liste supprimées, passage lancé ; liste des jails changée → toutes les
   # branches réessayées. SUPPRIMABLE (`state: absent`) : cron, arbre, jails,
   # paquets, journaux et état retirés ; poudriere reste installé.
   class PoudriereTestport < Primitive
-    DATA       = "/usr/local/poudriere/data"
-    PORTS_ROOT = "/usr/local/poudriere/ports"
-    STATE_ROOT = PoudriereBuild::BENCH_ROOT
-    CRON_DIR   = PoudriereBuild::CRON_DIR
+    DATA              = "/usr/local/poudriere/data"
+    PORTS_ROOT        = "/usr/local/poudriere/ports"
+    STATE_ROOT        = PoudriereBuild::BENCH_ROOT
+    LEGACY_STATE_ROOT = PoudriereBuild::LEGACY_BENCH_ROOT
+    CRON_DIR          = PoudriereBuild::CRON_DIR
     # Au-delà, la branche n'est pas une contribution (ou la base du fork est
     # en retard) : elle est ignorée plutôt que de lancer des centaines de builds.
     MAX_PORTS = 30
@@ -103,6 +108,11 @@ module Beryl::Apply
     # Dossier d'état du banc. Pur.
     def self.state_dir(bench : String) : String
       "#{STATE_ROOT}/#{bench}"
+    end
+
+    # Ancien dossier d'état du banc (avant 0.7.34). Pur.
+    def self.legacy_state_dir(bench : String) : String
+      "#{LEGACY_STATE_ROOT}/#{bench}"
     end
 
     # Entrée cron.d du banc. Pur.
@@ -379,6 +389,18 @@ module Beryl::Apply
 
     private def present(shell : Shell, b : Bench, params : Hash(String, YAML::Any), dry_run : Bool) : StepResult
       dir = self.class.state_dir(b.name)
+      legacy = self.class.legacy_state_dir(b.name)
+      migrate = Primitive.probe?(shell, "test -d #{Process.quote(legacy)}")
+      if migrate
+        # Passage lancé par l'ancien script : verrou et journal sous l'ancien
+        # dossier, rien n'est déplacé avant sa fin.
+        if Primitive.probe?(shell, "test -f #{Process.quote("#{legacy}/lock")}")
+          return StepResult.skipped("banc #{b.name} : passage en cours (ancien dossier #{legacy}, déplacé au sync suivant) — suivi : tail -f #{legacy}/log")
+        end
+        if Primitive.probe?(shell, "test -d #{Process.quote(dir)}")
+          return StepResult.failed("banc #{b.name} : #{legacy} et #{dir} existent tous les deux — garder l'un des deux à la main")
+        end
+      end
       if running?(shell, b.name)
         return StepResult.skipped("banc #{b.name} : passage en cours — suivi : tail -f #{dir}/log")
       end
@@ -386,21 +408,29 @@ module Beryl::Apply
       unless head.success? && !head.stdout.strip.empty?
         return StepResult.failed("banc #{b.name} : branche #{b.base} introuvable sur #{b.git}")
       end
+      # Déplacement avant la comparaison des fichiers : run.sh et cron,
+      # qui nomment le dossier, sont alors réécrits.
+      if migrate && !dry_run
+        shell.exec("mkdir -p #{Process.quote(STATE_ROOT)} && mv #{Process.quote(legacy)} #{Process.quote(dir)}")
+        shell.exec("rmdir #{Process.quote(LEGACY_STATE_ROOT)} 2>/dev/null || true")
+      end
 
       files = {
         "#{dir}/run.sh"              => {self.class.run_script(b), "0755"},
         self.class.cron_path(b.name) => {self.class.cron_entry(b), "0644"},
       }
+      # Migration : script et cron nomment l'ancien dossier, tous réécrits.
       changed = files.keys.select do |path|
-        shell.exec("cat #{Process.quote(path)} 2>/dev/null", raise_on_error: false).stdout != files[path][0]
+        migrate || shell.exec("cat #{Process.quote(path)} 2>/dev/null", raise_on_error: false).stdout != files[path][0]
       end
       force = params["force"]?.try { |v| v.as_bool? || %w[true 1 yes oui].includes?(v.as_s?.try(&.strip.downcase) || "") } || false
       stale = stale_jails(shell, b)
-      if changed.empty? && stale.empty? && !force
+      if changed.empty? && stale.empty? && !force && !migrate
         return StepResult.skipped("banc #{b.name} en place (passage « #{b.schedule} ») — résultats : #{dir}/summary")
       end
 
       parts = [] of String
+      parts << "état #{legacy} #{dry_run ? "à déplacer" : "déplacé"} vers #{dir}" if migrate
       parts << "#{changed.join(", ")} #{dry_run ? "à écrire" : "écrit(s)"}" unless changed.empty?
       parts << "jail(s) sortie(s) de la liste #{dry_run ? "à retirer" : "retirée(s)"} : #{stale.join(", ")}" unless stale.empty?
       parts << "toutes les branches #{dry_run ? "à réessayer" : "réessayées"} (force)" if force
@@ -451,6 +481,8 @@ module Beryl::Apply
         raise_on_error: false).stdout.lines.map(&.strip).reject(&.empty?)
       has_tree_dir = Primitive.probe?(shell, "test -d #{Process.quote(tree_dir)}")
       has_dir = Primitive.probe?(shell, "test -d #{Process.quote(dir)}")
+      legacy = self.class.legacy_state_dir(bench)
+      has_legacy = Primitive.probe?(shell, "test -d #{Process.quote(legacy)}")
       parts = [] of String
       parts << "cron #{cron}" if has_cron
       parts << "arbre #{tree}" if trees.has_key?(tree)
@@ -458,6 +490,7 @@ module Beryl::Apply
       parts << "jail(s) #{jails.join(", ")}" unless jails.empty?
       parts << "#{leftovers.size} dossier(s) de paquets/journaux" unless leftovers.empty?
       parts << dir if has_dir
+      parts << legacy if has_legacy
       return StepResult.skipped("banc #{bench} : rien à retirer") if parts.empty?
       return StepResult.applied("banc #{bench} : serait retiré — #{parts.join(", ")} (dry-run)") if dry_run
 
@@ -466,6 +499,7 @@ module Beryl::Apply
       jails.each { |j| drop_jail(shell, bench, j) }
       shell.exec("rm -rf #{leftovers.map { |d| Process.quote(d) }.join(" ")}") unless leftovers.empty?
       shell.exec("rm -rf #{Process.quote(dir)}") if has_dir
+      shell.exec("rm -rf #{Process.quote(legacy)}") if has_legacy
       StepResult.applied("banc #{bench} retiré — #{parts.join(", ")}")
     end
   end

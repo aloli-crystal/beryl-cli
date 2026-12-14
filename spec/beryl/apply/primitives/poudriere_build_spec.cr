@@ -55,7 +55,7 @@ describe Beryl::Apply::PoudriereBuild do
   it "build_script : le banc cède — attente de la fin du testport en cours AVANT toute construction" do
     s = Beryl::Apply::PoudriereBuild.build_script(
       ["15.1"], "amd64", "default", ["globex"], ["/etc/pkglist"], "/pkg", nil)
-    s.should contain("for l in /var/db/beryl/poudriere-testport/*/lock; do")
+    s.should contain("for l in /var/db/beryl/poudriere-bench/*/lock /var/db/beryl/poudriere-testport/*/lock; do")
     s.should contain("lockf -s \"$l\" true")
     (s.index!("lockf -s") < s.index!("poudriere jail -c")).should be_true
     (s.index!("lockf -s") < s.index!("poudriere bulk")).should be_true

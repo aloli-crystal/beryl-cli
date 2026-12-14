@@ -130,9 +130,12 @@ module Beryl::Apply
 
     CRON_DIR      = "/usr/local/etc/cron.d"
     POUDRIERE_ETC = "/usr/local/etc/poudriere.d"
-    # Dossiers d'état des bancs d'essai (primitive `poudriere-testport`) :
-    # `<banc>/lock` existe pendant un passage.
-    BENCH_ROOT = "/var/db/beryl/poudriere-testport"
+    # Dossiers d'état des bancs d'essai (primitive `poudriere-testport`,
+    # recette `poudriere-bench`) : `<banc>/lock` existe pendant un passage.
+    BENCH_ROOT = "/var/db/beryl/poudriere-bench"
+    # Emplacement d'avant 0.7.34, déplacé vers BENCH_ROOT par le premier
+    # sync du banc hors passage ; encore surveillé d'ici là.
+    LEGACY_BENCH_ROOT = "/var/db/beryl/poudriere-testport"
 
     # Le banc cède : avant de construire, le build de production (son verrou
     # déjà posé) attend la fin du testport en cours de chaque banc ; le banc,
@@ -140,7 +143,7 @@ module Beryl::Apply
     # délai : attente jusqu'à la libération du verrou du passage. Pur.
     def self.bench_wait_script : String
       <<-SH
-        for l in #{BENCH_ROOT}/*/lock; do
+        for l in #{BENCH_ROOT}/*/lock #{LEGACY_BENCH_ROOT}/*/lock; do
           [ -e "$l" ] || continue
           echo "beryl: banc d'essai en cours ($l) : attente de la fin de son testport ($(date -u +%FT%TZ))"
           lockf -s "$l" true

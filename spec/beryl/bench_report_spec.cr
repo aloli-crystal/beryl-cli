@@ -42,7 +42,7 @@ end
 describe Beryl::BenchReport do
   it "remote_script : lecture seule ; run.log de la branche en essai depuis le dernier repère testport" do
     s = Beryl::BenchReport.remote_script
-    s.should contain("/var/db/beryl/poudriere-testport/*/")
+    s.should contain("for d in /var/db/beryl/poudriere-bench/*/ /var/db/beryl/poudriere-testport/*/; do")
     s.should contain("grep -an '^testport '")
     s.should contain("[ ! -f \"$b/done\" ]")
     s.should contain("poudriere status -H -f -l")
@@ -158,7 +158,7 @@ describe Beryl::BenchReport do
     b.last_pass_unfinished?.should be_true
     out = Beryl::BenchReport.render("h", r.now, r.benches, location: Time::Location::UTC)
     out.should contain("Banc papilip — au repos, aucun échec")
-    out.should contain("Dernier passage (1970-01-01 02:30) arrêté avant sa fin — journal /var/db/beryl/poudriere-testport/papilip/log :\n" \
+    out.should contain("Dernier passage (1970-01-01 02:30) arrêté avant sa fin — journal /var/db/beryl/poudriere-bench/papilip/log :\n" \
                        "    banc papilip : passage (2026-12-02T09:00:00Z)\n" \
                        "    build de production en cours : essai remis au passage suivant\n")
     out.should contain("Résultats du dernier passage (1970-01-01 02:00)")

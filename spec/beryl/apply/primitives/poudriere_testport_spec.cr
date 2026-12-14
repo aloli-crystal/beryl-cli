@@ -4,7 +4,7 @@ require "../../../support/fake_shell"
 private alias PT = Beryl::Apply::PoudriereTestport
 
 private GIT  = "https://github.com/example/freebsd-ports.git"
-private DIR  = "/var/db/beryl/poudriere-testport/contrib"
+private DIR  = "/var/db/beryl/poudriere-bench/contrib"
 private CRON = "/usr/local/etc/cron.d/beryl-poudriere-bench-contrib"
 
 private def params(extra = {} of String => String) : Hash(String, YAML::Any)
@@ -31,7 +31,9 @@ end
 # `installed` : script et cron déjà posés, identiques à la fiche.
 private def bench_shell(installed : Bool = false, jails : String = "") : FakeShell
   sh = FakeShell.new
-  sh.stub(/test -f .*poudriere-testport\/contrib\/lock/, exit_code: 1)
+  sh.stub(/test -f .*poudriere-bench\/contrib\/lock/, exit_code: 1)
+  # Pas d'état à l'ancien emplacement (banc déjà migré ou neuf).
+  sh.stub(/test -[df] .*poudriere-testport\/contrib/, exit_code: 1)
   sh.stub(/git ls-remote/, stdout: "4444444dddd\trefs/heads/main\n")
   sh.stub(/poudriere jail -l -q/, stdout: jails)
   if installed
@@ -153,9 +155,55 @@ describe PT do
 
     it "skip pendant un passage" do
       sh = bench_shell
-      sh.stub(/test -f .*poudriere-testport\/contrib\/lock/)
+      sh.stub(/test -f .*poudriere-bench\/contrib\/lock/)
       run(sh, params).outcome.should eq(Beryl::Apply::Outcome::Skipped)
       sh.writes.should be_empty
+    end
+
+    describe "migration depuis /var/db/beryl/poudriere-testport (0.7.34)" do
+      it "hors passage : état déplacé AVANT l'écriture, script et cron réécrits, passage lancé" do
+        sh = bench_shell(installed: true)
+        sh.stub(/test -d .*poudriere-testport\/contrib/)
+        sh.stub(/test -d .*poudriere-bench\/contrib/, exit_code: 1)
+        res = run(sh, params)
+        res.outcome.should eq(Beryl::Apply::Outcome::Applied)
+        res.message.should contain("déplacé vers #{DIR}")
+        sh.ran?(%r{mkdir -p /var/db/beryl/poudriere-bench && mv /var/db/beryl/poudriere-testport/contrib /var/db/beryl/poudriere-bench/contrib}).should be_true
+        sh.ran?(%r{rmdir /var/db/beryl/poudriere-testport }).should be_true
+        sh.writes.map(&.path).should contain("#{DIR}/run.sh")
+        sh.writes.map(&.path).should contain(CRON)
+        sh.ran?(/daemon -f/).should be_true
+      end
+
+      it "dry-run : déplacement annoncé, rien de déplacé ni d'écrit" do
+        sh = bench_shell(installed: true)
+        sh.stub(/test -d .*poudriere-testport\/contrib/)
+        sh.stub(/test -d .*poudriere-bench\/contrib/, exit_code: 1)
+        res = run(sh, params, dry_run: true)
+        res.message.should contain("à déplacer vers #{DIR}")
+        sh.ran?(/\bmv /).should be_false
+        sh.writes.should be_empty
+      end
+
+      it "passage de l'ancien script en cours : rien n'est touché" do
+        sh = bench_shell(installed: true)
+        sh.stub(/test -d .*poudriere-testport\/contrib/)
+        sh.stub(/test -f .*poudriere-testport\/contrib\/lock/)
+        res = run(sh, params)
+        res.outcome.should eq(Beryl::Apply::Outcome::Skipped)
+        res.message.should contain("déplacé au sync suivant")
+        sh.ran?(/\bmv /).should be_false
+        sh.writes.should be_empty
+      end
+
+      it "ancien et nouveau dossiers présents : échec, rien d'écrasé" do
+        sh = bench_shell(installed: true)
+        sh.stub(/test -d .*poudriere-testport\/contrib/)
+        res = run(sh, params)
+        res.outcome.should eq(Beryl::Apply::Outcome::Failed)
+        sh.ran?(/\bmv /).should be_false
+        sh.writes.should be_empty
+      end
     end
 
     it "échoue si la branche de base n'existe pas sur le fork" do
@@ -229,7 +277,7 @@ describe PT do
       sh.ran?(/jail -d -j fbsd151amd64/).should be_false
       sh.ran?(/ports -d -p default/).should be_false
       sh.ran?(/rm -rf .*bench_contrib_fbsd151amd64-bench_contrib/).should be_true
-      sh.ran?(/rm -rf .*poudriere-testport\/contrib/).should be_true
+      sh.ran?(/rm -rf .*poudriere-bench\/contrib/).should be_true
     end
 
     it "skip quand il n'y a rien à retirer" do
@@ -241,7 +289,7 @@ describe PT do
     it "pendant un passage : cron retiré, le reste refusé" do
       sh = bench_shell
       sh.stub(/test -f .*beryl-poudriere-bench-contrib/)
-      sh.stub(/test -f .*poudriere-testport\/contrib\/lock/)
+      sh.stub(/test -f .*poudriere-bench\/contrib\/lock/)
       run(sh, params({"state" => "absent"})).outcome.should eq(Beryl::Apply::Outcome::Failed)
       sh.ran?(/rm -f .*beryl-poudriere-bench-contrib/).should be_true
       sh.ran?(/poudriere ports -d/).should be_false

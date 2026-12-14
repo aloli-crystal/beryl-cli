@@ -9,6 +9,19 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Bancs d'essai poudriere : état sous `/var/db/beryl/poudriere-bench/` (0.7.34)
+
+* Le dossier d'état porte le nom de la recette (`poudriere-bench`) au lieu
+  de celui de la primitive (`poudriere-testport`).
+* Migration automatique : hors passage, le premier `beryl sync` du banc
+  déplace l'ancien dossier (résultats et branches déjà essayées gardés),
+  puis réécrit script et cron ; pendant un passage lancé par l'ancien
+  script, rien n'est touché. Les deux dossiers présents → échec, rien
+  d'écrasé.
+* D'ici là, `build-status --bench` et l'attente du banc par le build de
+  production regardent aussi l'ancien emplacement ; `state: absent` retire
+  les deux.
+
 === `beryl portlint` : portlint sur un builder poudriere (0.7.33)
 
 * `beryl portlint fondor editors/libreoffice,www/nginx-lite` : lance

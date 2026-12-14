@@ -98,11 +98,13 @@ module Beryl::BenchReport
   # Lecture seule.
   def remote_script : String
     root = Process.quote(Beryl::Apply::PoudriereTestport::STATE_ROOT)
+    # Banc pas encore migré (ancien emplacement, avant 0.7.34).
+    legacy = Process.quote(Beryl::Apply::PoudriereTestport::LEGACY_STATE_ROOT)
     pattern = Process.quote("^testport |#{Beryl::BuildReport::LOG_PATTERN}")
     <<-SH
       mtime() { stat -c '%Y' "$1" 2>/dev/null || stat -f '%m' "$1"; }
       echo "@@NOW $(date +%s)"
-      for d in #{root}/*/; do
+      for d in #{root}/*/ #{legacy}/*/; do
         [ -f "$d/run.sh" ] || continue
         echo "@@BENCH $(basename "$d")"
         [ -f "$d/log" ] && { echo "@@LOG $(mtime "$d/log")"; tail -n #{TAIL_LINES} "$d/log"; echo; }
