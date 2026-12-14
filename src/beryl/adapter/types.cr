@@ -140,6 +140,17 @@ module Beryl::Adapter
   # `context` : donnée propre à l'adaptateur, opaque pour beryl (état
   # attendu, file de tâches à interroger…). `access` : moyen d'entrer sur
   # le rescue, quand l'hébergeur le donne dès la demande (Dedibox).
+  # Demande d'installation d'un système par l'hébergeur (`os_install!`) :
+  # modèle de son catalogue, nom d'hôte, clé SSH publique posée pour root,
+  # pools ZFS de la fiche (`linux.zfs` ; vide → partitionnement par défaut
+  # du modèle) et swap en Gio.
+  record OsInstall,
+    image : String,
+    hostname : String,
+    ssh_key : String,
+    pools : Array(Beryl::Config::Pool) = [] of Beryl::Config::Pool,
+    swap_gb : Int32 = 4
+
   class Task
     getter access : RescueAccess?
     getter adapter : Compute

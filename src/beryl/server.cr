@@ -134,8 +134,20 @@ module Beryl
       call("edge_firewall!") { |c| c.edge_firewall!(ip, enabled) }
     end
 
-    def os_install!(image : String) : Adapter::Task
-      call("os_install!") { |c| c.os_install!(ref, image) }
+    def os_images : Array(String)
+      call("os_images") { |c| c.os_images(ref) }
+    end
+
+    def os_install!(request : Adapter::OsInstall) : Adapter::Task
+      call("os_install!") { |c| c.os_install!(ref, request) }
+    end
+
+    def os_install_plan(request : Adapter::OsInstall) : Array(String)
+      call("os_install_plan") { |c| c.os_install_plan(ref, request) }
+    end
+
+    def os_install_progress : Array({String, String})
+      call("os_install_progress") { |c| c.os_install_progress(ref) }
     end
 
     def pending_task : Adapter::Task?

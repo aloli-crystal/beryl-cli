@@ -63,6 +63,11 @@ module Beryl::Adapter
     end
   end
 
+  # L'hébergeur ne sait pas faire ce que la fiche demande (disques d'une
+  # installation…) ; le message, déjà traduit, dit pourquoi.
+  class Refused < Error
+  end
+
   # Le rescue est démarré mais on ne peut pas y entrer (mot de passe
   # introuvable, clé locale absente des clés que l'hébergeur y pose…).
   class RescueFailed < Error

@@ -90,8 +90,27 @@ module Beryl::Adapter
       unsupported!("find_by_ip")
     end
 
-    def os_install!(ref : ServerRef, image : String) : Task
+    # Modèles de système que l'hébergeur sait installer sur le serveur, triés.
+    def os_images(ref : ServerRef) : Array(String)
+      unsupported!("os_images")
+    end
+
+    # Installe le système demandé : le disque est EFFACÉ. Lève `Refused` si
+    # la demande est impossible chez l'hébergeur.
+    def os_install!(ref : ServerRef, request : OsInstall) : Task
       unsupported!("os_install!")
+    end
+
+    # Lignes du plan d'installation (disques, requête), sans appel à l'API.
+    # Lève `Refused` comme `os_install!`.
+    def os_install_plan(ref : ServerRef, request : OsInstall) : Array(String)
+      unsupported!("os_install_plan")
+    end
+
+    # Étapes de l'installation en cours : {libellé, état} ; vide hors
+    # installation.
+    def os_install_progress(ref : ServerRef) : Array({String, String})
+      unsupported!("os_install_progress")
     end
 
     def pending_task(ref : ServerRef) : Task?

@@ -24,6 +24,18 @@ adapter:
         error: "absorption anti-DDoS non lue — %{message}"
         "off": "absorption anti-DDoS au repos"
         "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
+    os_install:
+      all_disks: "tous"
+      default_storage: "disques : partitionnement par défaut du modèle (aucun `linux.zfs` dans la fiche)"
+      no_task: "réponse d'OVH sans taskId : %{response}"
+      partition: "%{mount} : %{fs}, %{size}, RAID %{raid} sur %{disks} disque(s)"
+      refusal:
+        boot: "`linux.zfs.%{pool}` doit être le pool de démarrage (`boot: true`)"
+        no_disks: "`linux.zfs.%{pool}` sans disques (`disks:`)"
+        pools: "`linux.zfs` : un seul pool, celui de démarrage (%{count} déclarés)"
+        raid: "`linux.zfs.%{pool}` : raid %{raid} impossible chez OVH en ZFS (0, 1, 5, 6 ou 7)"
+      rest: "le reste du disque"
+      swap: "swap : %{size} sur chaque disque (sans RAID)"
   scaleway:
     key_not_installed: "Scaleway : votre clé locale n'est pas parmi celles que le serveur %{id} pose sur son rescue (clés de l'installation : %{keys}). Scaleway n'y met que les clés posées à l'installation. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
     no_install_keys: "Scaleway : le serveur %{id} n'a pas été installé avec des clés SSH (`install.ssh_key_ids` vide) : son rescue serait injoignable. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
@@ -248,7 +260,7 @@ cli:
     list-hosts: "Liste les hôtes de toutes les sociétés"
     lock: "Verrouille les pools chiffrés (unload-key + export) — inverse d'unlock"
     monitoring: "Supervision des serveurs par leur hébergeur (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"
-    os-install: "Installe un Linux du catalogue OVH sur un serveur dédié en os: linux (--list ; DRY-RUN par défaut, --apply EFFACE le disque)"
+    os-install: "Installe un Linux du catalogue de l'hébergeur sur un serveur en os: linux (--list ; DRY-RUN par défaut, --apply EFFACE le disque)"
     os-upgrade: "Met à jour le système FreeBSD (correctifs via --apply ; runbook pour une montée de release)"
     ovh-credentials: "Révoque chez OVH les anciennes clés de beryl (toutes sauf celle du coffre) — DRY-RUN par défaut, --apply pour exécuter"
     pg-upgrade: "Migre PostgreSQL vers une version majeure (pg_upgrade) — DRY-RUN par défaut, --apply pour exécuter"
@@ -661,54 +673,44 @@ monitoring:
   would_disable: "%{host} : %{status} → serait coupé"
   would_enable: "%{host} : %{status} → serait activé"
 os-install:
-  api_error: "beryl os-install : erreur API OVH — %{message}"
+  api_error: "beryl os-install : %{message}"
   cancelled: "beryl os-install : annulé (réponse %{answer})."
   confirm:
     prompt: "Tapez OUI ou YES en toutes lettres pour confirmer :"
-    warning: "TOUT LE DISQUE de %{host} (%{sn}) sera EFFACÉ."
+    warning: "TOUT LE DISQUE de %{host} (%{ref}) sera EFFACÉ."
   done: "%{host} : installation terminée — clé d'hôte neuve à inscrire (`beryl host-keys %{short} --apply`), puis `beryl sync %{short}` (à blanc d'abord)."
   dry_run_hint: "(dry-run) Pour installer (le disque est EFFACÉ) : beryl os-install %{short} --os %{template} --apply"
-  failed: "beryl os-install : %{host} — tâche %{task} en échec (%{status})."
+  failed: "beryl os-install : %{host} — tâche %{task} en échec chez l'hébergeur (voir les étapes ci-dessus)."
   host_key_commit: "os-install : ancienne clé d'hôte de %{host} retirée"
   host_key_drop_failed: "beryl os-install : ⚠ ancienne clé d'hôte de %{host} non retirée de %{path} (%{error}) — retirez sa ligne à la main."
   host_key_dropped: "%{host} : ancienne clé d'hôte retirée de %{path}"
   list:
-    one: "%{host} (%{sn}) : %{count} modèle compatible"
-    other: "%{host} (%{sn}) : %{count} modèles compatibles"
+    one: "%{host} (%{ref}) : %{count} modèle compatible"
+    other: "%{host} (%{ref}) : %{count} modèles compatibles"
   missing_key: "beryl os-install : %{host} — clé publique introuvable (`identity_file` de la fiche + `.pub`)."
   missing_os: "beryl os-install : --os MODÈLE manquant (`beryl os-install %{short} --list` pour les connaître)."
   missing_scope: "beryl : serveur non précisé. USAGE : beryl os-install <host> [--list] [--os MODÈLE] [--apply]"
-  no_task: "beryl os-install : réponse d'OVH sans taskId : %{response}"
-  not_ovh: "pas un serveur OVH"
+  not_capable: "son hébergeur n'installe pas de système par l'API, ou la fiche ne désigne pas le serveur"
   one_host: "beryl os-install : un seul serveur à la fois (%{count} dans « %{scope} »). Rien n'est lancé."
   option:
     apply: "Installe réellement (sinon : dry-run, affiche la requête)"
     list: "Modèles compatibles avec le serveur (lecture seule)"
     os: "Modèle à installer (ex. debian13_64, voir --list)"
   plan:
-    all_disks: "tous"
-    default_storage: "  disques : partitionnement par défaut du modèle (aucun `linux.zfs` dans la fiche)"
     details: "  nom d'hôte %{host}, clé %{ssh_key}"
-    partition: "%{mount} : %{fs}, %{size}, RAID %{raid} sur %{disks} disque(s)"
-    rest: "le reste du disque"
-    swap: "swap : %{size} sur chaque disque (sans RAID)"
-    title: "%{host} (%{sn}) : installation de %{template}"
+    title: "%{host} (%{ref}) : installation de %{template}"
   refusal:
-    boot: "`linux.zfs.%{pool}` doit être le pool de démarrage (`boot: true`)"
-    no_disks: "`linux.zfs.%{pool}` sans disques (`disks:`)"
     not_linux: "la fiche déclare os: %{os} (os-install n'efface qu'un serveur en `os: linux`)"
-    pools: "`linux.zfs` : un seul pool, celui de démarrage (%{count} déclarés)"
     protected: "serveur protégé (protected: true)"
-    raid: "`linux.zfs.%{pool}` : raid %{raid} impossible chez OVH en ZFS (0, 1, 5, 6 ou 7)"
     template: "modèle %{template} absent des modèles compatibles (voir --list)"
   refused: "beryl os-install : %{host} — %{reason}. Rien n'est lancé."
   started: "%{host} : installation lancée (tâche %{task}), suivi toutes les %{seconds} s…"
   step: "%{host} : %{label} — %{status}"
-  timeout: "beryl os-install : %{host} — toujours en cours après %{minutes} min (tâche %{task}, %{status}) ; suivi abandonné, l'installation continue chez OVH."
+  timeout: "beryl os-install : %{host} — toujours en cours après %{minutes} min (tâche %{task}) ; suivi abandonné, l'installation continue chez l'hébergeur."
   usage: |-
     USAGE : beryl os-install <host> [--list] [--os MODÈLE] [--apply]
 
-    Installe un système Linux du catalogue OVH sur un serveur dédié
+    Installe un système Linux du catalogue de l'hébergeur sur un serveur
     (fiche en `os: linux`). DESTRUCTIF avec --apply : le disque est effacé.
 os-upgrade:
   option:

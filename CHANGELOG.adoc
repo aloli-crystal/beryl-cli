@@ -9,6 +9,22 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl os-install` passe par les adaptateurs (0.7.22)
+
+* Étape 5 des adaptateurs, quatrième lot : `os-install` ne contient plus
+  d'appel à l'API OVH. Verbes facultatifs `os_images` (catalogue),
+  `os_install_plan` (plan, sans appel), `os_install!` (demande neutre
+  `Adapter::OsInstall` : modèle, nom d'hôte, clé, pools `linux.zfs`,
+  swap) et `os_install_progress` (étapes) ; suivi par l'état neutre de la
+  tâche.
+* La traduction des disques de la fiche en champ `storage` d'OVH, ses
+  refus (un seul pool de démarrage, RAID 0/1/5/6/7) et la lecture des
+  étapes passent dans `Adapter::OvhOsInstall`. Un refus de l'hébergeur
+  est une `Adapter::Refused`, affichée avant toute écriture.
+* Messages neutres : « catalogue de l'hébergeur », référence du serveur
+  au lieu du `service_name` OVH. Une tâche en échec renvoie aux étapes
+  affichées (le commentaire propre à OVH n'est plus lu).
+
 === `beryl dns` : adresses relues chez l'hébergeur (0.7.21)
 
 * `dns host`, `dns alias` et `scan --dns` relisent l'IPv4 et le bloc IPv6

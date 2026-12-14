@@ -13,7 +13,10 @@ module Beryl::Adapter
     edge_firewall
     edge_firewall!
     find_by_ip
+    os_images
     os_install!
+    os_install_plan
+    os_install_progress
     pending_task
     private_network_attach!
     private_networks

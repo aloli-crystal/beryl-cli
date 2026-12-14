@@ -75,7 +75,7 @@ cli:
     list-hosts: "Lists the hosts of every company"
     lock: "Locks encrypted pools (unload-key + export) — inverse of unlock"
     monitoring: "Servers monitoring by their hosting provider (state; on/off — DRY-RUN by default, --apply to run)"
-    os-install: "Installs a Linux from the OVH catalogue on a dedicated server with os: linux (--list; DRY-RUN by default, --apply ERASES the disk)"
+    os-install: "Installs a Linux from the provider's catalogue on a server with os: linux (--list; DRY-RUN by default, --apply ERASES the disk)"
     os-upgrade: "Updates the FreeBSD system (patches via --apply; runbook for a release upgrade)"
     pg-upgrade: "Migrates PostgreSQL to a major version (pg_upgrade) — DRY-RUN by default, --apply to run"
     prep-rescue: "Local HTTP to prepare a Debian rescue"

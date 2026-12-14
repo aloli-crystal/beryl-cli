@@ -1,4 +1,5 @@
 require "./ovh_base"
+require "./ovh_os_install"
 
 module Beryl::Adapter
   # Adaptateur OVHcloud, serveurs dédiés (`/dedicated/server`). Compte,
@@ -78,6 +79,30 @@ module Beryl::Adapter
 
     # Redémarrage déjà demandé chez OVH (commande relancée trop tôt) : sa
     # tâche, la plus récente, pour l'attendre au lieu d'échouer.
+    def os_images(ref : ServerRef) : Array(String)
+      OvhOsInstall.templates(client.call("GET", "#{install_path(ref)}/compatibleTemplates"))
+    end
+
+    def os_install!(ref : ServerRef, request : OsInstall) : Task
+      body = OvhOsInstall.body(request)
+      result = client.call("POST", reinstall_path(ref), body: body)
+      id = result.try(&.["taskId"]?).try(&.as_i64?)
+      raise ApiError.new(name, I18n.t("adapter.ovh.os_install.no_task", response: result.to_json)) unless id
+      task(ref, id)
+    end
+
+    def os_install_plan(ref : ServerRef, request : OsInstall) : Array(String)
+      OvhOsInstall.plan(request) + ["POST #{reinstall_path(ref)}"] # i18n: format
+    end
+
+    # Hors installation (avant son début, après sa fin), OVH répond par une
+    # erreur : aucune étape.
+    def os_install_progress(ref : ServerRef) : Array({String, String})
+      OvhOsInstall.steps(client.call("GET", "#{install_path(ref)}/status"))
+    rescue OvhApi::Error
+      [] of {String, String}
+    end
+
     def pending_task(ref : ServerRef) : Task?
       {"doing", "todo", "init"}.each do |status|
         ids = client.dedicated_servers.tasks(ref.value, function: "hardReboot", status: status)
@@ -195,6 +220,14 @@ module Beryl::Adapter
       renew["deleteAtExpiration"] = JSON::Any.new(value)
       client.call("PUT", service_infos_path(ref), body: {"renew" => renew})
       nil
+    end
+
+    private def install_path(ref : ServerRef) : String
+      "/dedicated/server/#{ref.value}/install"
+    end
+
+    private def reinstall_path(ref : ServerRef) : String
+      "/dedicated/server/#{ref.value}/reinstall"
     end
 
     private def server_state(status : String) : TaskState

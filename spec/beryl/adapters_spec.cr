@@ -372,7 +372,7 @@ describe Beryl::Adapter::Ovh do
 
   it "relève ses verbes facultatifs" do
     Beryl::Adapter::Ovh.new.defined_verbs.should eq(
-      %w[billing cancel_termination! edge_firewall edge_firewall! find_by_ip pending_task private_network_attach! private_networks provider_monitoring provider_monitoring! public_addresses reverse_dns! servers terminate!]
+      %w[billing cancel_termination! edge_firewall edge_firewall! find_by_ip os_images os_install! os_install_plan os_install_progress pending_task private_network_attach! private_networks provider_monitoring provider_monitoring! public_addresses reverse_dns! servers terminate!]
     )
   end
 
