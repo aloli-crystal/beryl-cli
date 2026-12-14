@@ -96,6 +96,17 @@ describe PT do
       s.should contain("JOBS=''")
     end
 
+    it "le banc cède : arrêt avant chaque testport si un build de production attend ; verrou d'avant le démarrage ignoré" do
+      s = PT.run_script(bench)
+      s.should contain("[ \"$(stat -f %m \"$l\")\" -lt \"$BOOT\" ] && continue")
+      s.should contain("sed -E 's/^[^0-9]*([0-9]+).*/\\1/'")
+      i = s.index!("banc arrêté avant testport $o sur $j")
+      (i < s.index!("echo \"testport $o sur $j")).should be_true
+      (s.index!("if production; then", i - 200) < i).should be_true
+      # Démarrage : même test (plus de `ls` d'un verrou périmé qui bloquerait tout).
+      s.should_not contain("if ls \"$DATA\"/packages/.beryl-build-*.lock")
+    end
+
     it "archive les journaux de testport depuis logs/bulk/ (là où poudriere les écrit)" do
       s = PT.run_script(bench)
       s.should contain("cp \"$DATA/logs/bulk/$j-$PTNAME/latest/logs/\"*.log \"$BD/logs/$j/\"")

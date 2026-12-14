@@ -52,6 +52,21 @@ describe Beryl::Apply::PoudriereBuild do
     (s.index!("reset -q --hard") < s.index!("poudriere ports -u -p default")).should be_true
   end
 
+  it "build_script : le banc cède — attente de la fin du testport en cours AVANT toute construction" do
+    s = Beryl::Apply::PoudriereBuild.build_script(
+      ["15.1"], "amd64", "default", ["globex"], ["/etc/pkglist"], "/pkg", nil)
+    s.should contain("for l in /var/db/beryl/poudriere-testport/*/lock; do")
+    s.should contain("lockf -s \"$l\" true")
+    (s.index!("lockf -s") < s.index!("poudriere jail -c")).should be_true
+    (s.index!("lockf -s") < s.index!("poudriere bulk")).should be_true
+  end
+
+  it "scheduled_script : verrou de production posé AVANT l'attente du banc (le banc le voit et s'arrête)" do
+    s = Beryl::Apply::PoudriereBuild.scheduled_script(
+      ["15.1"], "amd64", "default", [] of Beryl::Apply::PoudriereBuild::ScheduledOverlay, ["/etc/pkglist"], "/pkg", nil)
+    (s.index!("touch /pkg/.beryl-build-15.lock") < s.index!("lockf -s")).should be_true
+  end
+
   it "build_script : intègre le reapply si fourni (avec $PTDIR + garde-fou absent)" do
     s = Beryl::Apply::PoudriereBuild.build_script(
       ["15.1"], "amd64", "default", ["globex"], ["/etc/pkglist"], "/pkg", "/re/apply.sh")

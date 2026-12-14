@@ -53,7 +53,7 @@ module Beryl::Apply
   class PoudriereTestport < Primitive
     DATA       = "/usr/local/poudriere/data"
     PORTS_ROOT = "/usr/local/poudriere/ports"
-    STATE_ROOT = "/var/db/beryl/poudriere-testport"
+    STATE_ROOT = PoudriereBuild::BENCH_ROOT
     CRON_DIR   = PoudriereBuild::CRON_DIR
     # Au-delà, la branche n'est pas une contribution (ou la base du fork est
     # en retard) : elle est ignorée plutôt que de lancer des centaines de builds.
@@ -164,9 +164,22 @@ module Beryl::Apply
 
         stamp() { date -u +%FT%TZ; }
         has_jail() { poudriere jail -l -q 2>/dev/null | awk '{print $1}' | grep -qx "$1"; }
+        # Build de production en cours ou en attente (verrou `poudriere-build`
+        # posé depuis le démarrage du serveur ; plus ancien = build tué par un
+        # redémarrage, ignoré). Le banc cède : il ne démarre pas, et s'arrête
+        # avant chaque testport tant que ce verrou existe.
+        BOOT=$(sysctl -n kern.boottime | sed -E 's/^[^0-9]*([0-9]+).*/\\1/')
+        production() {
+          for l in "$DATA"/packages/.beryl-build-*.lock; do
+            [ -f "$l" ] || continue
+            [ "$(stat -f %m "$l")" -lt "$BOOT" ] && continue
+            return 0
+          done
+          return 1
+        }
 
         echo "banc $NAME : passage ($(stamp))"
-        if ls "$DATA"/packages/.beryl-build-*.lock >/dev/null 2>&1; then
+        if production; then
           echo "build de production en cours : essai remis au passage suivant"
           exit 0
         fi
@@ -251,6 +264,13 @@ module Beryl::Apply
                 if ! has_jail "$j"; then
                   echo "ÉCHEC $v $o (jail $j absente)" >> "$BD/summary"
                   continue
+                fi
+                if production; then
+                  # Sortie du passage : la branche, sans `done`, est
+                  # réessayée en entier au passage suivant.
+                  echo "build de production en attente : banc arrêté avant testport $o sur $j, reprise au passage suivant ($(stamp))" |
+                    tee -a "$DIR/log"
+                  exit 0
                 fi
                 echo "testport $o sur $j ($(stamp))"
                 if poudriere testport -j "$j" -p "$PTNAME" $JOBS -o "$o"; then R=OK; else R=ÉCHEC; fi

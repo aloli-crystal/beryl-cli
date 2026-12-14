@@ -130,6 +130,24 @@ module Beryl::Apply
 
     CRON_DIR      = "/usr/local/etc/cron.d"
     POUDRIERE_ETC = "/usr/local/etc/poudriere.d"
+    # Dossiers d'état des bancs d'essai (primitive `poudriere-testport`) :
+    # `<banc>/lock` existe pendant un passage.
+    BENCH_ROOT = "/var/db/beryl/poudriere-testport"
+
+    # Le banc cède : avant de construire, le build de production (son verrou
+    # déjà posé) attend la fin du testport en cours de chaque banc ; le banc,
+    # voyant ce verrou, s'arrête avant son testport suivant. `lockf -s` sans
+    # délai : attente jusqu'à la libération du verrou du passage. Pur.
+    def self.bench_wait_script : String
+      <<-SH
+        for l in #{BENCH_ROOT}/*/lock; do
+          [ -e "$l" ] || continue
+          echo "beryl: banc d'essai en cours ($l) : attente de la fin de son testport ($(date -u +%FT%TZ))"
+          lockf -s "$l" true
+          echo "beryl: banc d'essai arrêté, build lancé ($(date -u +%FT%TZ))"
+        done
+        SH
+    end
 
     record OverlayState, overlay : Overlay, path : String, commit : String?,
       fresh : Bool, notes : Array(String), infos : Array(String)
@@ -288,6 +306,7 @@ module Beryl::Apply
       <<-SH
         #!/bin/sh
         set -eu
+        #{bench_wait_script}
         #{jails_block}
         # Arbre de ports PROPRE avant le git pull : un `reapply` précédent laisse
         # des modifs non commitées → `poudriere ports -u` (git pull --rebase)
