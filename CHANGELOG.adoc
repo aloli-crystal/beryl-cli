@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Alias de service dans la zone vRack (0.7.17)
+
+* `vrack.aliases` dans la fiche (liste YAML ou chaîne à virgules) : noms de
+  SERVICE du host (ex. `pkg`), publiés dans la zone interne en A seul (sans
+  PTR, l'inverse reste le nom du host). Les clients visent le service et
+  survivent à un renommage ou à un changement de machine.
+* L'alias égal au nom du host est ignoré : il se déclare AVANT le
+  renommage, le nom de service ne disparaît pas.
+* `beryl sync` refuse un alias invalide, `bastions` (réservé) ou déjà pris
+  par un autre host (nom ou alias), avant toute écriture.
+
 === Un dépôt pkg par mineure : 15.1 et 15.2 cohabitent (0.7.16)
 
 * Le 12 déc., le builder est monté seul en 15.2 (publiée sur les miroirs

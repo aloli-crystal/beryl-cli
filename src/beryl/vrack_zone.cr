@@ -1,4 +1,5 @@
 require "./config"
+require "./i18n"
 
 # DNS interne du vRack, lu dans les fiches (SEULE source de vérité, comme le
 # plan d'adressage) : chaque host qui a une IP vRack y a un nom
@@ -22,7 +23,15 @@ module Beryl::VrackZone
   # pas (bastion verrouillé).
   BASTIONS_NAME = "bastions"
 
-  record Peer, name : String, ip : String, bastion : Bool
+  # Alias vRack refusé (format, nom réservé ou déjà pris).
+  class InvalidAlias < Exception
+  end
+
+  # `aliases` : noms de service du host (`vrack.aliases`), publiés en A sans
+  # PTR — l'inverse reste son nom.
+  record Peer, name : String, ip : String, bastion : Bool, aliases : Array(String) = [] of String
+
+  ALIAS_FORMAT = /\A[a-z0-9]([a-z0-9-]*[a-z0-9])?\z/
 
   # Hosts du même vRack (`vrack.name`) qui ont une IP vRack, triés par nom.
   # Pendant une rotation (`beryl vrack`, liste d'IP), l'adresse active. Pur.
@@ -30,18 +39,47 @@ module Beryl::VrackZone
     hosts.compact_map do |h|
       next unless h.vrack_name == vrack
       next unless ip = h.vrack_ip
-      Peer.new(h.short_name, ip, h.bastion?)
+      Peer.new(h.short_name, ip, h.bastion?, h.vrack_aliases)
     end.uniq(&.name).sort_by(&.name)
   end
 
-  # `local-data` unbound (A + PTR) de la zone, puis le nom de service des
-  # bastions (`BASTIONS_NAME`). Pur.
+  # Alias des pairs, vérifiés : format d'étiquette DNS, jamais `bastions`,
+  # jamais le nom ni l'alias d'un AUTRE host (deux A différents pour un même
+  # nom feraient un tourniquet involontaire). L'alias égal au nom du host
+  # lui-même est ignoré : on peut le déclarer AVANT de renommer le host, le
+  # nom de service ne disparaît pas au renommage. Lève `InvalidAlias` (tous
+  # les problèmes d'un coup). Pur.
+  def check_aliases!(peers : Array(Peer)) : Nil
+    owners = peers.to_h { |p| {p.name, p.name} }
+    errors = [] of String
+    peers.each do |p|
+      p.aliases.each do |a|
+        next if a == p.name
+        if !a.matches?(ALIAS_FORMAT)
+          errors << I18n.t("vrack.alias.invalid", host: p.name, alias: a)
+        elsif a == BASTIONS_NAME
+          errors << I18n.t("vrack.alias.reserved", host: p.name, alias: a)
+        elsif (owner = owners[a]?) && owner != p.name
+          errors << I18n.t("vrack.alias.conflict", host: p.name, alias: a, owner: owner)
+        else
+          owners[a] = p.name
+        end
+      end
+    end
+    raise InvalidAlias.new(errors.join("\n")) unless errors.empty? # i18n: messages déjà traduits
+  end
+
+  # `local-data` unbound (A + PTR) de la zone, puis les alias des hosts (A
+  # seul, triés) et le nom de service des bastions (`BASTIONS_NAME`). Pur.
   def local_data(peers : Array(Peer), zone : String) : String
     String.build do |io|
       peers.each do |p|
         fqdn = "#{p.name}.#{zone}"
         io << "    local-data: \"#{fqdn}. IN A #{p.ip}\"\n"
         io << "    local-data-ptr: \"#{p.ip} #{fqdn}.\"\n"
+      end
+      peers.flat_map { |p| (p.aliases - [p.name]).map { |a| {a, p.ip} } }.sort.each do |a, ip|
+        io << "    local-data: \"#{a}.#{zone}. IN A #{ip}\"\n"
       end
       peers.select(&.bastion).each do |p|
         io << "    local-data: \"#{BASTIONS_NAME}.#{zone}. IN A #{p.ip}\"\n"

@@ -55,3 +55,43 @@ describe Beryl::VrackZone do
     end
   end
 end
+
+private def aliased(name : String, ip : String, aliases : Array(String), bastion = false)
+  Beryl::VrackZone::Peer.new(name, ip, bastion, aliases)
+end
+
+describe "Beryl::VrackZone (alias de service)" do
+  it "local_data : alias en A seul (pas de PTR), après les hosts, avant `bastions`" do
+    data = Beryl::VrackZone.local_data([aliased("bob", "192.168.42.1", ["pkg"]), peer("zgra", "192.168.42.10", true)], "vrack.internal")
+    data.should eq <<-DATA.rstrip
+          local-data: "bob.vrack.internal. IN A 192.168.42.1"
+          local-data-ptr: "192.168.42.1 bob.vrack.internal."
+          local-data: "zgra.vrack.internal. IN A 192.168.42.10"
+          local-data-ptr: "192.168.42.10 zgra.vrack.internal."
+          local-data: "pkg.vrack.internal. IN A 192.168.42.1"
+          local-data: "bastions.vrack.internal. IN A 192.168.42.10"
+      DATA
+  end
+
+  it "local_data : alias égal au nom du host ignoré (déclaré avant un renommage)" do
+    data = Beryl::VrackZone.local_data([aliased("pkg", "192.168.42.1", ["pkg"])], "vrack.internal")
+    data.lines.count(&.includes?("pkg.vrack.internal. IN A")).should eq 1
+  end
+
+  it "check_aliases! : accepte des alias distincts, et l'alias égal à son propre nom" do
+    Beryl::VrackZone.check_aliases!([aliased("bob", "192.168.42.1", ["pkg", "gems"]), aliased("pkg2", "192.168.42.2", ["pkg2"])])
+  end
+
+  it "check_aliases! : refuse le nom d'un autre host, un alias en double, `bastions`, un format invalide — tout d'un coup" do
+    peers = [
+      aliased("bob", "192.168.42.1", ["zgra", "pkg", "bastions", "Pkg.x"]),
+      aliased("zgra", "192.168.42.10", ["pkg"], true),
+    ]
+    ex = expect_raises(Beryl::VrackZone::InvalidAlias) { Beryl::VrackZone.check_aliases!(peers) }
+    msg = ex.message.not_nil!
+    msg.should contain("bob : alias vRack « zgra » déjà pris par zgra")
+    msg.should contain("zgra : alias vRack « pkg » déjà pris par bob")
+    msg.should contain("bob : alias vRack « bastions » réservé")
+    msg.should contain("bob : alias vRack « Pkg.x » invalide")
+  end
+end

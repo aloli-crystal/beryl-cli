@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "../../../src/beryl/config"
+require "../../../src/beryl/vrack_zone"
 
 # Racine où vivent les fixtures : `spec/fixtures/config/<cas>/`.
 # Chaque cas est une arborescence ~/.config/beryl/ complète :
@@ -203,6 +204,14 @@ describe Beryl::Config::ResolvedHost do
     rh.ssh_host.should eq("192.168.42.99")                         # = vrack_ip
     rh.proxy_jump("admin").should eq("admin@bast.initech.example") # user de connexion
     rh.proxy_jump.should eq("admin@bast.initech.example")          # défaut = host.user (admin)
+  end
+
+  it "vrack.aliases : liste nettoyée et sans doublon ; absent → vide ; transmis aux pairs de la zone" do
+    root = Beryl::Config::Root.load(fixture("ssh-host-override"))
+    rh = root.resolve("netapp")
+    rh.vrack_aliases.should eq(["files", "stock"])
+    root.resolve("bast").vrack_aliases.should be_empty
+    Beryl::VrackZone.peers([rh], "pn-1049829").first.aliases.should eq(["files", "stock"])
   end
 
   it "vrack: ip (liste) + proxy_jump → host caché, ssh_host = 1ʳᵉ IP vRack" do

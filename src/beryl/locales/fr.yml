@@ -1020,6 +1020,10 @@ upgrade:
 user-sync:
   connect_user: "%{user} : suppression refusée, beryl se connecte par ce compte (changez `user:` de la fiche d'abord)"
 vrack:
+  alias:
+    conflict: "%{host} : alias vRack « %{alias} » déjà pris par %{owner}"
+    invalid: "%{host} : alias vRack « %{alias} » invalide (lettres minuscules, chiffres et tirets, sans point)"
+    reserved: "%{host} : alias vRack « %{alias} » réservé (nom de service des bastions)"
   option:
     apply: "Applique : --attach rattache, --via/--public/--bastion écrit le rôle ; seul, consolide la fiche, monte l'IP, propose le rôle (sinon : état seul)"
     attach: "Rattache le serveur au vRack s'il ne l'est pas (task async ; avec --apply, sinon essai à blanc)"

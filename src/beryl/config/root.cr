@@ -787,6 +787,16 @@ module Beryl::Config
       vrack_field("name").try(&.as_s?)
     end
 
+    # Alias du host dans la zone vRack (`vrack.aliases`, liste YAML ou chaîne
+    # à virgules) : noms de SERVICE (ex. `pkg`) publiés en plus de son nom
+    # court, sans PTR, pour que les clients survivent à un renommage ou à un
+    # changement de machine (cf. `Beryl::VrackZone`). Vide par défaut.
+    def vrack_aliases : Array(String)
+      v = vrack_field("aliases") || return [] of String
+      items = v.as_a?.try(&.map(&.to_s)) || v.as_s?.try(&.split(',')) || [] of String
+      items.map(&.strip).reject(&.empty?).uniq
+    end
+
     # Zone DNS interne du vRack (`vrack.zone`, héritable), `vrack.internal`
     # par défaut (cf. `Beryl::VrackZone`).
     def vrack_zone : String

@@ -507,6 +507,9 @@ module Beryl::CLI::Apply
     if host.vrack_ip && (vname = host.vrack_name)
       fleet = fleet_hosts(config_root)
       peers = Beryl::VrackZone.peers(fleet, vname)
+      # Alias en conflit : refus avant toute écriture, sur tout host du vRack
+      # (une zone fausse servie par les bastions casserait tous les clients).
+      Beryl::VrackZone.check_aliases!(peers)
       vars["vrack_zone"] = host.vrack_zone
       vars["vrack_local_data"] = Beryl::VrackZone.local_data(peers, host.vrack_zone)
       stubs = Beryl::VrackZone.stub_addrs(peers)
@@ -579,7 +582,7 @@ module Beryl::CLI::Apply
       Beryl::CLI::FleetJob.report(Beryl::CLI::FleetJob::UPTODATE, report.summary_line)
     end
     report.failed > 0 ? EXIT_RECIPE : EXIT_OK
-  rescue ex : Beryl::Apply::Resolver::RecipeNotFound | Beryl::Apply::Resolver::Cycle | Beryl::Apply::Recipe::InvalidRecipe | Beryl::Apply::UnknownPrimitive | Beryl::Apply::DuplicatePath | Beryl::Apply::ConflictingRequiredArgs
+  rescue ex : Beryl::Apply::Resolver::RecipeNotFound | Beryl::Apply::Resolver::Cycle | Beryl::Apply::Recipe::InvalidRecipe | Beryl::Apply::UnknownPrimitive | Beryl::Apply::DuplicatePath | Beryl::Apply::ConflictingRequiredArgs | Beryl::VrackZone::InvalidAlias
     STDERR.puts "beryl : #{host.fqdn} : #{ex.message}"
     EXIT_RECIPE
   rescue ex : Beryl::Apply::MissingVariable
