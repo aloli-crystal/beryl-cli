@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl upgrade --except` : serveurs ou groupes retirés de la portée (0.7.32)
+
+* `beryl upgrade initech --except build01,bastions` : la portée moins ces
+  serveurs, groupes, domaines ou sociétés (liste à virgules), en essai à
+  blanc comme en `--apply` ; la tâche s'intitule « initech sauf
+  build01,bastions ».
+* Refus avant de rien lancer si un élément est inconnu, ne touche aucun
+  serveur de la portée (faute de frappe), ou retire toute la portée.
+* `Beryl::CLI::Scope.except`, réutilisable par les autres commandes de
+  flotte.
+
 === Production et banc poudriere jamais ensemble : le banc cède (0.7.31)
 
 * Build de production (`poudriere-build`, planifié ou lancé par

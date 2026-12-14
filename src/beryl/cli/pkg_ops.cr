@@ -521,11 +521,12 @@ module Beryl::CLI
       sequential = false
       canary : String? = nil
       detach = false
+      except_raw : String? = nil
       status = false
       job_dir : String? = nil
       positional = [] of String
       parser = OptionParser.new do |p|
-        p.banner = "USAGE : beryl upgrade [portée [paquet,…]] [--apply] [--recipes] [--no-restart] [--parallel N] [--canary HOST] [--detach]\n" \
+        p.banner = "USAGE : beryl upgrade [portée [paquet,…]] [--apply] [--recipes] [--no-restart] [--parallel N] [--canary HOST] [--except PORTÉE] [--detach]\n" \
                    "        beryl upgrade --status [TÂCHE]\n" \
                    "        Paquets LOGICIELS (le système de base : `beryl os-upgrade`) — DRY-RUN par défaut ; --apply pour exécuter.\n" \
                    "        Paquets nommés après la portée : eux seuls (et ce que pkg doit mettre à jour avec eux),\n" \
@@ -542,6 +543,7 @@ module Beryl::CLI
         p.on("--no-parallel", I18n.t("upgrade.option.no-parallel")) { sequential = true }
         p.on("--canary=HOST", I18n.t("common.option.canary")) { |v| canary = v }
         p.on("--detach", I18n.t("upgrade.option.detach")) { detach = true }
+        p.on("--except=PORTÉE", I18n.t("upgrade.option.except")) { |v| except_raw = v }
         p.on("--status", I18n.t("upgrade.option.status")) { status = true }
         p.on("--job=DIR", I18n.t("common.option.job")) { |v| job_dir = v }
         p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
@@ -564,6 +566,15 @@ module Beryl::CLI
       scope = raw || account_hint || domain_hint
       named = named.uniq
       hosts, skipped = PkgOps.split_installed("upgrade", root, scope) || return EXIT_USAGE
+      # `--except` : serveurs retirés de la portée (installés ou non) ; refus
+      # si un élément ne touche rien. Le libellé de la tâche les nomme.
+      if ex = except_raw
+        kept = Beryl::CLI::Scope.except("upgrade", root, hosts + skipped, ex, scope || "tous") || return EXIT_USAGE
+        kept_fqdns = kept.map(&.fqdn).to_set
+        hosts = hosts.select { |h| kept_fqdns.includes?(h.fqdn) }
+        skipped = skipped.select { |h| kept_fqdns.includes?(h.fqdn) }
+        scope = I18n.t("scope.except.label", scope: scope || "tous", except: ex)
+      end
       # Plusieurs serveurs en DRY-RUN : par serveur, les seules mises à jour
       # en attente (vulnérables marquées) ; le plan complet de pkg reste sur un
       # serveur nommé.

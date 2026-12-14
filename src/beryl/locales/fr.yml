@@ -831,6 +831,14 @@ scan:
     server-id: "ID serveur côté hébergeur (ex: Dedibox entier, Scaleway UUID). Inutile pour OVH (le FQDN est le service_name)"
     write-to: "Écrit dans un chemin explicite (implique --apply)"
     zone: "Zone DNS (défaut : le domaine)"
+scope:
+  except:
+    all: "beryl %{cmd} : --except retire tous les serveurs de la portée %{scope}, rien n'est lancé."
+    empty: "liste vide"
+    label: "%{scope} sauf %{except}"
+    outside: "%{part} : hors de la portée %{scope}"
+    refused: "beryl %{cmd} : --except refusé, rien n'est lancé — %{details}."
+    unknown: "%{part} : inconnu (ni serveur, ni groupe, ni domaine, ni société)"
 server-task:
   busy: "1 %{provider} : redémarrage déjà en cours — attente de la tâche %{id}, puis nouvelle demande"
   state: "%{provider} : tâche %{id} — %{state} (%{seconds} s)"
@@ -1014,6 +1022,7 @@ upgrade:
   option:
     apply: "Exécute réellement (sinon : dry-run, affiche le plan sans rien changer)"
     detach: "Plusieurs serveurs : tâche en arrière-plan (suivi par --status)"
+    except: "Retire de la portée ces serveurs, groupes ou domaines (liste a,b) ; un élément qui n'y touche rien est refusé"
     no-parallel: "Plusieurs serveurs : un à la fois (après le canari)"
     no-restart: "Ne relance pas les services touchés (seulement signalés)"
     parallel: "Plusieurs serveurs : N à la fois après le canari (défaut : réglage `parallel:` de la configuration, sinon 4 ; `no` = un à la fois)"

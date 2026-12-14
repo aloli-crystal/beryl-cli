@@ -103,6 +103,42 @@ module Beryl::CLI::Scope
     hosts.uniq(&.fqdn)
   end
 
+  # `--except` : retire de `hosts` (la portée déjà résolue) les serveurs
+  # désignés par `raw`, liste `a,b` de serveurs, groupes, domaines ou sociétés.
+  # Chaque élément doit être connu ET toucher au moins un serveur de la
+  # portée, sinon refus avant de rien lancer : une faute de frappe ne laisse
+  # jamais passer en silence le serveur qu'on voulait épargner. Retirer TOUTE
+  # la portée est aussi refusé. Ordre de `hosts` conservé ; nil après message.
+  def except(cmd : String, root : Beryl::Config::Root, hosts : Array(Beryl::Config::ResolvedHost), raw : String,
+             scope : String) : Array(Beryl::Config::ResolvedHost)?
+    in_scope = hosts.map(&.fqdn).to_set
+    removed = Set(String).new
+    bad = [] of String
+    elements = parts(raw)
+    bad << I18n.t("scope.except.empty") if elements.empty?
+    elements.each do |part|
+      all = Beryl::CLI::Info.scoped_hosts(root, part)
+      hit = all.map(&.fqdn).select { |f| in_scope.includes?(f) }
+      if all.empty?
+        bad << I18n.t("scope.except.unknown", part: part)
+      elsif hit.empty?
+        bad << I18n.t("scope.except.outside", part: part, scope: scope)
+      else
+        removed.concat(hit)
+      end
+    end
+    unless bad.empty?
+      STDERR.puts I18n.t("scope.except.refused", cmd: cmd, details: bad.join(" ; "))
+      return
+    end
+    kept = hosts.reject { |h| removed.includes?(h.fqdn) }
+    if kept.empty?
+      STDERR.puts I18n.t("scope.except.all", cmd: cmd, scope: scope)
+      return
+    end
+    kept
+  end
+
   # Si la portée désigne PLUSIEURS serveurs (ou une liste), rejoue la commande
   # pour chacun via le bloc (qui reçoit les arguments, la portée remplacée par
   # `société/domaine/serveur`) et renvoie le code final ; nil si la portée est

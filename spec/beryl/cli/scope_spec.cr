@@ -20,6 +20,29 @@ describe "Portées de beryl : groupe et liste" do
     end
   end
 
+  describe "Beryl::CLI::Scope.except (--except d'upgrade)" do
+    all = -> { Beryl::CLI::Info.scoped_hosts(scope_root, "initech") }
+
+    it "retire un serveur ou un groupe, ordre conservé" do
+      Beryl::CLI::Scope.except("upgrade", scope_root, all.call, "web", "initech").try(&.map(&.short_name))
+        .should eq(%w[db01 new01 new02])
+      Beryl::CLI::Scope.except("upgrade", scope_root, all.call, "rails02,neufs", "initech").try(&.map(&.short_name))
+        .should eq(%w[db01 rails01])
+    end
+
+    it "élément inconnu ou hors de la portée : refus, rien de retiré" do
+      web = Beryl::CLI::Info.scoped_hosts(scope_root, "web")
+      Beryl::CLI::Scope.except("upgrade", scope_root, web, "rails01,zgar", "web").should be_nil
+      Beryl::CLI::Scope.except("upgrade", scope_root, web, "db01", "web").should be_nil
+      Beryl::CLI::Scope.except("upgrade", scope_root, web, " , ", "web").should be_nil
+    end
+
+    it "retirer toute la portée : refus" do
+      web = Beryl::CLI::Info.scoped_hosts(scope_root, "web")
+      Beryl::CLI::Scope.except("upgrade", scope_root, web, "web", "web").should be_nil
+    end
+  end
+
   describe "Beryl::CLI::Apply.resolve_list (apply)" do
     it "groupe" do
       Beryl::CLI::Apply.resolve_list(scope_root, "web", nil, nil).map(&.short_name).should eq(%w[rails01 rails02])
