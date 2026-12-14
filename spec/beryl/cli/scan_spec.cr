@@ -37,7 +37,7 @@ describe Beryl::CLI::Scan do
       yaml.should contain("provider: ovh")
     end
 
-    it "écrit ovh.commercial_name + bloc hardware: depuis les overrides OVH" do
+    it "écrit inventory.commercial_range + bloc hardware: depuis les overrides OVH" do
       root = Beryl::Config::Root.load(File.join(FIXTURES, "multi-provider-domain"))
       host = root.resolve("loulou", domain_hint: "initech.example")
       hw = Beryl::HardwareSpec.new(cpu: "AMD EPYC 4344P", cores: 8, threads: 16,
@@ -45,7 +45,8 @@ describe Beryl::CLI::Scan do
       yaml = Beryl::CLI::Scan.render_yaml(host, "loulou", single_zroot([sample_disk]),
         ovh_service_name_override: "ns1.eu", ovh_commercial_override: "Advance-2",
         ovh_hardware_override: hw)
-      yaml.should contain("commercial_name: Advance-2")
+      YAML.parse(yaml)["inventory"]["commercial_range"].as_s.should eq("Advance-2")
+      YAML.parse(yaml)["ovh"].as_h.keys.map(&.as_s).should eq(["service_name"])
       yaml.should contain("hardware:")
       yaml.should contain("cpu: AMD EPYC 4344P")
       yaml.should contain("ram_gb: 64")
@@ -224,7 +225,7 @@ describe Beryl::CLI::Scan do
       parsed["freebsd"]["zfs"]["zroot"]["disks"].as_a.size.should eq(2)
     end
 
-    it "fusionne le bloc ovh : garde prix, baie et IP posés par --discover" do
+    it "fiche à l'ancien format : la gamme rafraîchie prime, prix, baie et IP rangés dans inventory:" do
       existing = <<-YAML
         provider: ovh
         ovh:
@@ -239,14 +240,41 @@ describe Beryl::CLI::Scan do
         provider: ovh
         ovh:
           service_name: ns3139679.ip-51-77-217.eu
-          commercial_name: KS-C | Intel Xeon E5-1650v2
+        inventory:
+          commercial_range: KS-C | Intel Xeon E5-1650v2
         YAML
-      ovh = YAML.parse(Beryl::CLI::Scan.merge_scan_into(existing, scan_yaml))["ovh"]
-      ovh["price_eur"].as_f.should eq(136.69)
-      ovh["rack"].as_s.should eq("GRA0327A07A")
-      ovh["ipv4"].as_s.should eq("51.77.217.2")
-      ovh["ipv6"].as_s.should eq("2001:41d0:306:3dc7::1")
-      ovh["commercial_name"].as_s.should eq("KS-C | Intel Xeon E5-1650v2") # rafraîchi
+      # Écrit par `Fmt.write`, qui range l'inventaire.
+      merged = Beryl::Config::InventoryMigration.migrate(Beryl::CLI::Scan.merge_scan_into(existing, scan_yaml))
+      parsed = YAML.parse(merged)
+      parsed["ovh"].as_h.keys.map(&.as_s).should eq(["service_name"])
+      inv = parsed["inventory"]
+      inv["commercial_range"].as_s.should eq("KS-C | Intel Xeon E5-1650v2") # rafraîchi
+      inv["rack"].as_s.should eq("GRA0327A07A")
+      inv["ipv4"].as_s.should eq("51.77.217.2")
+      inv["ipv6"].as_s.should eq("2001:41d0:306:3dc7::1")
+      inv["price"]["amount"].as_f.should eq(136.69)
+      inv["price"]["currency"].as_s.should eq("EUR")
+    end
+
+    it "fusionne le bloc inventory : garde prix, baie et IP posés par --discover" do
+      existing = <<-YAML
+        provider: ovh
+        ovh:
+          service_name: ns1.eu
+        inventory:
+          commercial_range: KS-C
+          ipv4: 51.77.217.2
+          price:
+            amount: 136.69
+            currency: EUR
+            period_months: 12
+          rack: GRA0327A07A
+        YAML
+      scan_yaml = "provider: ovh\novh:\n  service_name: ns1.eu\ninventory:\n  commercial_range: KS-C | Xeon\n"
+      inv = YAML.parse(Beryl::CLI::Scan.merge_scan_into(existing, scan_yaml))["inventory"]
+      inv["commercial_range"].as_s.should eq("KS-C | Xeon")
+      inv["price"]["period_months"].as_i.should eq(12)
+      inv["rack"].as_s.should eq("GRA0327A07A")
     end
   end
 

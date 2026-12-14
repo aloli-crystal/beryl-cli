@@ -259,19 +259,28 @@ module Beryl::Providers
     # l'expose pas / droit `GET /services/*` absent. Best-effort.
     # `route` : préfixe du service (`/vps` pour un VPS).
     def monthly_price(service_name : String, route : String = "/dedicated/server") : String?
+      price(service_name, route).try { |pr| "%.2f" % pr.monthly }
+    end
+
+    # Prix de renouvellement tel que facturé : montant de la période, devise
+    # (`price.currencyCode`, nil si absente) et durée en mois. Mêmes sources
+    # et même best-effort que `monthly_price`. Écrit dans `inventory.price`.
+    def price(service_name : String, route : String = "/dedicated/server") : Beryl::Adapter::Price?
       infos = client.call("GET", "#{route}/#{service_name}/serviceInfos")
       sid = infos.try(&.["serviceId"]?).try(&.as_i?)
       return unless sid
       svc = client.call("GET", "/services/#{sid}")
       return unless svc
       billing = svc["billing"]?
-      v = billing.try(&.["pricing"]?).try(&.["price"]?).try(&.["value"]?)
+      amount = billing.try(&.["pricing"]?).try(&.["price"]?)
+      v = amount.try(&.["value"]?)
       val = v.try(&.as_f?) || v.try(&.as_i?).try(&.to_f)
       return unless val
+      currency = amount.try(&.["currencyCode"]?).try(&.as_s?)
       period = billing.try(&.["pricing"]?).try(&.["duration"]?).try(&.as_s?) ||
                billing.try(&.["renew"]?).try(&.["current"]?).try(&.["period"]?).try(&.as_s?)
-      months = period.try { |p| self.class.period_months(p) } || 1
-      "%.2f" % (val / months)
+      months = period.try { |pe| self.class.period_months(pe) } || 1
+      Beryl::Adapter::Price.new(val, currency, months)
     rescue
       nil
     end

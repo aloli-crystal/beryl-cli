@@ -752,7 +752,7 @@ module Beryl::CLI
           end
           detail = ovh.server_detail(sn)
           hw = ovh.server_hardware(sn)
-          price = ovh.monthly_price(sn)
+          price = ovh.price(sn)
           # IPv6 : le bloc ROUTÉ selon l'API OVH (<bloc>::1). Jamais l'AAAA du
           # DNS : un AAAA ancien (serveur précédent du même nom) se recopiait
           # dans la fiche, puis dans le serveur et le DNS (boucle, vu sur ke).
@@ -762,15 +762,18 @@ module Beryl::CLI
           path = h.node.source_path
           before = File.read(path)
           content = before
-          content = upsert_block(content, "ovh",
-            ovh_block(sn, detail[:commercial], detail[:rack], detail[:ipv4], ipv6, price, ipv6_gateway, detail[:datacenter], ipv6_block))
+          inventory = Beryl::Adapter::Inventory.new(
+            commercial_range: detail[:commercial], datacenter: detail[:datacenter], ipv4: detail[:ipv4],
+            ipv6: ipv6, ipv6_block: ipv6_block, ipv6_gateway: ipv6_gateway, price: price, rack: detail[:rack])
+          content = upsert_block(content, "ovh", ovh_block(sn))
+          content = upsert_block(content, "inventory", inventory_block(inventory))
           content = upsert_block(content, "hardware", hardware_block(hw)) if hw
           Beryl::CLI::Fmt.write(path, content)
           written << path
           changed << {path, h.short_name} if File.read(path) != before
           ok += 1
           puts "  ✓ #{h.short_name} : #{detail[:commercial] || "gamme ?"}" \
-               "#{detail[:rack] ? " [#{detail[:rack]}]" : ""}#{price ? " — #{price} €/mois" : ""} — " \
+               "#{detail[:rack] ? " [#{detail[:rack]}]" : ""}#{price ? " — #{price}" : ""} — " \
                "#{hw ? "#{hw.cores}c/#{hw.threads}t, #{hw.ram_gb} Go, #{hw.disks.size} grp disque(s)" : "specs indisponibles"}"
         end
         # Fiches récrites, confiées à git ensemble : il ne commite que celles qui
@@ -788,27 +791,31 @@ module Beryl::CLI
       EXIT_OK
     end
 
-    # Lignes du bloc `ovh:` (service_name + gamme + datacentre + rack + IPs + prix/mois).
-    def self.ovh_block(service_name : String, commercial : String?, rack : String?,
-                       ipv4 : String?, ipv6 : String?, price : String?,
-                       ipv6_gateway : String? = nil, datacenter : String? = nil,
-                       ipv6_block : String? = nil) : Array(String)
-      # Clés par ordre alphabétique, comme `beryl fmt` : un refresh ne réordonne
-      # pas le bloc (pas de va-et-vient refresh ↔ fmt).
-      b = ["ovh:"]
-      b << "  commercial_name: #{yaml_text(commercial)}" if commercial
-      b << "  datacenter: #{yaml_text(datacenter)}" if datacenter
-      b << "  ipv4: #{ipv4}" if ipv4
-      # IPv6 TOUJOURS quotée : pleine de `:` (et parfois finissant par `::`) →
-      # YAML la mal-parserait sans guillemets.
-      b << %(  ipv6: "#{ipv6}") if ipv6
-      # Bloc routé par OVH (contrôle « IPv6 hors du bloc » de `beryl info`).
-      b << %(  ipv6_block: "#{ipv6_block}") if ipv6_block
-      # Passerelle IPv6 d'OVH (netif-ipv6 : `{{ public_ip6_gateway }}`), quotée aussi.
-      b << %(  ipv6_gateway: "#{ipv6_gateway}") if ipv6_gateway
-      b << "  price_eur: #{price}" if price
-      b << "  rack: #{yaml_text(rack)}" if rack
-      b << "  service_name: #{yaml_text(service_name)}"
+    # Lignes du bloc `ovh:` : ce qui identifie le serveur chez OVH. Le reste
+    # va dans `inventory:` (`inventory_block`).
+    def self.ovh_block(service_name : String) : Array(String)
+      ["ovh:", "  service_name: #{yaml_text(service_name)}"]
+    end
+
+    # Lignes du bloc neutre `inventory:`, quel que soit l'hébergeur. Clés par
+    # ordre alphabétique, comme `beryl fmt` : un refresh ne réordonne pas le
+    # bloc. Un champ inconnu de l'hébergeur n'est pas écrit.
+    def self.inventory_block(inv : Beryl::Adapter::Inventory) : Array(String)
+      b = ["inventory:"]
+      inv.commercial_range.try { |v| b << "  commercial_range: #{yaml_text(v)}" }
+      inv.datacenter.try { |v| b << "  datacenter: #{yaml_text(v)}" }
+      inv.ipv4.try { |v| b << "  ipv4: #{v}" }
+      # IPv6 TOUJOURS quotées : pleines de `:` (et parfois finissant par `::`),
+      # YAML les lirait mal sans guillemets.
+      inv.ipv6.try { |v| b << %(  ipv6: "#{v}") }
+      inv.ipv6_block.try { |v| b << %(  ipv6_block: "#{v}") }
+      inv.ipv6_gateway.try { |v| b << %(  ipv6_gateway: "#{v}") }
+      if pr = inv.price
+        b << "  price:" << "    amount: #{"%.2f" % pr.amount}"
+        pr.currency.try { |c| b << "    currency: #{yaml_text(c)}" }
+        b << "    period_months: #{pr.period_months}"
+      end
+      inv.rack.try { |v| b << "  rack: #{yaml_text(v)}" }
       b
     end
 

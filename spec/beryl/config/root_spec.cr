@@ -295,12 +295,12 @@ describe Beryl::Config::ResolvedHost do
     rh.connection.host.should eq("192.168.42.50")
   end
 
-  it "ancien `ovh.*` + bloc hardware: lus pour `beryl info`" do
+  it "inventory: + bloc hardware: lus pour `beryl info`" do
     rh = Beryl::Config::Root.load(fixture("ssh-host-override")).resolve("infohw")
     rh.inventory.commercial_range.should eq("Advance-2")
     rh.inventory.rack.should eq("16RA09")
     rh.inventory.ipv4.should eq("1.2.3.4")
-    rh.inventory.price.should eq(Beryl::Adapter::Price.new(89.99, "EUR", 1)) # ancien `ovh.price_eur`, NOMBRE YAML
+    rh.inventory.price.should eq(Beryl::Adapter::Price.new(89.99, "EUR", 1)) # prix structuré
     hw = rh.hardware.not_nil!
     hw.cpu.should eq("AMD EPYC 4344P")
     hw.cores.should eq(8)

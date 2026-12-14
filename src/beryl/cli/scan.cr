@@ -1178,10 +1178,10 @@ module Beryl::CLI::Scan
         when "ovh"
           if sn = (ovh_service_name_override || host.ovh_service_name)
             io << "ovh:\n  service_name: " << yaml_scalar(sn) << '\n'
-            # Nom commercial (gamme OVH) à CÔTÉ de service_name. Fallback sur la
-            # valeur existante si l'API n'a rien renvoyé (pas d'écrasement).
+            # Gamme commerciale dans `inventory:`. Repli sur la valeur
+            # existante si l'API n'a rien renvoyé (pas d'écrasement).
             if cn = (ovh_commercial_override || host.inventory.commercial_range)
-              io << "  commercial_name: " << yaml_scalar(cn) << '\n'
+              io << "inventory:\n  commercial_range: " << yaml_scalar(cn) << '\n'
             end
           end
         when "scaleway"
@@ -1263,7 +1263,7 @@ module Beryl::CLI::Scan
       elsif ks && scan.has_key?(k)
         # provider, bloc provider, hardware → rafraîchis par scan. Un BLOC
         # (mapping des deux côtés) est FUSIONNÉ, pas remplacé : les sous-clés
-        # que ce scan n'apporte pas restent (ex. `ovh.price_eur`, `rack`,
+        # que ce scan n'apporte pas restent (ex. `inventory.price`, `rack`,
         # `ipv4`, `ipv6` posés par `--discover` ou `info --refresh`).
         result[k] = merge_block(v, scan[k])
       elsif ks && KNOWN_PROVIDER_BLOCKS.includes?(ks) && ks != effective
@@ -1469,14 +1469,14 @@ module Beryl::CLI::Scan
         ipv6_block = nil
         ipv6 = v[:ipv6]
         ipv6_gateway = v[:ipv6_gateway]
-        price = ovh.monthly_price(sn, "/vps")
+        price = ovh.price(sn, "/vps")
         display = v[:display_name]
       else
         detail = ovh.server_detail(sn)
         ipv6_block = ovh.ipv6_block(sn)
         ipv6 = ipv6_block.try { |b| Beryl::Providers::Ovh.host_ipv6(b) }
         ipv6_gateway = ovh.ipv6_gateway(sn)
-        price = ovh.monthly_price(sn)
+        price = ovh.price(sn)
         display = ovh.server_display_name(sn)
       end
       short = discover_short_name(display, sn, domain)
@@ -1487,13 +1487,13 @@ module Beryl::CLI::Scan
       end
       planned << Beryl::CLI::AccountUtils.host_ref(short, account, domain, existing)
       if dry_run
-        puts "  [dry-run] écrirait #{path} (#{detail[:commercial] || "gamme ?"}#{price ? ", #{price} €/mois" : ""})"
+        puts "  [dry-run] écrirait #{path} (#{detail[:commercial] || "gamme ?"}#{price ? ", #{price}" : ""})"
         next
       end
       Dir.mkdir_p(File.dirname(path))
       Beryl::CLI::Fmt.write(path, discover_skeleton(short, domain, sn, detail, ipv6, price, ipv6_gateway, ipv6_block, is_vps))
       written += 1
-      puts "  ✓ #{sn} → #{short}.host.yml (#{detail[:commercial] || "gamme ?"}#{price ? ", #{price} €/mois" : ""})"
+      puts "  ✓ #{sn} → #{short}.host.yml (#{detail[:commercial] || "gamme ?"}#{price ? ", #{price}" : ""})"
     end
 
     puts
@@ -1552,11 +1552,11 @@ module Beryl::CLI::Scan
   end
 
   # Squelette host.yml minimal : en-tête + provider + bloc ovh (API, sans
-  # rescue). Réutilise `Info.ovh_block`. Les disques/ZFS/hardware seront
+  # rescue) + inventaire. Réutilise `Info.ovh_block` et `Info.inventory_block`. Les disques/ZFS/hardware seront
   # ajoutés plus tard par `beryl scan <host> --apply`.
   private def self.discover_skeleton(short : String, domain : String, service_name : String,
                                      detail : NamedTuple(commercial: String?, datacenter: String?, rack: String?, ipv4: String?),
-                                     ipv6 : String?, price : String?,
+                                     ipv6 : String?, price : Beryl::Adapter::Price?,
                                      ipv6_gateway : String? = nil, ipv6_block : String? = nil,
                                      vps : Bool = false) : String
     stamp = Time.local.to_s("%d/%m/%Y %Hh%Mm%S")
@@ -1570,7 +1570,10 @@ module Beryl::CLI::Scan
     ]
     lines << "kind: vps" if vps
     lines << "provider: ovh"
-    lines.concat(Beryl::CLI::Info.ovh_block(service_name, detail[:commercial], detail[:rack], detail[:ipv4], ipv6, price, ipv6_gateway, detail[:datacenter], ipv6_block))
+    lines.concat(Beryl::CLI::Info.ovh_block(service_name))
+    lines.concat(Beryl::CLI::Info.inventory_block(Beryl::Adapter::Inventory.new(
+      commercial_range: detail[:commercial], datacenter: detail[:datacenter], ipv4: detail[:ipv4],
+      ipv6: ipv6, ipv6_block: ipv6_block, ipv6_gateway: ipv6_gateway, price: price, rack: detail[:rack])))
     lines.join('\n') + "\n"
   end
 

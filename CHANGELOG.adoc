@@ -9,6 +9,21 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Inventaire neutre : écriture et migration des fiches (0.7.17)
+
+* Étape 4 des adaptateurs, écriture. `scan`, `scan --discover` et
+  `info --refresh` écrivent l'inventaire dans `inventory:` ; le bloc
+  `ovh:` ne garde que `service_name`.
+* Prix structuré : `price: { amount, currency, period_months }`, tel que
+  facturé (montant de la période, devise `currencyCode` de l'API OVH,
+  durée). `Ovh#price` le lit ; `monthly_price` en dérive.
+* `beryl fmt` range une fiche à l'ancien format dans `inventory:`
+  (`commercial_name` → `commercial_range`, `price_eur` → `price` mensuel
+  en euros), commentaires gardés ; une valeur déjà dans `inventory:`
+  prime. Toute écriture de fiche (`Fmt.write`) fait de même.
+* Une fiche encore à l'ancien format est lue en repli, avec UN
+  avertissement par exécution qui donne la commande : `beryl fmt`.
+
 === Inventaire neutre de la fiche : `host.inventory` (0.7.16)
 
 * Étape 4 des adaptateurs, lecture. Ce que l'hébergeur décrit d'un

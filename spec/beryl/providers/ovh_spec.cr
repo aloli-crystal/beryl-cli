@@ -349,6 +349,25 @@ describe Beryl::Providers::Ovh do
     end
   end
 
+  describe "#price" do
+    it "rend le prix tel que facturé : montant de la période, devise, durée" do
+      transport = FakeOvhTransport.new
+      transport.stub("GET", /ns123\.eu\/serviceInfos$/, status: 200, body: %({"serviceId":42}))
+      transport.stub("GET", /services\/42$/, status: 200,
+        body: %({"billing":{"pricing":{"duration":"P1Y","price":{"value":136.69,"currencyCode":"EUR"}}}}))
+      provider = Beryl::Providers::Ovh.new(build_fake_ovh_client(transport))
+      provider.price("ns123.eu").should eq(Beryl::Adapter::Price.new(136.69, "EUR", 12))
+    end
+
+    it "devise absente de l'API : nil, jamais devinée" do
+      transport = FakeOvhTransport.new
+      transport.stub("GET", /ns123\.eu\/serviceInfos$/, status: 200, body: %({"serviceId":42}))
+      transport.stub("GET", /services\/42$/, status: 200, body: %({"billing":{"pricing":{"price":{"value":60}}}}))
+      provider = Beryl::Providers::Ovh.new(build_fake_ovh_client(transport))
+      provider.price("ns123.eu").should eq(Beryl::Adapter::Price.new(60.0, nil, 1))
+    end
+  end
+
   describe "#ip_to_service_index" do
     it "construit la map IP => service_name en une passe" do
       transport = FakeOvhTransport.new

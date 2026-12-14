@@ -195,38 +195,43 @@ describe Beryl::CLI::Info do
   end
 
   describe ".ovh_block" do
-    it "quote l'IPv6 → relisible par YAML (même finissant par ::)" do
-      block = Beryl::CLI::Info.ovh_block("ns1.eu", "Advance-2", "16RA09", "1.2.3.4", "2001:db8::", "89.99")
-      yaml = block.join("\n") + "\n"
-      parsed = YAML.parse(yaml)
-      parsed["ovh"]["ipv6"].as_s.should eq("2001:db8::")
-      parsed["ovh"]["ipv4"].as_s.should eq("1.2.3.4")
-      parsed["ovh"]["rack"].as_s.should eq("16RA09")
+    it "ne garde que ce qui identifie le serveur chez OVH" do
+      Beryl::CLI::Info.ovh_block("ns1.eu").should eq(["ovh:", "  service_name: ns1.eu"])
+    end
+  end
+
+  describe ".inventory_block" do
+    inv = Beryl::Adapter::Inventory
+
+    it "quote les IPv6 → relisibles par YAML (même finissant par ::)" do
+      block = Beryl::CLI::Info.inventory_block(inv.new(ipv4: "1.2.3.4", ipv6: "2001:db8::", ipv6_block: "2001:db8:1200::/56",
+        ipv6_gateway: "2001:db8:0:ff:ff:ff:ff:ff", rack: "16RA09"))
+      parsed = YAML.parse(block.join("\n") + "\n")["inventory"]
+      parsed["ipv6"].as_s.should eq("2001:db8::")
+      parsed["ipv6_block"].as_s.should eq("2001:db8:1200::/56")
+      parsed["ipv6_gateway"].as_s.should eq("2001:db8:0:ff:ff:ff:ff:ff")
+      parsed["ipv4"].as_s.should eq("1.2.3.4")
+      parsed["rack"].as_s.should eq("16RA09")
     end
 
-    it "écrit les clés par ordre alphabétique (comme beryl fmt)" do
-      block = Beryl::CLI::Info.ovh_block("ns1.eu", "GAME-1", "S355A02", "1.2.3.4", "2001:db8::1", "99.99", "fe80::1", "sbg1")
-      keys = block[1..].map { |l| l.strip.split(':').first }
-      keys.should eq(%w[commercial_name datacenter ipv4 ipv6 ipv6_gateway price_eur rack service_name])
+    it "écrit les clés par ordre alphabétique (comme beryl fmt), sans les champs inconnus" do
+      block = Beryl::CLI::Info.inventory_block(inv.new(commercial_range: "GAME-1", datacenter: "sbg1", ipv4: "1.2.3.4",
+        ipv6: "2001:db8::1", ipv6_gateway: "fe80::1", price: Beryl::Adapter::Price.new(99.99, "EUR", 1), rack: "S355A02"))
+      keys = block[1..].reject(&.starts_with?("    ")).map { |l| l.strip.split(':').first }
+      keys.should eq(%w[commercial_range datacenter ipv4 ipv6 ipv6_gateway price rack])
     end
 
-    it "ajoute le bloc IPv6 d'OVH, quoté, entre ipv6 et ipv6_gateway" do
-      block = Beryl::CLI::Info.ovh_block("ns1.eu", nil, nil, "1.2.3.4", "2001:db8:1200::1", nil, "fe80::1", nil, "2001:db8:1200::/56")
-      keys = block[1..].map { |l| l.strip.split(':').first }
-      keys.should eq(%w[ipv4 ipv6 ipv6_block ipv6_gateway service_name])
-      YAML.parse(block.join("\n") + "\n")["ovh"]["ipv6_block"].as_s.should eq("2001:db8:1200::/56")
+    it "écrit le prix structuré, relu à l'identique par la fiche" do
+      block = Beryl::CLI::Info.inventory_block(inv.new(price: Beryl::Adapter::Price.new(136.69, "EUR", 12)))
+      block.should eq(["inventory:", "  price:", "    amount: 136.69", "    currency: EUR", "    period_months: 12"])
+      Beryl::CLI::Info.inventory_block(inv.new(price: Beryl::Adapter::Price.new(60.0, nil, 1))).should_not contain("    currency")
     end
 
     it "cite un texte d'API contenant « : » → fichier relisible" do
-      block = Beryl::CLI::Info.ovh_block("vps-1.vps.ovh.ca", "vps-2027-model2", nil, "1.2.3.4", nil, "8.49", nil, "Region OpenStack: os-bhs6")
+      block = Beryl::CLI::Info.inventory_block(inv.new(commercial_range: "vps-2027-model2", datacenter: "Region OpenStack: os-bhs6"))
       block.should contain(%(  datacenter: "Region OpenStack: os-bhs6"))
-      block.should contain("  commercial_name: vps-2027-model2")
-      YAML.parse(block.join("\n") + "\n")["ovh"]["datacenter"].as_s.should eq("Region OpenStack: os-bhs6")
-    end
-
-    it "ajoute la passerelle IPv6 d'OVH, quotée" do
-      block = Beryl::CLI::Info.ovh_block("ns1.eu", nil, nil, "1.2.3.4", "2001:db8:0:1::1", nil, "2001:db8:0:ff:ff:ff:ff:ff")
-      YAML.parse(block.join("\n") + "\n")["ovh"]["ipv6_gateway"].as_s.should eq("2001:db8:0:ff:ff:ff:ff:ff")
+      block.should contain("  commercial_range: vps-2027-model2")
+      YAML.parse(block.join("\n") + "\n")["inventory"]["datacenter"].as_s.should eq("Region OpenStack: os-bhs6")
     end
   end
 

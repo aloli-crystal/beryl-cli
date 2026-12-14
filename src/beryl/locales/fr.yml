@@ -475,6 +475,7 @@ fmt:
   all_normalized:
     one: "Tout est déjà normalisé (%{count} fichier)."
     other: "Tout est déjà normalisé (%{count} fichiers)."
+  legacy_inventory: "beryl : ⚠️  inventaire à l'ancien emplacement (ex. %{host} : `%{field}`) — `beryl fmt` le range dans `inventory:`, puis relisez `git diff`."
   normalized:
     one: "%{changed}/%{count} fichier normalisé. Relisez `git diff` avant de committer."
     other: "%{changed}/%{count} fichiers normalisés. Relisez `git diff` avant de committer."

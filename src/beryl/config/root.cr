@@ -1,5 +1,7 @@
 require "yaml"
 require "./users"
+require "./inventory_migration"
+require "../i18n"
 
 module Beryl::Config
   # Point d'entrée de la configuration beryl (ADR-014).
@@ -561,15 +563,18 @@ module Beryl::Config
       end
     end
 
-    # Champs d'`inventory:` → leur nom à l'ancien emplacement, quand il
-    # diffère.
-    LEGACY_INVENTORY_NAMES = {"commercial_range" => "commercial_name", "price" => "price_eur"}
+    # Champ d'`inventory:` → son nom à l'ancien emplacement.
+    LEGACY_INVENTORY_NAMES = InventoryMigration::LEGACY_FIELDS.to_h { |old, field| {field, old} }
+
+    # L'ancien emplacement n'est signalé qu'une fois par exécution : une
+    # ligne, qui donne la commande de migration, pas une par fiche.
+    @@legacy_inventory_warned = false
 
     # Bloc de l'ancien emplacement : celui de l'hébergeur déclaré, sinon le
     # premier bloc d'hébergeur présent.
-    private def legacy_inventory_block : Hash(YAML::Any, YAML::Any)?
+    private def legacy_inventory_block : {String, Hash(YAML::Any, YAML::Any)}?
       name = provider.try { |n| n if @merged.has_key?(YAML::Any.new(n)) } || present_provider_blocks.first?
-      name.try { |n| @merged[YAML::Any.new(n)]?.try(&.as_h?) }
+      name.try { |n| @merged[YAML::Any.new(n)]?.try(&.as_h?).try { |h| {n, h} } }
     end
 
     private def inventory_block : Hash(YAML::Any, YAML::Any)?
@@ -577,8 +582,20 @@ module Beryl::Config
     end
 
     private def inventory_value(field : String) : YAML::Any?
-      inventory_block.try(&.[YAML::Any.new(field)]?) ||
-        legacy_inventory_block.try(&.[YAML::Any.new(LEGACY_INVENTORY_NAMES[field]? || field)]?)
+      if v = inventory_block.try(&.[YAML::Any.new(field)]?)
+        return v
+      end
+      name, block = legacy_inventory_block || return
+      legacy = LEGACY_INVENTORY_NAMES[field]? || field
+      v = block[YAML::Any.new(legacy)]?
+      warn_legacy_inventory_once("#{name}.#{legacy}") if v
+      v
+    end
+
+    private def warn_legacy_inventory_once(field : String) : Nil
+      return if @@legacy_inventory_warned
+      @@legacy_inventory_warned = true
+      STDERR.puts I18n.t("fmt.legacy_inventory", host: @short_name, field: field)
     end
 
     # Valeur scalaire en chaîne : YAML lit `rack: 1234` comme un entier.

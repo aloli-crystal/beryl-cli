@@ -32,7 +32,7 @@ module Beryl::Adapter
         ipv6: p.ipv6_address(sn),
         ipv6_block: p.ipv6_block(sn),
         ipv6_gateway: p.ipv6_gateway(sn),
-        price: p.monthly_price(sn).try(&.to_f?).try { |amount| Price.new(amount, nil, 1) },
+        price: p.price(sn),
         rack: detail[:rack],
       )
     end
