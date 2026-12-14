@@ -7,7 +7,6 @@ require "./adapter_scope"
 require "../apply"
 require "../freebsd_release" # RELEASE FreeBSD disponibles en amont (--freebsd)
 require "./apply"            # Beryl::CLI::Apply.recipes_search_path (paquets gérés par recettes)
-require "./machine_kind"
 require "../vrack_plan"
 require "../ssh_config"
 require "../ipv6_plan"
@@ -173,7 +172,7 @@ module Beryl::CLI
       puts "host:           #{host.fqdn}"
       puts "rôle:           #{host.role || "—"}"
       puts "provider:       #{host.provider || "—"}"
-      puts "service_name:   #{host.ovh_service_name || host.scaleway_server_id || "—"}"
+      puts "référence:      #{Beryl::CLI::AdapterScope.ref_value(host) || "—"}"
       puts "gamme:          #{host.inventory.commercial_range || "—"}"
       puts "baie (rack):    #{host.inventory.rack || "—"}"
       puts "prix/mois:      #{host.inventory.price || "—"}"
@@ -979,14 +978,15 @@ module Beryl::CLI
           io << "====\n\n"
         end
 
-        net_hosts = hosts.select { |h| h.ovh_service_name || h.inventory.ipv4 || h.inventory.ipv6 || h.vrack_ip }
+        net_hosts = hosts.select { |h| Beryl::CLI::AdapterScope.ref_value(h) || h.inventory.ipv4 || h.inventory.ipv6 || h.vrack_ip }
         unless net_hosts.empty?
-          # « Nom OVH » : `ovh.service_name` (ns….eu), le nom du serveur dans le
-          # manager et les tickets OVH, distinct du FQDN.
+          # « Référence » : celle du serveur chez son hébergeur (OVH :
+          # `ovh.service_name`, ns….eu, le nom des tickets ; Scaleway : UUID…),
+          # distincte du FQDN.
           io << "== Réseau\n\n[options=\"header\",cols=\"2,3,2,3,2,2\"]\n|===\n"
-          io << "| Host | Nom OVH | IPv4 publique | IPv6 publique | vRack | Accès SSH\n\n"
+          io << "| Host | Référence | IPv4 publique | IPv6 publique | vRack | Accès SSH\n\n"
           net_hosts.each do |h|
-            io << "| #{h.short_name} | #{esc.call(h.ovh_service_name || "—")} | #{h.inventory.ipv4 || "—"} | #{h.inventory.ipv6 || "—"} "
+            io << "| #{h.short_name} | #{esc.call(Beryl::CLI::AdapterScope.ref_value(h) || "—")} | #{h.inventory.ipv4 || "—"} | #{h.inventory.ipv6 || "—"} "
             io << "| #{h.vrack_ip || "—"} | #{esc.call(adoc_role(h))}\n"
           end
           io << "|===\n\n"
@@ -1216,14 +1216,14 @@ module Beryl::CLI
         end
         io << "</tbody></table>\n"
 
-        net_hosts = hosts.select { |h| h.ovh_service_name || h.inventory.ipv4 || h.inventory.ipv6 || h.vrack_ip }
+        net_hosts = hosts.select { |h| Beryl::CLI::AdapterScope.ref_value(h) || h.inventory.ipv4 || h.inventory.ipv6 || h.vrack_ip }
         unless net_hosts.empty?
           io << "<h2>Réseau</h2>\n<table class=\"sortable\">\n<thead><tr>"
-          ["Host", "Nom OVH", "IPv4 publique", "IPv6 publique", "vRack", "Accès SSH"].each { |th| io << "<th>#{hesc(th)}</th>" }
+          ["Host", "Référence", "IPv4 publique", "IPv6 publique", "vRack", "Accès SSH"].each { |th| io << "<th>#{hesc(th)}</th>" }
           io << "</tr></thead>\n<tbody>\n"
           net_hosts.each do |h|
             io << "<tr><td><a href=\"#{hesc(h.short_name)}.html\">#{hesc(h.short_name)}</a></td>"
-            io << "<td>#{hesc(h.ovh_service_name || "—")}</td>"
+            io << "<td>#{hesc(Beryl::CLI::AdapterScope.ref_value(h) || "—")}</td>"
             io << "<td data-sort=\"#{ipv4_sort_key(h.inventory.ipv4)}\">#{hesc(h.inventory.ipv4 || "—")}</td>"
             io << "<td data-sort=\"#{ipv6_sort_key(h.inventory.ipv6)}\">#{hesc(h.inventory.ipv6 || "—")}</td>"
             io << "<td data-sort=\"#{ipv4_sort_key(h.vrack_ip)}\">#{hesc(h.vrack_ip || "—")}</td><td>#{hesc(adoc_role(h))}</td></tr>\n"
@@ -1293,7 +1293,7 @@ module Beryl::CLI
         io << "<h1>#{hesc(host.fqdn)}</h1>\n<table class=\"kv\">\n"
         kv = ->(k : String, v : String) { io << "<tr><th>#{hesc(k)}</th><td>#{hesc(v)}</td></tr>\n" }
         kv.call("Provider", host.provider || "—")
-        kv.call("Service OVH", host.ovh_service_name || "—")
+        kv.call("Référence", Beryl::CLI::AdapterScope.ref_value(host) || "—")
         kv.call("Nom commercial", host.inventory.commercial_range || "—")
         kv.call("Datacentre", host.inventory.datacenter.try(&.upcase) || "—")
         kv.call("Baie (rack)", host.inventory.rack || "—")

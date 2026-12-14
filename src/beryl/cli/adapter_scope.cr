@@ -26,6 +26,15 @@ module Beryl::CLI::AdapterScope
     false
   end
 
+  # Référence du serveur chez son hébergeur, telle que la fiche la donne
+  # (`ovh.service_name`, `scaleway.server_id`…) ; nil sans adaptateur ou
+  # sans référence. Sans appel à l'API : pour l'affichage.
+  def self.ref_value(host : Beryl::Config::ResolvedHost) : String?
+    Beryl::Server.for(host).ref?.try(&.value)
+  rescue Beryl::Adapter::Error
+    nil
+  end
+
   # Rend chaque hôte de `hosts` en `Beryl::Server`, compte par compte.
   # `fresh` remplace la construction de l'adaptateur (specs : faux client).
   def self.each_server(root : Beryl::Config::Root, hosts : Array(Beryl::Config::ResolvedHost), fresh : Fresh = FRESH, & : Beryl::Server ->) : Nil

@@ -249,22 +249,13 @@ module Beryl::Providers
       nil
     end
 
-    # Prix de renouvellement RAMENÉ AU MOIS (HT, devise du compte), via
-    # `serviceInfos` → `serviceId` → `GET /services/{id}`. Le champ
-    # `billing.pricing.price.value` est le prix de la PÉRIODE de facturation :
-    # un serveur facturé à l'année (constaté : KS-C à 136.69/an) doit être
-    # divisé par 12. Période lue dans `billing.pricing.duration`, sinon
-    # `billing.renew.current.period` (ISO 8601 : P1M, P1Y, P12M…) ; absente →
-    # mensuel. Chaîne formatée "89.99", nil si l'API ne répond pas / ne
-    # l'expose pas / droit `GET /services/*` absent. Best-effort.
-    # `route` : préfixe du service (`/vps` pour un VPS).
-    def monthly_price(service_name : String, route : String = "/dedicated/server") : String?
-      price(service_name, route).try { |pr| "%.2f" % pr.monthly }
-    end
-
     # Prix de renouvellement tel que facturé : montant de la période, devise
-    # (`price.currencyCode`, nil si absente) et durée en mois. Mêmes sources
-    # et même best-effort que `monthly_price`. Écrit dans `inventory.price`.
+    # (`price.currencyCode`, nil si absente) et durée en mois, via
+    # `serviceInfos` → `serviceId` → `GET /services/{id}`. Période :
+    # `billing.pricing.duration`, sinon `billing.renew.current.period` (ISO
+    # 8601 : P1M, P1Y…) ; absente → mensuel. Best-effort : nil si l'API ne
+    # répond pas ou si le droit `GET /services/*` manque. `route` : préfixe
+    # du service (`/vps` pour un VPS). Écrit dans `inventory.price`.
     def price(service_name : String, route : String = "/dedicated/server") : Beryl::Adapter::Price?
       infos = client.call("GET", "#{route}/#{service_name}/serviceInfos")
       sid = infos.try(&.["serviceId"]?).try(&.as_i?)

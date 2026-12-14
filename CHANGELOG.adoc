@@ -9,6 +9,18 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Petits retraits de l'étape 6 (0.7.34)
+
+* Étape 6 des adaptateurs, lot 9. Retirés, faute d'appelant :
+  `Beryl::CLI::MachineKind` (et le message `common.vps_refused`),
+  `Providers::Ovh#monthly_price`.
+* Alias `beryl ovh-firewall` retiré : `beryl firewall`, même usage.
+* Référence du serveur affichée pour tout hébergeur
+  (`AdapterScope.ref_value`) : `beryl list`, `beryl info <host>`, et les
+  colonnes « Référence » (ex-« Nom OVH », « Service OVH ») de
+  `info --adoc` / `--html`. Avant : `ovh.service_name` seulement (et
+  `scaleway.server_id` dans deux cas).
+
 === Clients d'API construits par les adaptateurs (0.7.33)
 
 * Étape 6 des adaptateurs, lot 8. `Beryl::CLI::Credentials` est retiré :

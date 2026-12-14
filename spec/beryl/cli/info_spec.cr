@@ -31,7 +31,7 @@ describe Beryl::CLI::Info do
       out.should contain("| infohw | apps-crystal |") # rôle fonctionnel
       out.should contain("16RA09")                    # rack
       out.should contain("== Réseau")
-      out.should contain("| Host | Nom OVH | IPv4 publique | IPv6 publique | vRack | Accès SSH")
+      out.should contain("| Host | Référence | IPv4 publique | IPv6 publique | vRack | Accès SSH")
       out.should contain("| infohw | ns999.eu | 1.2.3.4 |") # nom OVH (ovh.service_name) en colonne 2
       out.should contain("1.2.3.4")
       out.should contain("2001:db8::1")
@@ -159,7 +159,7 @@ describe Beryl::CLI::Info do
       out.should contain("FreeBSD 15.0-RELEASE-p10")          # valeur OS live
       out.should contain("SOUS 10 %")                         # alerte saturation
       out.should contain(%(class="low"))                      # ligne saturée surlignée
-      out.should contain("<th>Nom OVH</th>")                  # tableau Réseau
+      out.should contain("<th>Référence</th>")                # tableau Réseau
       out.should contain("<td>ns999.eu</td>")                 # ovh.service_name
     end
   end
@@ -172,7 +172,7 @@ describe Beryl::CLI::Info do
       out = Beryl::CLI::Info.build_html_host(h, rows, true, "19/06/2026 16h00")
       out.should contain("<h1>infohw.initech.example</h1>")
       out.should contain("← Inventaire")
-      out.should contain("Service OVH")
+      out.should contain("Référence")
       out.should contain("zroot")
       out.should contain("<tr><th>Rôle</th><td>apps-crystal</td></tr>")
       out.should contain("<h2>Notes</h2>\n<p class=\"notes\">Applications marteen.\nDisque à surveiller.</p>")

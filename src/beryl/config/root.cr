@@ -486,7 +486,7 @@ module Beryl::Config
     # (`vps-<hexa>.vps.ovh.<pays>`) est un VPS : c'est ce qui permet de
     # lancer `beryl rescue` sur le seul nom de service, avant toute fiche.
     # Les commandes qui ne savent pas encore piloter un VPS le refusent via
-    # `Beryl::CLI::MachineKind.refuse_vps`, au lieu d'échouer en 404 API.
+    # l'adaptateur de la sorte de machine (`Beryl::Adapter.for_host`), au lieu d'échouer en 404 API.
     def kind : String
       raw = @merged[YAML::Any.new("kind")]?.try(&.as_s?) ||
             (ovh_service_name.try { |s| OVH_VPS_SERVICE.matches?(s) } ? "vps" : "dedicated")

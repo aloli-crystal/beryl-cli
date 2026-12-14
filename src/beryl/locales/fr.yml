@@ -329,7 +329,6 @@ common:
   option_missing_value: "%{command} : valeur manquante pour %{flag} (voir %{command} --help)"
   option_unknown: "%{command} : option inconnue : %{flag} (voir %{command} --help)"
   unexpected_error: "beryl : erreur inattendue — %{class}: %{message}"
-  vps_refused: "beryl : `%{command}` pilote l'API « serveur dédié » de l'hébergeur — pas encore disponible pour un VPS (%{host}, kind: vps)."
 dns:
   alias:
     forward_failed: "%{command} : échec du forward (%{provider}) — %{message}"
@@ -543,7 +542,7 @@ firewall:
     USAGE : beryl firewall <portée> [on|off] [--apply] [--debug]
             Pare-feu de l'hébergeur sur l'IPv4 publique (OVH : mode pare-feu GAME, UDP limité aux règles de jeu, et pare-feu réseau).
             Sans on/off : état ; off : le coupe (filtrage par pf) ; on : le remet. DRY-RUN, --apply pour agir.
-            Portée : serveur, domaine ou société. L'absorption anti-DDoS d'OVH reste toujours active. Ancien nom : ovh-firewall.
+            Portée : serveur, domaine ou société. L'absorption anti-DDoS d'OVH reste toujours active.
   values_label: "états"
   would_disable: "%{host} (%{ip}) : %{status} → couperait : %{filters}"
   would_enable: "%{host} (%{ip}) : %{status} → remettrait : %{filters}"

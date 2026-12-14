@@ -312,43 +312,6 @@ describe Beryl::Providers::Ovh do
     end
   end
 
-  describe "#monthly_price" do
-    it "résout serviceInfos → serviceId → /services/{id} → prix" do
-      transport = FakeOvhTransport.new
-      transport.stub("GET", /ns123\.eu\/serviceInfos$/, status: 200, body: %({"serviceId":42}))
-      transport.stub("GET", /services\/42$/, status: 200,
-        body: %({"billing":{"pricing":{"price":{"value":89.99,"currencyCode":"EUR"}}}}))
-      provider = Beryl::Providers::Ovh.new(build_fake_ovh_client(transport))
-      provider.monthly_price("ns123.eu").should eq("89.99")
-    end
-
-    it "ramène au mois un prix facturé à l'année (pricing.duration P1Y)" do
-      transport = FakeOvhTransport.new
-      transport.stub("GET", /ns123\.eu\/serviceInfos$/, status: 200, body: %({"serviceId":42}))
-      transport.stub("GET", /services\/42$/, status: 200,
-        body: %({"billing":{"pricing":{"duration":"P1Y","price":{"value":136.69}}}}))
-      provider = Beryl::Providers::Ovh.new(build_fake_ovh_client(transport))
-      provider.monthly_price("ns123.eu").should eq("11.39")
-    end
-
-    it "lit la période dans renew.current.period à défaut de pricing.duration" do
-      transport = FakeOvhTransport.new
-      transport.stub("GET", /ns123\.eu\/serviceInfos$/, status: 200, body: %({"serviceId":42}))
-      transport.stub("GET", /services\/42$/, status: 200,
-        body: %({"billing":{"pricing":{"price":{"value":60}},"renew":{"current":{"period":"P6M"}}}}))
-      provider = Beryl::Providers::Ovh.new(build_fake_ovh_client(transport))
-      provider.monthly_price("ns123.eu").should eq("10.00")
-    end
-
-    it "renvoie nil si le prix n'est pas exposé" do
-      transport = FakeOvhTransport.new
-      transport.stub("GET", /ns123\.eu\/serviceInfos$/, status: 200, body: %({"serviceId":42}))
-      transport.stub("GET", /services\/42$/, status: 200, body: %({"billing":{}}))
-      provider = Beryl::Providers::Ovh.new(build_fake_ovh_client(transport))
-      provider.monthly_price("ns123.eu").should be_nil
-    end
-  end
-
   describe "#price" do
     it "rend le prix tel que facturé : montant de la période, devise, durée" do
       transport = FakeOvhTransport.new
