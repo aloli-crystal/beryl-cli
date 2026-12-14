@@ -340,10 +340,30 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
     with_minors(["15.1", "15.2"]) do
       sh = builder_shell
       sh.stub(/test -f .*\.lock/, exit_code: 0)
+      sh.stub(/kern\.boottime/, exit_code: 1) # posé depuis le démarrage : build vivant
       r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
       r.outcome.should eq(Beryl::Apply::Outcome::Skipped)
       sh.ran?(/git /).should be_false
+      sh.ran?(/rm -f .*\.lock/).should be_false
     end
+  end
+
+  it "verrou antérieur au démarrage (build tué par un redémarrage) → retiré, build relancé" do
+    with_minors(["15.1", "15.2"]) do
+      sh = builder_shell
+      sh.stub(/test -f .*\.lock/, exit_code: 0)
+      sh.stub(/kern\.boottime/, exit_code: 0)
+      r = pb.apply(sh, pb_params(TWO), false, pb_ctx)
+      r.outcome.should eq(Beryl::Apply::Outcome::Applied)
+      r.message.should contain("verrou d'un build interrompu par un redémarrage retiré")
+      sh.ran?(/rm -f \S*\.beryl-build-15\.lock/).should be_true
+    end
+  end
+
+  it ".stale_lock_test compare la date du verrou au démarrage du serveur" do
+    cmd = Beryl::Apply::PoudriereBuild.stale_lock_test("/pkg/.beryl-build-15.lock")
+    cmd.should contain("stat -f %m /pkg/.beryl-build-15.lock")
+    cmd.should contain("sysctl -n kern.boottime")
   end
 
   it "validation : overlay/overlays exclusifs, overlays vide, nom invalide, pkglist requise" do
@@ -370,7 +390,7 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
       ["/e/globex-pkglist", "/e/initech-pkglist"], "/pkg", "/e/reapply.sh")
 
     it "partage le verrou de beryl sync et le libère en sortie" do
-      script.should contain("if [ -f /pkg/.beryl-build-15.lock ]; then")
+      script.should contain("if [ -f /pkg/.beryl-build-15.lock ] && ! { test -f /pkg/.beryl-build-15.lock && [ \"$(stat -f %m /pkg/.beryl-build-15.lock)\"")
       script.should contain("trap 'rm -f /pkg/.beryl-build-15.lock' EXIT")
     end
 

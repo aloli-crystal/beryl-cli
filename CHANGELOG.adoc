@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Build poudriere : verrou d'un build tué par un redémarrage (0.7.20)
+
+* Le verrou `.beryl-build-<majeur>.lock` n'est retiré que par le build
+  qui l'a posé : un redémarrage pendant le build le laissait en place, et
+  `beryl sync` comme le build planifié (cron) se croyaient bloqués par un
+  build en cours, indéfiniment. Un verrou antérieur au démarrage du
+  serveur (`kern.boottime`) est désormais reconnu périmé : retiré, le
+  build est relancé.
+
 === `beryl sync <host> hostname` : le nom d'hôte seul (0.7.19)
 
 * La phase intégrée du nom d'hôte (déduit de la fiche) n'était jouée que

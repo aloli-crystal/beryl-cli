@@ -333,8 +333,15 @@ module Beryl::Apply
       # Lock AVANT toute mise à jour git ou d'alias : on ne touche pas aux
       # arbres pendant qu'un build les lit.
       lock = "#{pkgdir}/.beryl-build-#{major}.lock"
+      lock_notes = [] of String
       if Primitive.probe?(shell, "test -f #{Process.quote(lock)}")
-        return StepResult.skipped("build majeur #{major} déjà en cours (lock présent)")
+        # Verrou antérieur au démarrage du serveur : le build qui l'a posé a
+        # été tué par un redémarrage, il ne le retirera jamais.
+        unless Primitive.probe?(shell, self.class.stale_lock_test(lock))
+          return StepResult.skipped("build majeur #{major} déjà en cours (lock présent)")
+        end
+        shell.exec("rm -f #{Process.quote(lock)}") unless dry_run
+        lock_notes << "verrou d'un build interrompu par un redémarrage retiré#{dry_run ? " (dry-run)" : ""}"
       end
 
       # Mineures : maintenues (détection) + présentes sur le builder.
@@ -395,7 +402,7 @@ module Beryl::Apply
       state_file = self.class.state_path(pkgdir, major)
       built = self.class.parse_state(shell.exec("cat #{Process.quote(state_file)} 2>/dev/null", raise_on_error: false).stdout)
       changed = states.select { |s| s.fresh || ((c = s.commit) && built[s.overlay.name]? != c) }
-      notes = alias_notes + retire_notes + states.flat_map(&.notes) + sched_notes
+      notes = lock_notes + alias_notes + retire_notes + states.flat_map(&.notes) + sched_notes
       infos.concat(states.flat_map(&.infos))
 
       unless !missing.empty? || !changed.empty? || force
@@ -588,6 +595,14 @@ module Beryl::Apply
       end
     end
 
+    # Commande shell : vraie si le verrou existe et date d'AVANT le démarrage
+    # du serveur (kern.boottime) — posé par un build tué au redémarrage. Un
+    # verrou posé depuis le démarrage est celui d'un build vivant. Pur.
+    def self.stale_lock_test(lock : String) : String
+      q = Process.quote(lock)
+      "test -f #{q} && [ \"$(stat -f %m #{q})\" -lt \"$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\\1/')\" ]"
+    end
+
     # Script du build PLANIFIÉ (cron) : le MÊME build que celui lancé par
     # `beryl sync` (`build_script`), précédé du verrou partagé et de la mise
     # à jour en avance rapide des overlays gérés par beryl, suivi de
@@ -616,7 +631,8 @@ module Beryl::Apply
         io << "#!/bin/sh\n"
         io << "# Géré par beryl (poudriere-build, schedule) — build planifié du majeur #{major}.\n"
         io << "set -eu\n"
-        io << "if [ -f #{lock} ]; then echo \"build majeur #{major} déjà en cours (lock) — rien à faire\"; exit 0; fi\n"
+        io << "if [ -f #{lock} ] && ! { #{stale_lock_test("#{pkgdir}/.beryl-build-#{major}.lock")}; }; then " \
+              "echo \"build majeur #{major} déjà en cours (lock) — rien à faire\"; exit 0; fi\n"
         io << "touch #{lock}\ntrap 'rm -f #{lock}' EXIT\n"
         updates.each { |u| io << u << '\n' }
         io << body.chomp << '\n'
