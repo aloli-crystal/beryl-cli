@@ -9,6 +9,16 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Fin de Beryl::Provider (0.7.38)
+
+* Fonte de `Beryl::Provider`, lot 4 et dernier. Retirés : la classe
+  `Beryl::Provider`, son registre `Beryl::Providers`, les interfaces
+  `DnsProvider` et `ComputeProvider` (`src/beryl/providers*`). Un
+  hébergeur s'ajoute désormais en déclarant un adaptateur (macro
+  `adapter`), y compris depuis un shard tiers.
+* `EnvVarSpec`, `SshKeyInfo`, `DiskInventory` et `HardwareSpec` rejoignent
+  `src/beryl/adapter/types.cr`, noms inchangés.
+
 === OVH sans ancien fournisseur (0.7.37)
 
 * Fonte de `Beryl::Provider`, lot 3. `Beryl::Providers::Ovh` est retiré :

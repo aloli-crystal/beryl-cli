@@ -201,3 +201,75 @@ module Beryl::Adapter
     end
   end
 end
+
+# Types partagés par les adaptateurs et la CLI, hors de `Beryl::Adapter`
+# pour garder leurs noms historiques.
+module Beryl
+  # Variable d'environnement attendue par un adaptateur (macro
+  # `credential`) : `beryl add-provider` la demande, l'enregistre dans le
+  # compte et affiche son aide.
+  struct EnvVarSpec
+    getter name : String        # "OVH_APPLICATION_KEY"
+    getter description : String # "Clé applicative (panel OVH → Mes APIs)"
+    getter optional : Bool
+    getter default : String?
+    getter secret : Bool # masque l'écho à l'écran (tokens)
+
+    def initialize(
+      @name : String,
+      @description : String,
+      @optional : Bool = false,
+      @default : String? = nil,
+      @secret : Bool = false,
+    )
+    end
+  end
+
+  # Clé SSH enregistrée chez un hébergeur (`Compute#ssh_keys`).
+  #
+  # `id` : identifiant stable chez l'hébergeur (label OVH, UUID
+  # Scaleway…), réutilisé par `Compute#ssh_key_settings`.
+  # `name` : nom lisible pour l'humain (souvent égal à `id` chez OVH,
+  # distinct chez Scaleway où `id` est un UUID).
+  # `public_key` : contenu complet `ssh-ed25519 AAAA... commentaire`,
+  # tel que renvoyé par l'API de l'hébergeur. Permet à `beryl init` de
+  # matcher avec les `.pub` locaux.
+  struct SshKeyInfo
+    getter id : String
+    getter name : String
+    getter public_key : String
+
+    def initialize(@id, @name, @public_key)
+    end
+
+    # Extrait le couple « type algo + base64 » d'une clé publique.
+    # Ignore le commentaire final (qui peut différer entre la version
+    # OVH et le fichier local sans que ce soit la « même » clé au
+    # sens cryptographique).
+    #
+    # Exemple : `"ssh-ed25519 AAAA... philippe@example.com"` → `"ssh-ed25519 AAAA..."`.
+    def crypto_fingerprint : String
+      tokens = public_key.strip.split(/\s+/, limit: 3)
+      tokens.size >= 2 ? "#{tokens[0]} #{tokens[1]}" : public_key.strip
+    end
+  end
+
+  # Inventaire disques DÉCLARÉ par l'API matériel d'un hébergeur (ex. OVH
+  # `specifications/hardware`). Sert à croiser avec les disques réellement
+  # vus par l'OS (`lsblk`) pour repérer un disque défaillant non énuméré.
+  # `flash` = SSD + NVMe, `spinning` = HDD ; `total` = somme de TOUS les
+  # disques déclarés (peut dépasser flash+spinning si un type est inconnu).
+  record DiskInventory, flash : Int32, spinning : Int32, total : Int32
+
+  # Caractéristiques matérielles DÉCLARÉES par l'API de l'hébergeur (ex. OVH
+  # `specifications/hardware`). Sert à `beryl info` (inventaire hors-ligne,
+  # écrit dans le host.yml par `beryl scan`). `disks` = lignes lisibles
+  # (ex. "2 x 960 GB SSD"). `raid` = contrôleur RAID matériel, nil si aucun.
+  record HardwareSpec,
+    cpu : String,
+    cores : Int32,
+    threads : Int32,
+    ram_gb : Int32,
+    disks : Array(String),
+    raid : String? = nil
+end

@@ -1,4 +1,4 @@
-require "../providers"
+require "../adapters"
 require "../config"
 
 # Helpers partagés entre `beryl init`, `beryl add-provider`, `beryl
