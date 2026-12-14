@@ -91,6 +91,20 @@ module Beryl
       maintained(major, available(fetcher), supported(fetcher))
     end
 
+    # Mineures maintenues de TOUS les majeurs que la table cite (ex. 14.4,
+    # 14.5, 15.1, 15.2), mêmes règles que `maintained`. nil si la table est
+    # vide (détection inexploitable). PUR.
+    def self.maintained_all(available : Array(String), supported : Array(String)) : Array(String)?
+      return if supported.empty?
+      supported.map { |v| version_key(v)[0] }.uniq.flat_map { |m| maintained(m, available, supported) || [] of String }
+        .sort { |a, b| version_key(a) <=> version_key(b) }
+    end
+
+    # Mineures maintenues, tous majeurs (réseau), ou nil si indéterminable.
+    def self.all_maintained_minors(fetcher : Fetcher = ->default_fetch(String)) : Array(String)?
+      maintained_all(available(fetcher), supported(fetcher))
+    end
+
     # Dernière release par branche MAJEURE : {15 => "15.1", 14 => "14.4", …}.
     def self.latest_by_branch(fetcher : Fetcher = ->default_fetch(String)) : Hash(Int32, String)
       by = {} of Int32 => String

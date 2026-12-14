@@ -12,7 +12,7 @@ module Beryl::Apply
   #         name: papilip
   #         ports_git: https://github.com/example/freebsd-ports.git
   #         base_branch: main
-  #         jails: "14.4,15.1"
+  #         jails: "14.4,15.1"      # ou `maintained` : mineures maintenues
   #         schedule: "*/30 * * * *"
   #         state: present          # ou absent
   #         jobs: "6"               # optionnel : `testport -J`
@@ -64,6 +64,12 @@ module Beryl::Apply
     BRANCH_RE  = /\A[A-Za-z0-9._\/-]+\z/
     GIT_RE     = /\Ahttps:\/\/[A-Za-z0-9.-]+(:\d+)?\/[A-Za-z0-9._\/~-]+\z/
     CRON_RE    = /\A[0-9*\/,-]+\z/
+
+    # `jails: maintained` : les mineures maintenues par FreeBSD, tous
+    # majeurs, lues à chaque sync (comme le builder de production) ; le
+    # script est réécrit quand la liste change. Remplaçable par les specs.
+    MAINTAINED = "maintained"
+    class_property maintained_lookup : Proc(Array(String)?) = -> { Beryl::FreebsdRelease.all_maintained_minors }
 
     # Paramètres validés d'un banc.
     record Bench, name : String, git : String, base : String, versions : Array(String),
@@ -303,6 +309,17 @@ module Beryl::Apply
       bench = required_string(params, "name").strip
       raise PrimitiveError.new("`name` invalide : #{bench.inspect} (a-z, 0-9, _)") unless bench.matches?(NAME_RE)
       state = required_string(params, "state").strip
+      if state == "present" && params["jails"]?.try(&.as_s?).try(&.strip) == MAINTAINED
+        minors = begin
+          self.class.maintained_lookup.call
+        rescue
+          nil
+        end
+        # Détection impossible (freebsd.org injoignable…) : banc laissé tel
+        # quel, rien de créé ni de supprimé sur une liste fausse.
+        return StepResult.skipped("banc #{bench} : mineures maintenues indéterminables (freebsd.org), laissé tel quel") if minors.nil? || minors.empty?
+        params = params.merge({"jails" => YAML::Any.new(minors.join(","))})
+      end
       case state
       when "absent"  then remove(shell, bench, dry_run)
       when "present" then present(shell, parse_bench(bench, params), params, dry_run)

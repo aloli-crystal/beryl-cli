@@ -597,10 +597,12 @@ module Beryl::Apply
 
     # Commande shell : vraie si le verrou existe et date d'AVANT le démarrage
     # du serveur (kern.boottime) — posé par un build tué au redémarrage. Un
-    # verrou posé depuis le démarrage est celui d'un build vivant. Pur.
+    # verrou posé depuis le démarrage est celui d'un build vivant.
+    # `kern.boottime` = `{ sec = 1797243922, usec = 227782 } …` : le PREMIER
+    # nombre (un `.*sec = ` gourmand prendrait celui de `usec`). Pur.
     def self.stale_lock_test(lock : String) : String
       q = Process.quote(lock)
-      "test -f #{q} && [ \"$(stat -f %m #{q})\" -lt \"$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\\1/')\" ]"
+      "test -f #{q} && [ \"$(stat -f %m #{q})\" -lt \"$(sysctl -n kern.boottime | sed -E 's/^[^0-9]*([0-9]+).*/\\1/')\" ]"
     end
 
     # Script du build PLANIFIÉ (cron) : le MÊME build que celui lancé par

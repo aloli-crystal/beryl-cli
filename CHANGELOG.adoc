@@ -9,6 +9,22 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Banc poudriere : `jails: maintained` (0.7.22)
+
+* `poudriere-testport` (recette `poudriere-bench`) accepte
+  `jails: maintained` : les mineures maintenues par FreeBSD, tous majeurs
+  (table de la page sécurité + miroir, mêmes règles que le builder de
+  production), lues à chaque sync. Une mineure publiée entre dans le
+  banc, une mineure en fin de vie en sort (jail retirée). Détection
+  impossible : banc laissé tel quel.
+
+=== Verrou périmé : date de démarrage mal lue (0.7.21)
+
+* `kern.boottime` (`{ sec = …, usec = … }`) était lu par un motif
+  gourmand qui prenait le nombre de `usec` : tout verrou paraissait
+  vivant, le correctif de 0.7.20 n'agissait jamais. Le premier nombre
+  est lu ; test sur la sortie réelle de FreeBSD 15.
+
 === Build poudriere : verrou d'un build tué par un redémarrage (0.7.20)
 
 * Le verrou `.beryl-build-<majeur>.lock` n'est retiré que par le build

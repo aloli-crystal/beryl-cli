@@ -92,4 +92,10 @@ describe "Beryl::FreebsdRelease (mineures maintenues)" do
     fetcher = ->(url : String) { url == Beryl::FreebsdRelease::SECURITY_URL ? SECURITY : LISTING }
     Beryl::FreebsdRelease.maintained_minors(15, fetcher).should eq(["15.1"])
   end
+
+  it "maintained_all : tous les majeurs de la table, table vide → nil" do
+    available = ["14.3", "14.4", "15.0", "15.1", "15.2"]
+    Beryl::FreebsdRelease.maintained_all(available, ["14.4", "14.5", "15.1"]).should eq(["14.4", "14.5", "15.1", "15.2"])
+    Beryl::FreebsdRelease.maintained_all(available, [] of String).should be_nil
+  end
 end

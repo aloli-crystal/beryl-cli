@@ -366,6 +366,15 @@ describe "Beryl::Apply::PoudriereBuild (overlays)" do
     cmd.should contain("sysctl -n kern.boottime")
   end
 
+  # Sortie réelle de FreeBSD 15 (fondor, 14 déc. 2026) : la première version
+  # prenait le nombre de `usec` et croyait tout verrou vivant.
+  it ".stale_lock_test lit `sec` de kern.boottime, pas `usec`" do
+    expr = Beryl::Apply::PoudriereBuild.stale_lock_test("/pkg/x.lock")[/sed -E '([^']+)'/, 1]
+    io = IO::Memory.new
+    Process.run("sed", ["-E", expr], input: IO::Memory.new("{ sec = 1797243922, usec = 227782 } Mon Dec 14 11:25:22 2026\n"), output: io)
+    io.to_s.strip.should eq("1797243922")
+  end
+
   it "validation : overlay/overlays exclusifs, overlays vide, nom invalide, pkglist requise" do
     with_minors(["15.1"]) do
       expect_raises(Beryl::Apply::Primitive::PrimitiveError, /exclusifs/) do

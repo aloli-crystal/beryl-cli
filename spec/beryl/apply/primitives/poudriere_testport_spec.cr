@@ -156,6 +156,35 @@ describe PT do
       sh.ran?(/jail -d -j bench_contrib_fbsd151amd64/).should be_false
     end
 
+    it "jails: maintained → mineures maintenues ; celles sorties de la liste retirées" do
+      saved = PT.maintained_lookup
+      PT.maintained_lookup = -> { ["14.4", "15.1"].as(Array(String)?) }
+      begin
+        jails = "bench_contrib_fbsd143amd64 14.3 amd64\nbench_contrib_fbsd151amd64 15.1 amd64\n"
+        sh = bench_shell(installed: true, jails: jails)
+        run(sh, params({"jails" => "maintained"})).outcome.should eq(Beryl::Apply::Outcome::Applied)
+        sh.ran?(/poudriere jail -d -j bench_contrib_fbsd143amd64/).should be_true
+        sh.ran?(/jail -d -j bench_contrib_fbsd151amd64/).should be_false
+      ensure
+        PT.maintained_lookup = saved
+      end
+    end
+
+    it "jails: maintained, détection impossible → banc laissé tel quel" do
+      saved = PT.maintained_lookup
+      PT.maintained_lookup = -> { nil.as(Array(String)?) }
+      begin
+        sh = bench_shell(installed: true, jails: "bench_contrib_fbsd143amd64 14.3 amd64\n")
+        r = run(sh, params({"jails" => "maintained"}))
+        r.outcome.should eq(Beryl::Apply::Outcome::Skipped)
+        r.message.should contain("indéterminables")
+        sh.ran?(/jail -d/).should be_false
+        sh.writes.should be_empty
+      ensure
+        PT.maintained_lookup = saved
+      end
+    end
+
     it "refuse un nom, une URL, une planification ou un état invalides" do
       expect_raises(Beryl::Apply::Primitive::PrimitiveError) { run(bench_shell, params({"name" => "../x"})) }
       expect_raises(Beryl::Apply::Primitive::PrimitiveError) { run(bench_shell, params({"ports_git" => "git@github.com:x/y"})) }
