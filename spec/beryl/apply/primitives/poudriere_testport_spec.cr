@@ -95,6 +95,13 @@ describe PT do
       (s.index!("try_branch \"$br\"") < s.index!("echo \"$fp\" > \"$BD/done\"")).should be_true
       s.should contain("JOBS=''")
     end
+
+    it "archive les journaux de testport depuis logs/bulk/ (là où poudriere les écrit)" do
+      s = PT.run_script(bench)
+      s.should contain("cp \"$DATA/logs/bulk/$j-$PTNAME/latest/logs/\"*.log \"$BD/logs/$j/\"")
+      s.should_not contain("logs/testport/$j")
+      s.should contain("journaux poudriere de $o introuvables")
+    end
   end
 
   it "cron_entry : passage planifié, un seul à la fois (lockf)" do

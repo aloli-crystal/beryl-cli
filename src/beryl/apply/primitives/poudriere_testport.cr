@@ -255,7 +255,10 @@ module Beryl::Apply
                 echo "testport $o sur $j ($(stamp))"
                 if poudriere testport -j "$j" -p "$PTNAME" $JOBS -o "$o"; then R=OK; else R=ÉCHEC; fi
                 echo "$R $v $o" >> "$BD/summary"
-                cp "$DATA/logs/testport/$j-$PTNAME/latest/logs/"*.log "$BD/logs/$j/" 2>/dev/null || true
+                # `poudriere testport` écrit ses journaux sous logs/bulk/
+                # (même arbre que `bulk`), pas sous logs/testport/.
+                cp "$DATA/logs/bulk/$j-$PTNAME/latest/logs/"*.log "$BD/logs/$j/" 2>/dev/null ||
+                  echo "journaux poudriere de $o introuvables ($DATA/logs/bulk/$j-$PTNAME/latest/logs/)"
               done
             done
           done

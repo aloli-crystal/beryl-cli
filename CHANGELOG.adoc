@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Banc poudriere : journaux de testport dans `logs.tar.gz` (0.7.29)
+
+* Les journaux de `poudriere testport` étaient cherchés sous
+  `logs/testport/` ; poudriere les écrit sous `logs/bulk/`. La copie
+  échouait sans bruit : `logs.tar.gz` (à joindre aux rapports de bogue)
+  ne contenait que le résumé et portlint. Copie depuis
+  `logs/bulk/<jail>-bench_<nom>/latest/logs/` ; un échec de copie est
+  signalé dans le `run.log` de la branche.
+
 === Banc poudriere : `jails: maintained` (0.7.22)
 
 * `poudriere-testport` (recette `poudriere-bench`) accepte
