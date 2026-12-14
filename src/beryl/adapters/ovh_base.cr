@@ -1,5 +1,6 @@
 require "../adapter"
 require "../providers"
+require "./ovh_firewall"
 
 module Beryl::Adapter
   # Base commune des adaptateurs OVHcloud : serveurs dédiés (`Ovh`) et VPS
@@ -15,8 +16,17 @@ module Beryl::Adapter
     include Compute
     include Dns
 
-    api_error OvhApi::Error
     client(OvhApi::Client) { Beryl::CLI::Credentials.ovh_client }
+
+    # Erreurs de l'API traduites en `ApiError` ; un refus faute de droits
+    # de la clé (« not been granted ») en `Forbidden`, pour que la commande
+    # propose de la régénérer.
+    def guard(&)
+      yield
+    rescue ex : OvhApi::Error
+      raise Forbidden.new(name, ex.message, ex) if ex.message.to_s.includes?("not been granted") # i18n: texte d'OVH cherché
+      raise ApiError.new(name, ex.message, ex)
+    end
 
     # --- Identifiants : ceux du provider, source unique ---
 
@@ -62,6 +72,15 @@ module Beryl::Adapter
     end
 
     # --- Commun aux deux produits ---
+
+    # Filtres d'OVH sur l'IP (`OvhFirewall`) : dédiés et VPS, par `/ip`.
+    def edge_firewall(ip : String) : FirewallState
+      OvhFirewall.state(client, ip, trace)
+    end
+
+    def edge_firewall!(ip : String, enabled : Bool) : Array(String)
+      OvhFirewall.set(client, ip, OvhFirewall.state(client, ip, trace), enabled, trace)
+    end
 
     def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
       legacy.set_reverse(ip, fqdn, block)

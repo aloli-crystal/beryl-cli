@@ -27,6 +27,7 @@ require "./cli/status"
 require "./cli/tang_enroll"
 require "./cli/zpool_create"
 require "./cli/env"
+require "./cli/firewall"
 require "./cli/keys"
 require "./cli/headscale_authkey"
 require "./cli/ssh_config"
@@ -39,7 +40,6 @@ require "./cli/pg_upgrade"
 require "./cli/session_log"
 require "./cli/monitoring"
 require "./cli/ovh_credentials"
-require "./cli/ovh_firewall"
 require "./cli/terminate"
 require "./i18n"
 
@@ -144,50 +144,50 @@ module Beryl::CLI
     end
 
     case resolved
-    when nil                  then show_usage(global_parser); 1
-    when "help"               then cmd_help(global_parser, config_root, sub_args)
-    when "init"               then Beryl::CLI::Init.run(config_root, sub_args)
-    when "add-provider"       then Beryl::CLI::AddProvider.run(config_root, sub_args)
-    when "add-domain"         then Beryl::CLI::AddDomain.run(config_root, sub_args)
-    when "list-hosts"         then cmd_list_hosts(config_root)
-    when "show"               then cmd_show(config_root, sub_args)
-    when "rescue"             then Beryl::CLI::Rescue.run(config_root, sub_args)
-    when "boot-hd"            then Beryl::CLI::BootHd.run(config_root, sub_args)
-    when "wipe"               then Beryl::CLI::Wipe.run(config_root, sub_args)
-    when "terminate"          then Beryl::CLI::Terminate.run(config_root, sub_args)
-    when "bootstrap"          then Beryl::CLI::Bootstrap.run(config_root, sub_args)
-    when "build-status"       then Beryl::CLI::BuildStatus.run(config_root, sub_args)
-    when "follow-install"     then Beryl::CLI::FollowInstall.run(config_root, sub_args)
-    when "scan"               then Beryl::CLI::Scan.run(config_root, sub_args)
-    when "info"               then Beryl::CLI::Info.run(config_root, sub_args)
-    when "fmt"                then Beryl::CLI::Fmt.run(config_root, sub_args)
-    when "dns"                then Beryl::CLI::DnsCommands.run(config_root, sub_args)
-    when "sync"               then Beryl::CLI::Apply.run(config_root, sub_args)
-    when "rotate-key"         then Beryl::CLI::RotateKey.run(config_root, sub_args)
-    when "vrack"              then Beryl::CLI::Vrack.run(config_root, sub_args)
-    when "prep-rescue"        then Beryl::CLI::PrepRescue.run(sub_args)
-    when "bake-seed"          then Beryl::CLI::BakeSeed.run(sub_args)
-    when "scaleway-reinstall" then Beryl::CLI::ScalewayReinstall.run(config_root, sub_args)
-    when "lock"               then Beryl::CLI::Lock.run(config_root, sub_args)
-    when "unlock"             then Beryl::CLI::Unlock.run(config_root, sub_args)
-    when "reboot"             then Beryl::CLI::Reboot.run(config_root, sub_args)
-    when "monitoring"         then Beryl::CLI::Monitoring.run(config_root, sub_args)
-    when "ssh-config"         then Beryl::CLI::SshConfig.run(config_root, sub_args)
-    when "host-keys"          then Beryl::CLI::HostKeysImport.run(config_root, sub_args)
-    when "status"             then Beryl::CLI::Status.run(config_root, sub_args)
-    when "tang-enroll"        then Beryl::CLI::TangEnroll.run(config_root, sub_args)
-    when "zpool-create"       then Beryl::CLI::ZpoolCreate.run(config_root, sub_args)
-    when "env"                then Beryl::CLI::Env.run(config_root, sub_args)
-    when "keys"               then Beryl::CLI::Keys.run(config_root, sub_args)
-    when "headscale-authkey"  then Beryl::CLI::HeadscaleAuthkey.run(config_root, sub_args)
-    when "update"             then Beryl::CLI::Update.run(config_root, sub_args)
-    when "upgrade"            then Beryl::CLI::Upgrade.run(config_root, sub_args)
-    when "os-install"         then Beryl::CLI::OsInstall.run(config_root, sub_args)
-    when "os-upgrade"         then Beryl::CLI::OsUpgrade.run(config_root, sub_args)
-    when "ovh-credentials"    then Beryl::CLI::OvhCredentials.run(config_root, sub_args)
-    when "ovh-firewall"       then Beryl::CLI::OvhFirewall.run(config_root, sub_args)
-    when "pg-upgrade"         then Beryl::CLI::PgUpgrade.run(config_root, sub_args)
-    when "version"            then puts "beryl #{Beryl::VERSION}"; 0
+    when nil                        then show_usage(global_parser); 1
+    when "help"                     then cmd_help(global_parser, config_root, sub_args)
+    when "init"                     then Beryl::CLI::Init.run(config_root, sub_args)
+    when "add-provider"             then Beryl::CLI::AddProvider.run(config_root, sub_args)
+    when "add-domain"               then Beryl::CLI::AddDomain.run(config_root, sub_args)
+    when "list-hosts"               then cmd_list_hosts(config_root)
+    when "show"                     then cmd_show(config_root, sub_args)
+    when "rescue"                   then Beryl::CLI::Rescue.run(config_root, sub_args)
+    when "boot-hd"                  then Beryl::CLI::BootHd.run(config_root, sub_args)
+    when "wipe"                     then Beryl::CLI::Wipe.run(config_root, sub_args)
+    when "terminate"                then Beryl::CLI::Terminate.run(config_root, sub_args)
+    when "bootstrap"                then Beryl::CLI::Bootstrap.run(config_root, sub_args)
+    when "build-status"             then Beryl::CLI::BuildStatus.run(config_root, sub_args)
+    when "follow-install"           then Beryl::CLI::FollowInstall.run(config_root, sub_args)
+    when "scan"                     then Beryl::CLI::Scan.run(config_root, sub_args)
+    when "info"                     then Beryl::CLI::Info.run(config_root, sub_args)
+    when "fmt"                      then Beryl::CLI::Fmt.run(config_root, sub_args)
+    when "dns"                      then Beryl::CLI::DnsCommands.run(config_root, sub_args)
+    when "sync"                     then Beryl::CLI::Apply.run(config_root, sub_args)
+    when "rotate-key"               then Beryl::CLI::RotateKey.run(config_root, sub_args)
+    when "vrack"                    then Beryl::CLI::Vrack.run(config_root, sub_args)
+    when "prep-rescue"              then Beryl::CLI::PrepRescue.run(sub_args)
+    when "bake-seed"                then Beryl::CLI::BakeSeed.run(sub_args)
+    when "scaleway-reinstall"       then Beryl::CLI::ScalewayReinstall.run(config_root, sub_args)
+    when "lock"                     then Beryl::CLI::Lock.run(config_root, sub_args)
+    when "unlock"                   then Beryl::CLI::Unlock.run(config_root, sub_args)
+    when "reboot"                   then Beryl::CLI::Reboot.run(config_root, sub_args)
+    when "monitoring"               then Beryl::CLI::Monitoring.run(config_root, sub_args)
+    when "firewall", "ovh-firewall" then Beryl::CLI::Firewall.run(config_root, sub_args)
+    when "ssh-config"               then Beryl::CLI::SshConfig.run(config_root, sub_args)
+    when "host-keys"                then Beryl::CLI::HostKeysImport.run(config_root, sub_args)
+    when "status"                   then Beryl::CLI::Status.run(config_root, sub_args)
+    when "tang-enroll"              then Beryl::CLI::TangEnroll.run(config_root, sub_args)
+    when "zpool-create"             then Beryl::CLI::ZpoolCreate.run(config_root, sub_args)
+    when "env"                      then Beryl::CLI::Env.run(config_root, sub_args)
+    when "keys"                     then Beryl::CLI::Keys.run(config_root, sub_args)
+    when "headscale-authkey"        then Beryl::CLI::HeadscaleAuthkey.run(config_root, sub_args)
+    when "update"                   then Beryl::CLI::Update.run(config_root, sub_args)
+    when "upgrade"                  then Beryl::CLI::Upgrade.run(config_root, sub_args)
+    when "os-install"               then Beryl::CLI::OsInstall.run(config_root, sub_args)
+    when "os-upgrade"               then Beryl::CLI::OsUpgrade.run(config_root, sub_args)
+    when "ovh-credentials"          then Beryl::CLI::OvhCredentials.run(config_root, sub_args)
+    when "pg-upgrade"               then Beryl::CLI::PgUpgrade.run(config_root, sub_args)
+    when "version"                  then puts "beryl #{Beryl::VERSION}"; 0
     else
       STDERR.puts I18n.t("cli.unknown_subcommand", name: subcommand)
       show_usage(global_parser)
@@ -208,6 +208,7 @@ module Beryl::CLI
     {"build-status", "bst", I18n.t("cli.subcommand.build-status")},
     {"dns", "", I18n.t("cli.subcommand.dns")},
     {"env", "e", I18n.t("cli.subcommand.env")},
+    {"firewall", "", I18n.t("cli.subcommand.firewall")},
     {"fmt", "", I18n.t("cli.subcommand.fmt")},
     {"follow-install", "fi", I18n.t("cli.subcommand.follow-install")},
     {"headscale-authkey", "hak", I18n.t("cli.subcommand.headscale-authkey")},
@@ -222,7 +223,6 @@ module Beryl::CLI
     {"os-install", "", I18n.t("cli.subcommand.os-install")},
     {"os-upgrade", "", I18n.t("cli.subcommand.os-upgrade")},
     {"ovh-credentials", "", I18n.t("cli.subcommand.ovh-credentials")},
-    {"ovh-firewall", "", I18n.t("cli.subcommand.ovh-firewall")},
     {"pg-upgrade", "", I18n.t("cli.subcommand.pg-upgrade")},
     {"prep-rescue", "pr", I18n.t("cli.subcommand.prep-rescue")},
     {"reboot", "rb", I18n.t("cli.subcommand.reboot")},
@@ -286,35 +286,35 @@ module Beryl::CLI
     when "show"
       puts I18n.t("cli.help.show")
       0
-    when "rescue"          then Beryl::CLI::Rescue.run(config_root, ["--help"])
-    when "boot-hd"         then Beryl::CLI::BootHd.run(config_root, ["--help"])
-    when "wipe"            then Beryl::CLI::Wipe.run(config_root, ["--help"])
-    when "bootstrap"       then Beryl::CLI::Bootstrap.run(config_root, ["--help"])
-    when "build-status"    then Beryl::CLI::BuildStatus.run(config_root, ["--help"])
-    when "follow-install"  then Beryl::CLI::FollowInstall.run(config_root, ["--help"])
-    when "scan"            then Beryl::CLI::Scan.run(config_root, ["--help"])
-    when "info"            then Beryl::CLI::Info.run(config_root, ["--help"])
-    when "fmt"             then Beryl::CLI::Fmt.run(config_root, ["--help"])
-    when "dns"             then Beryl::CLI::DnsCommands.run(config_root, ["--help"])
-    when "sync"            then Beryl::CLI::Apply.run(config_root, ["--help"])
-    when "prep-rescue"     then Beryl::CLI::PrepRescue.run(["--help"])
-    when "bake-seed"       then Beryl::CLI::BakeSeed.run(["--help"])
-    when "lock"            then Beryl::CLI::Lock.run(config_root, ["--help"])
-    when "unlock"          then Beryl::CLI::Unlock.run(config_root, ["--help"])
-    when "reboot"          then Beryl::CLI::Reboot.run(config_root, ["--help"])
-    when "monitoring"      then Beryl::CLI::Monitoring.run(config_root, ["--help"])
-    when "ssh-config"      then Beryl::CLI::SshConfig.run(config_root, ["--help"])
-    when "host-keys"       then Beryl::CLI::HostKeysImport.run(config_root, ["--help"])
-    when "status"          then Beryl::CLI::Status.run(config_root, ["--help"])
-    when "tang-enroll"     then Beryl::CLI::TangEnroll.run(config_root, ["--help"])
-    when "terminate"       then Beryl::CLI::Terminate.run(config_root, ["--help"])
-    when "zpool-create"    then Beryl::CLI::ZpoolCreate.run(config_root, ["--help"])
-    when "env"             then Beryl::CLI::Env.run(config_root, ["--help"])
-    when "keys"            then Beryl::CLI::Keys.run(config_root, ["--help"])
-    when "os-upgrade"      then Beryl::CLI::OsUpgrade.run(config_root, ["--help"])
-    when "ovh-credentials" then Beryl::CLI::OvhCredentials.run(config_root, ["--help"])
-    when "ovh-firewall"    then Beryl::CLI::OvhFirewall.run(config_root, ["--help"])
-    when "pg-upgrade"      then Beryl::CLI::PgUpgrade.run(config_root, ["--help"])
+    when "rescue"                   then Beryl::CLI::Rescue.run(config_root, ["--help"])
+    when "boot-hd"                  then Beryl::CLI::BootHd.run(config_root, ["--help"])
+    when "wipe"                     then Beryl::CLI::Wipe.run(config_root, ["--help"])
+    when "bootstrap"                then Beryl::CLI::Bootstrap.run(config_root, ["--help"])
+    when "build-status"             then Beryl::CLI::BuildStatus.run(config_root, ["--help"])
+    when "follow-install"           then Beryl::CLI::FollowInstall.run(config_root, ["--help"])
+    when "scan"                     then Beryl::CLI::Scan.run(config_root, ["--help"])
+    when "info"                     then Beryl::CLI::Info.run(config_root, ["--help"])
+    when "fmt"                      then Beryl::CLI::Fmt.run(config_root, ["--help"])
+    when "dns"                      then Beryl::CLI::DnsCommands.run(config_root, ["--help"])
+    when "sync"                     then Beryl::CLI::Apply.run(config_root, ["--help"])
+    when "prep-rescue"              then Beryl::CLI::PrepRescue.run(["--help"])
+    when "bake-seed"                then Beryl::CLI::BakeSeed.run(["--help"])
+    when "lock"                     then Beryl::CLI::Lock.run(config_root, ["--help"])
+    when "unlock"                   then Beryl::CLI::Unlock.run(config_root, ["--help"])
+    when "reboot"                   then Beryl::CLI::Reboot.run(config_root, ["--help"])
+    when "monitoring"               then Beryl::CLI::Monitoring.run(config_root, ["--help"])
+    when "firewall", "ovh-firewall" then Beryl::CLI::Firewall.run(config_root, ["--help"])
+    when "ssh-config"               then Beryl::CLI::SshConfig.run(config_root, ["--help"])
+    when "host-keys"                then Beryl::CLI::HostKeysImport.run(config_root, ["--help"])
+    when "status"                   then Beryl::CLI::Status.run(config_root, ["--help"])
+    when "tang-enroll"              then Beryl::CLI::TangEnroll.run(config_root, ["--help"])
+    when "terminate"                then Beryl::CLI::Terminate.run(config_root, ["--help"])
+    when "zpool-create"             then Beryl::CLI::ZpoolCreate.run(config_root, ["--help"])
+    when "env"                      then Beryl::CLI::Env.run(config_root, ["--help"])
+    when "keys"                     then Beryl::CLI::Keys.run(config_root, ["--help"])
+    when "os-upgrade"               then Beryl::CLI::OsUpgrade.run(config_root, ["--help"])
+    when "ovh-credentials"          then Beryl::CLI::OvhCredentials.run(config_root, ["--help"])
+    when "pg-upgrade"               then Beryl::CLI::PgUpgrade.run(config_root, ["--help"])
     when "version"
       puts I18n.t("cli.help.version")
       0

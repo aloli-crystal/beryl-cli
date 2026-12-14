@@ -16,11 +16,12 @@ module Beryl::CLI::AdapterScope
   # du compte chargé.
   FRESH = ->(adapter : Beryl::Adapter::Abstract) { adapter.class.new.as(Beryl::Adapter::Abstract) }
 
-  # Vrai si l'hôte a un adaptateur qui sait faire `verb` et une référence
-  # de serveur dans sa fiche. Sans appel à l'API.
-  def self.capable?(host : Beryl::Config::ResolvedHost, verb : String) : Bool
+  # Vrai si l'hôte a un adaptateur qui sait faire `verb` et, si le verbe la
+  # demande (`needs_ref`), une référence de serveur dans sa fiche. Sans
+  # appel à l'API.
+  def self.capable?(host : Beryl::Config::ResolvedHost, verb : String, needs_ref : Bool = true) : Bool
     server = Beryl::Server.for(host)
-    server.supports?(verb) && !server.ref?.nil?
+    server.supports?(verb) && (!needs_ref || !server.ref?.nil?)
   rescue Beryl::Adapter::Error
     false
   end

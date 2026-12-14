@@ -46,6 +46,10 @@ module Beryl::Adapter
 
     @env_override : Hash(String, String)? = nil
 
+    # `--debug` : l'adaptateur y écrit chaque requête à l'API et sa
+    # réponse brute (nil : rien). Sans effet chez qui ne trace pas.
+    property trace : IO? = nil
+
     # Remplace l'environnement lu par `credential` (specs, comptes).
     def env=(env : Hash(String, String)) : Nil
       @env_override = env

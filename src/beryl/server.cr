@@ -130,7 +130,7 @@ module Beryl
       call("edge_firewall") { |c| c.edge_firewall(ip) }
     end
 
-    def edge_firewall!(ip : String, enabled : Bool) : Nil
+    def edge_firewall!(ip : String, enabled : Bool) : Array(String)
       call("edge_firewall!") { |c| c.edge_firewall!(ip, enabled) }
     end
 

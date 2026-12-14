@@ -8,8 +8,18 @@ module Beryl::Adapter
   class ApiError < Error
     getter adapter : String
 
-    def initialize(@adapter : String, detail : String?, cause : Exception? = nil)
-      super(I18n.t("adapter.api_error", adapter: @adapter, detail: detail || "?"), cause)
+    # `message` : texte d'une sous-classe ; par défaut, celui d'une erreur
+    # d'API quelconque.
+    def initialize(@adapter : String, detail : String?, cause : Exception? = nil, message : String? = nil)
+      super(message || I18n.t("adapter.api_error", adapter: @adapter, detail: detail || "?"), cause)
+    end
+  end
+
+  # L'hébergeur refuse l'appel : la clé d'API n'a pas les droits
+  # nécessaires (à régénérer, cf. `beryl add-provider --regen-credentials`).
+  class Forbidden < ApiError
+    def initialize(adapter : String, detail : String?, cause : Exception? = nil)
+      super(adapter, detail, cause, I18n.t("adapter.forbidden", adapter: adapter, detail: detail || "?"))
     end
   end
 

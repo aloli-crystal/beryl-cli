@@ -7,8 +7,23 @@ adapter:
   auth_error: "%{adapter} : identifiant manquant (%{variable}) — lancez `beryl init`"
   bad_ref: "%{adapter} : `%{field}` vaut « %{value} », ce n'est pas une référence de serveur valable"
   busy: "%{adapter} : un redémarrage du serveur est déjà en cours chez l'hébergeur (tâche %{id})"
+  forbidden: "%{adapter} : la clé d'API n'a pas les droits nécessaires — %{detail}"
   missing_ref: "%{fqdn} : champ `%{field}` absent de la fiche, impossible de désigner le serveur chez l'hébergeur"
   not_declared: "%{fqdn} : aucun `provider:` dans la fiche (ni dans son groupe ou son domaine)"
+  ovh:
+    debug:
+      empty: "← (réponse vide)"
+      error: "← erreur : %{message}"
+      request: "→ %{method} %{path}"
+      request_body: "→ %{method} %{path} %{body}"
+    firewall:
+      filter:
+        edge: "pare-feu réseau"
+        game: "mode pare-feu GAME"
+      mitigation:
+        error: "absorption anti-DDoS non lue — %{message}"
+        "off": "absorption anti-DDoS au repos"
+        "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
   scaleway:
     key_not_installed: "Scaleway : votre clé locale n'est pas parmi celles que le serveur %{id} pose sur son rescue (clés de l'installation : %{keys}). Scaleway n'y met que les clés posées à l'installation. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
     no_install_keys: "Scaleway : le serveur %{id} n'a pas été installé avec des clés SSH (`install.ssh_key_ids` vide) : son rescue serait injoignable. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
@@ -221,6 +236,7 @@ cli:
     build-status: "État des builds de paquets poudriere d'un builder (en cours, échecs, durées)"
     dns: "Zones DNS : enregistrements d'un host, alias, enregistrement quelconque, purge des serveurs rendus (sous-commandes)"
     env: "Gère le coffre de credentials chiffré (.env.toml.age)"
+    firewall: "Pare-feu de l'hébergeur en amont des serveurs (OVH : mode pare-feu GAME, pare-feu réseau) : état ; on/off — DRY-RUN par défaut, --apply pour exécuter"
     fmt: "Normalise les host.yml (clés triées, commentaires gardés, FQDN en tête)"
     follow-install: "Suit l'installation FreeBSD en cours"
     headscale-authkey: "Génère une pre-auth key sur le serveur Headscale (à injecter dans un node)"
@@ -235,7 +251,6 @@ cli:
     os-install: "Installe un Linux du catalogue OVH sur un serveur dédié en os: linux (--list ; DRY-RUN par défaut, --apply EFFACE le disque)"
     os-upgrade: "Met à jour le système FreeBSD (correctifs via --apply ; runbook pour une montée de release)"
     ovh-credentials: "Révoque chez OVH les anciennes clés de beryl (toutes sauf celle du coffre) — DRY-RUN par défaut, --apply pour exécuter"
-    ovh-firewall: "Filtres réseau d'OVH (mode pare-feu GAME, pare-feu réseau) : état ; on/off — DRY-RUN par défaut, --apply pour exécuter"
     pg-upgrade: "Migre PostgreSQL vers une version majeure (pg_upgrade) — DRY-RUN par défaut, --apply pour exécuter"
     prep-rescue: "HTTP local pour préparer un rescue Debian"
     reboot: "Reboot d'un host (--soft via SSH ou --hard via API)"
@@ -471,6 +486,34 @@ env:
       force: "Écrase un coffre destination déjà présent (DANGEREUX)"
       no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
       purge-yaml: "Supprime la section migrée de .env.yml après écriture du coffre"
+firewall:
+  api_error: "%{host} : %{message}"
+  apply_hint: "(dry-run) Pour appliquer : beryl firewall %{scope} %{state} --apply"
+  bad_state: "beryl firewall : état attendu après la portée : on ou off (reçu : %{values})."
+  disabled: "%{host} (%{ip}) : coupé — %{filters}"
+  enabled: "%{host} (%{ip}) : remis en service — %{filters}"
+  missing_scope: "beryl : portée non précisée. USAGE : beryl firewall <portée> [on|off] [--apply]"
+  nothing_to_do: "%{host} (%{ip}) : rien à changer — %{status}"
+  option:
+    apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
+    debug: "Affiche sur la sortie d'erreur chaque requête à l'API de l'hébergeur et sa réponse brute"
+  out_of_scope: "hébergeur sans pare-feu pilotable par beryl, ou fiche sans `inventory.ipv4` (beryl info --refresh)"
+  regen_hint: "  Régénérez la clé d'API de beryl : beryl add-provider %{provider} --account=%{account} --regen-credentials"
+  state: "%{host} (%{ip}) : %{status}"
+  status:
+    absent: "absent"
+    error: "non lu — %{message}"
+    "off": "coupé"
+    "on": "actif"
+    unknown: "illisible"
+  usage: |-
+    USAGE : beryl firewall <portée> [on|off] [--apply] [--debug]
+            Pare-feu de l'hébergeur sur l'IPv4 publique (OVH : mode pare-feu GAME, UDP limité aux règles de jeu, et pare-feu réseau).
+            Sans on/off : état ; off : le coupe (filtrage par pf) ; on : le remet. DRY-RUN, --apply pour agir.
+            Portée : serveur, domaine ou société. L'absorption anti-DDoS d'OVH reste toujours active. Ancien nom : ovh-firewall.
+  values_label: "états"
+  would_disable: "%{host} (%{ip}) : %{status} → couperait : %{filters}"
+  would_enable: "%{host} (%{ip}) : %{status} → remettrait : %{filters}"
 fmt:
   all_normalized:
     one: "Tout est déjà normalisé (%{count} fichier)."
@@ -696,46 +739,6 @@ ovh-credentials:
             Révoque chez OVH les anciennes clés de beryl : toutes celles de son application, sauf la clé du coffre.
             Les clés des autres applications du compte ne sont jamais touchées. DRY-RUN, --apply pour agir.
   would_revoke: "  révoquerait : %{line}"
-ovh-firewall:
-  api_error: "%{host} : erreur API OVH — %{message}"
-  apply_hint: "(dry-run) Pour appliquer : beryl ovh-firewall %{scope} %{state} --apply"
-  bad_state: "beryl ovh-firewall : état attendu après la portée : on ou off (reçu : %{values})."
-  debug:
-    empty: "← (réponse vide)"
-    error: "← erreur : %{message}"
-    request: "→ %{method} %{path}"
-    request_body: "→ %{method} %{path} %{body}"
-  disabled: "%{host} (%{ip}) : coupé — %{filters}"
-  enabled: "%{host} (%{ip}) : remis en service — %{filters}"
-  filter:
-    edge: "pare-feu réseau"
-    game: "mode pare-feu GAME"
-  missing_scope: "beryl : portée non précisée. USAGE : beryl ovh-firewall <portée> [on|off] [--apply]"
-  mitigation:
-    error: "absorption anti-DDoS non lue — %{message}"
-    "off": "absorption anti-DDoS au repos"
-    "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
-  no_ovh_server: "aucun serveur OVH avec `inventory.ipv4` (beryl info --refresh)"
-  nothing_to_do: "%{host} (%{ip}) : rien à changer — %{status}"
-  option:
-    apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
-    debug: "Affiche sur la sortie d'erreur chaque requête à l'API OVH et sa réponse brute"
-  regen_hint: "  La clé OVH de beryl n'a pas les droits /ip/* : beryl add-provider ovh --account=%{account} --regen-credentials"
-  state: "%{host} (%{ip}) : %{status}"
-  status:
-    absent: "absent"
-    error: "non lu — %{message}"
-    "off": "coupé"
-    "on": "actif"
-    unknown: "illisible"
-  usage: |-
-    USAGE : beryl ovh-firewall <portée> [on|off] [--apply] [--debug]
-            Filtres réseau d'OVH sur l'IPv4 publique : mode pare-feu GAME (UDP limité aux règles de jeu) et pare-feu réseau.
-            Sans on/off : état ; off : les coupe (filtrage par pf) ; on : les remet. DRY-RUN, --apply pour agir.
-            Portée : serveur, domaine ou société. L'absorption anti-DDoS d'OVH reste toujours active.
-  values_label: "états"
-  would_disable: "%{host} (%{ip}) : %{status} → couperait : %{filters}"
-  would_enable: "%{host} (%{ip}) : %{status} → remettrait : %{filters}"
 pg-upgrade:
   option:
     apply: "Exécute (sinon : détection + plan, rien n'est modifié)"

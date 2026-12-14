@@ -149,7 +149,7 @@ describe Beryl::Providers::Ovh do
       paths.should contain("/dedicated/server/*")                       # détails + sous-routes
       paths.should contain("/domain/zone/*")                            # records d'une zone
       paths.should contain("/ip/*/reverse")                             # DNS reverse
-      paths.should contain("/ip/*")                                     # filtres réseau (beryl ovh-firewall)
+      paths.should contain("/ip/*")                                     # filtres réseau (beryl firewall)
       paths.should contain("/ip/*/game/*")                              # mode pare-feu GAME
       paths.should contain("/ip/*/firewall/*")                          # pare-feu réseau
       paths.should contain("/me/api/credential/*")                      # révocation de la clé remplacée

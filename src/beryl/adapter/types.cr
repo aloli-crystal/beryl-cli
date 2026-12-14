@@ -96,9 +96,28 @@ module Beryl::Adapter
     status : String? = nil,
     terminating : Bool = false
 
-  # État du pare-feu amont de l'hébergeur pour une IP. `rules` : texte
-  # lisible, pour l'affichage seulement.
-  record FirewallState, enabled : Bool, rules : Array(String) = [] of String
+  # Un filtre du pare-feu amont de l'hébergeur sur une IP (OVH : mode
+  # pare-feu GAME, pare-feu réseau). `label` : nom lisible, donné par
+  # l'adaptateur. `present` faux : le filtre n'existe pas pour cette IP ;
+  # `enabled` nil : réponse sans l'état. `error` : l'hébergeur n'a pas su
+  # répondre, message tel quel ; rien n'en est déduit (ni absent, ni coupé)
+  # et rien n'est changé.
+  record FirewallFilter, label : String, present : Bool, enabled : Bool?, error : String? = nil do
+    # Vrai si le filtre existe et diffère de l'état voulu. Un filtre absent
+    # n'est jamais créé.
+    def to_change?(on : Bool) : Bool
+      present && enabled != on
+    end
+  end
+
+  # État du pare-feu amont de l'hébergeur pour une IP : ses filtres, et
+  # des remarques en lecture seule (absorption anti-DDoS en cours…).
+  record FirewallState, filters : Array(FirewallFilter), notes : Array(String) = [] of String do
+    # Filtres présents qui diffèrent de l'état voulu.
+    def to_change(on : Bool) : Array(FirewallFilter)
+      filters.select(&.to_change?(on))
+    end
+  end
 
   # Ce que l'hébergeur déclare d'un serveur, au format neutre. Un champ que
   # l'hébergeur ne fournit pas reste à nil : jamais de valeur inventée.

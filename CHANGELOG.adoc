@@ -9,6 +9,22 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl firewall` : pare-feu de l'hébergeur par les adaptateurs (0.7.19)
+
+* Étape 5 des adaptateurs, deuxième lot. `beryl ovh-firewall` devient
+  `beryl firewall` ; l'ancien nom reste un alias. La commande ne parle
+  plus qu'à `Beryl::Server` : serveurs dont l'adaptateur sait faire
+  `edge_firewall` et dont la fiche donne `inventory.ipv4`.
+* Types neutres `FirewallFilter` (libellé, présent, actif, erreur) et
+  `FirewallState` (filtres et remarques) ; `edge_firewall!` rend les
+  libellés des filtres changés et n'en crée jamais.
+* Le code d'OVH (mode pare-feu GAME, pare-feu réseau, absorption
+  anti-DDoS, trace) passe dans `Adapter::OvhFirewall`, pour les serveurs
+  dédiés et les VPS.
+* `--debug` devient générique : `Abstract#trace`. Nouvelle erreur
+  `Adapter::Forbidden` (clé d'API sans les droits) : OVH la lève pour
+  tout appel, et la commande propose de régénérer la clé.
+
 === `monitoring` et `terminate` passent par les adaptateurs (0.7.18)
 
 * Étape 5 des adaptateurs, premier lot. Nouveaux verbes facultatifs :

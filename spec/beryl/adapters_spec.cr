@@ -372,7 +372,7 @@ describe Beryl::Adapter::Ovh do
 
   it "relève ses verbes facultatifs" do
     Beryl::Adapter::Ovh.new.defined_verbs.should eq(
-      %w[billing cancel_termination! find_by_ip pending_task private_network_attach! private_networks provider_monitoring provider_monitoring! reverse_dns! servers terminate!]
+      %w[billing cancel_termination! edge_firewall edge_firewall! find_by_ip pending_task private_network_attach! private_networks provider_monitoring provider_monitoring! reverse_dns! servers terminate!]
     )
   end
 
@@ -498,7 +498,7 @@ describe Beryl::Adapter::OvhVps do
   end
 
   it "relève les verbes de la base commune (reverse DNS) et pas le vRack" do
-    Beryl::Adapter::OvhVps.new.defined_verbs.should eq(%w[find_by_ip rescue_access reverse_dns! servers])
+    Beryl::Adapter::OvhVps.new.defined_verbs.should eq(%w[edge_firewall edge_firewall! find_by_ip rescue_access reverse_dns! servers])
   end
 
   it "rescue : bascule le mode de démarrage, puis redémarre" do

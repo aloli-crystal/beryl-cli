@@ -74,11 +74,15 @@ module Beryl::Adapter
       unsupported!("check_rescue_key!")
     end
 
+    # Pare-feu amont de l'hébergeur pour l'IP donnée (lecture seule).
     def edge_firewall(ip : String) : FirewallState
       unsupported!("edge_firewall")
     end
 
-    def edge_firewall!(ip : String, enabled : Bool) : Nil
+    # Pose l'état voulu sur les filtres présents qui en diffèrent ; n'en
+    # crée jamais. Rend les libellés des filtres changés (vide : rien à
+    # faire).
+    def edge_firewall!(ip : String, enabled : Bool) : Array(String)
       unsupported!("edge_firewall!")
     end
 
