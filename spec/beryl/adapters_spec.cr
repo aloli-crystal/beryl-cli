@@ -31,6 +31,16 @@ end
 
 # --- OVH ---
 
+private OVH_SERVICE_INFOS = %({"expiration":"2026-12-18","engagedUpTo":null,"status":"ok","canDeleteAtExpiration":true,) +
+                            %("renew":{"automatic":true,"deleteAtExpiration":false,"forced":false,"manualPayment":false,"period":1}})
+
+# Facturation OVH du serveur du banc (`serviceInfos`).
+private def stub_service_infos(t : FakeOvhTransport) : Nil
+  path = /dedicated\/server\/#{Regex.escape(OVH_SN)}\/serviceInfos$/
+  t.stub("GET", path, status: 200, body: OVH_SERVICE_INFOS)
+  t.stub("PUT", path, status: 200, body: "null")
+end
+
 class OvhHarness < AdapterHarness
   getter transport = FakeOvhTransport.new
 
@@ -362,7 +372,7 @@ describe Beryl::Adapter::Ovh do
 
   it "relève ses verbes facultatifs" do
     Beryl::Adapter::Ovh.new.defined_verbs.should eq(
-      %w[find_by_ip pending_task private_network_attach! private_networks provider_monitoring! reverse_dns! servers]
+      %w[billing cancel_termination! find_by_ip pending_task private_network_attach! private_networks provider_monitoring provider_monitoring! reverse_dns! servers terminate!]
     )
   end
 
@@ -426,6 +436,49 @@ describe Beryl::Adapter::Ovh do
       inv.datacenter.should eq("gra3")
       inv.ipv4.should eq("192.0.2.10")
       inv.rack.should eq("G123A")
+    end
+  end
+
+  it "lit la facturation dans serviceInfos : échéance, engagement, renouvellement" do
+    b = Beryl::Adapter::Ovh.billing_from(JSON.parse(OVH_SERVICE_INFOS))
+    b.expiration.should eq("2026-12-18")
+    b.engaged_up_to.should be_nil
+    b.automatic_renewal.should be_true
+    b.terminating.should be_false
+    b.can_terminate.should be_true
+    b.expired.should be_false
+    b.status.should be_nil
+  end
+
+  it "facturation : réponse sans canDeleteAtExpiration, OVH tranche ; statut expiré signalé" do
+    Beryl::Adapter::Ovh.billing_from(JSON.parse(%({"expiration":"2026-12-18","renew":{"deleteAtExpiration":false}}))).can_terminate.should be_true
+    expired = Beryl::Adapter::Ovh.billing_from(JSON.parse(OVH_SERVICE_INFOS.sub(%("status":"ok"), %("status":"expired"))))
+    expired.expired.should be_true
+    expired.status.should eq("expired")
+  end
+
+  it "résilie et rétablit : renvoie l'objet renew entier, deleteAtExpiration seul changé" do
+    h = OvhHarness.new
+    stub_service_infos(h.transport)
+    with_adapter_host("ovh", h.ref_block) do |host|
+      server = Beryl::Server.new(host, h.adapter)
+      server.terminate!
+      server.cancel_termination!
+    end
+    bodies = h.transport.requests.select(&.method.==("PUT")).map { |r| JSON.parse(r.body) }
+    bodies.first.should eq(JSON.parse(
+      %({"renew":{"automatic":true,"deleteAtExpiration":true,"forced":false,"manualPayment":false,"period":1}})))
+    bodies.last["renew"]["deleteAtExpiration"].as_bool.should be_false
+  end
+
+  it "lit la supervision d'OVH : active, coupée, ou illisible si le champ manque" do
+    bodies = [%({"monitoring":true}), %({"monitoring":false}), %({"name":"x"})]
+    bodies.zip([true, false, nil] of Bool?).each do |body, expected|
+      h = OvhHarness.new
+      h.transport.stub("GET", /dedicated\/server\/#{Regex.escape(OVH_SN)}$/, status: 200, body: body)
+      with_adapter_host("ovh", h.ref_block) do |host|
+        Beryl::Server.new(host, h.adapter).provider_monitoring.should eq(expected)
+      end
     end
   end
 end

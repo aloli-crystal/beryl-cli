@@ -66,12 +66,15 @@ end
 # Appel de chaque verbe facultatif de `Beryl::Server`, pour vérifier qu'un
 # verbe absent lève `Unsupported`.
 OPTIONAL_SERVER_CALLS = {
+  "billing"                 => ->(s : Beryl::Server) { s.billing; nil },
+  "cancel_termination!"     => ->(s : Beryl::Server) { s.cancel_termination!; nil },
   "check_rescue_key!"       => ->(s : Beryl::Server) { s.check_rescue_key!("ssh-ed25519 AAAA srv1@initech.example"); nil },
   "edge_firewall"           => ->(s : Beryl::Server) { s.edge_firewall("192.0.2.1"); nil },
   "edge_firewall!"          => ->(s : Beryl::Server) { s.edge_firewall!("192.0.2.1", true); nil },
   "os_install!"             => ->(s : Beryl::Server) { s.os_install!("freebsd"); nil },
   "pending_task"            => ->(s : Beryl::Server) { s.pending_task; nil },
   "private_network_attach!" => ->(s : Beryl::Server) { s.private_network_attach!("net-1"); nil },
+  "provider_monitoring"     => ->(s : Beryl::Server) { s.provider_monitoring; nil },
   "provider_monitoring!"    => ->(s : Beryl::Server) { s.provider_monitoring!(false); nil },
   "reverse_dns!"            => ->(s : Beryl::Server) { s.reverse_dns!("192.0.2.1", "srv1.initech.example"); nil },
   "terminate!"              => ->(s : Beryl::Server) { s.terminate!; nil },

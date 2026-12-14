@@ -231,7 +231,7 @@ cli:
     keys: "Clés ZFS des serveurs : import dans le coffre [tang], séquestre papier PDF — DRY-RUN par défaut"
     list-hosts: "Liste les hôtes de toutes les sociétés"
     lock: "Verrouille les pools chiffrés (unload-key + export) — inverse d'unlock"
-    monitoring: "Monitoring OVH des serveurs (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"
+    monitoring: "Supervision des serveurs par leur hébergeur (état ; on/off — DRY-RUN par défaut, --apply pour exécuter)"
     os-install: "Installe un Linux du catalogue OVH sur un serveur dédié en os: linux (--list ; DRY-RUN par défaut, --apply EFFACE le disque)"
     os-upgrade: "Met à jour le système FreeBSD (correctifs via --apply ; runbook pour une montée de release)"
     ovh-credentials: "Révoque chez OVH les anciennes clés de beryl (toutes sauf celle du coffre) — DRY-RUN par défaut, --apply pour exécuter"
@@ -248,7 +248,7 @@ cli:
     status: "État pools / services chiffrés d'un host"
     sync: "Synchronise packages/users/clés SSH (recettes) — ex-`apply`"
     tang-enroll: "Enrôle les pools chiffrés via Tang"
-    terminate: "Arrête la facturation de serveurs OVH rendus (supprimés à l'échéance ; --undo) — DRY-RUN par défaut"
+    terminate: "Arrête la facturation de serveurs rendus (supprimés par l'hébergeur à l'échéance ; --undo) — DRY-RUN par défaut"
     unlock: "Déverrouille les pools chiffrés (clé du coffre ou du poste → SSH ; --key-file pour le séquestre)"
     update: "pkg update (rafraîchit le catalogue) sur une portée"
     upgrade: "pkg upgrade sur une portée — DRY-RUN par défaut, --apply pour exécuter"
@@ -596,22 +596,22 @@ lock:
 monitoring:
   already_off: "%{host} : déjà coupé"
   already_on: "%{host} : déjà actif"
-  api_error: "%{host} : erreur API OVH — %{message}"
+  api_error: "%{host} : %{message}"
   apply_hint: "(dry-run) Pour appliquer : beryl monitoring %{scope} %{state} --apply"
   bad_state: "beryl monitoring : état attendu après la portée : on ou off (reçu : %{values})."
   disabled: "%{host} : monitoring coupé"
   enabled: "%{host} : monitoring activé"
   missing_scope: "beryl : portée non précisée. USAGE : beryl monitoring <portée> [on|off] [--apply]"
-  no_ovh_server: "aucun serveur OVH"
   option:
     apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
+  out_of_scope: "hébergeur sans supervision pilotable par beryl, ou fiche sans référence de serveur"
   status:
     "off": "monitoring coupé"
     "on": "monitoring actif"
-    unknown: "état du monitoring illisible (champ `monitoring` absent de la réponse OVH)"
+    unknown: "état du monitoring illisible (absent de la réponse de l'hébergeur)"
   usage: |-
     USAGE : beryl monitoring <portée> [on|off] [--apply]
-            Monitoring OVH des serveurs (ping + intervention). Sans on/off : état ; on/off : DRY-RUN, --apply pour agir.
+            Supervision des serveurs par leur hébergeur (OVH : ping + intervention). Sans on/off : état ; on/off : DRY-RUN, --apply pour agir.
             Portée : serveur, domaine ou société. `beryl rescue` le coupe, `boot-hd`/`bootstrap` le remettent en service.
   values_label: "états"
   would_disable: "%{host} : %{status} → serait coupé"
@@ -953,7 +953,7 @@ tang-enroll:
   unlock_hint: "Lancez `beryl unlock %{account}/%{host}` puis ré-essayez."
   usage: "USAGE : beryl tang-enroll <host> [options]"
 terminate:
-  api_error: "%{host} : erreur API OVH — %{message}"
+  api_error: "%{host} : %{message}"
   apply_hint:
     one: "(dry-run) %{count} serveur à changer. Pour appliquer : beryl terminate %{scope}%{undo} --apply"
     other: "(dry-run) %{count} serveurs à changer. Pour appliquer : beryl terminate %{scope}%{undo} --apply"
@@ -962,41 +962,42 @@ terminate:
     engaged: "engagé jusqu'au %{date}"
     expiration: "échéance %{date}"
     manual_renewal: "renouvellement manuel"
-    price: "%{price} €/mois HT"
+    per_month: "%{price} / mois"
+    price: "%{price} HT"
     status: "statut %{status}"
     terminated: "RÉSILIÉ (supprimé à l'échéance)"
   cancelled: "beryl : annulé (réponse : %{answer})"
-  change_failed: "%{host} : ÉCHEC — OVH n'a pas pris le changement (%{billing})"
+  change_failed: "%{host} : ÉCHEC — %{provider} n'a pas pris le changement (%{billing})"
   confirm:
     prompt: "Tapez OUI ou YES en toutes lettres pour confirmer :"
     reversible: "Réversible jusqu'à l'échéance : beryl terminate %{scope} --undo --apply"
     warning:
       one: |-
         ATTENTION : %{count} serveur ne sera plus renouvelé et
-        sera SUPPRIMÉ par OVH à son échéance, données comprises :
+        sera SUPPRIMÉ par son hébergeur à son échéance, données comprises :
       other: |-
         ATTENTION : %{count} serveurs ne seront plus renouvelés et
-        seront SUPPRIMÉS par OVH à leur échéance, données comprises :
+        seront SUPPRIMÉS par leur hébergeur à leur échéance, données comprises :
   done:
     restored: "renouvellement rétabli (échéance %{date})"
-    terminated: "résilié, supprimé par OVH le %{date}"
+    terminated: "résilié, supprimé par %{provider} le %{date}"
   missing_scope: "beryl : portée non précisée. USAGE : beryl terminate <portée> [--undo] [--apply]"
-  no_ovh_server: "aucun serveur OVH"
   nothing_to_change: "Rien à changer."
   option:
     apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
     undo: "Rétablit le renouvellement (annule une résiliation pas encore échue)"
+  out_of_scope: "hébergeur sans résiliation pilotable par beryl, ou fiche sans référence de serveur"
   plan:
     already_renewed: "déjà renouvelé, rien à rétablir"
     already_terminated: "déjà résilié, supprimé le %{date}"
-    expired: "EXPIRÉ le %{date} : l'API ne rétablit plus rien — à repayer dans l'espace client OVH (renouvellement), tant que le serveur n'est pas supprimé"
-    refused: "REFUSÉ par OVH (canDeleteAtExpiration : false) — résiliation par le manager"
+    expired: "EXPIRÉ le %{date} : l'API ne rétablit plus rien — à repayer dans l'espace client de %{provider} (renouvellement), tant que le serveur n'est pas supprimé"
+    refused: "REFUSÉ par %{provider} — résiliation par son espace client"
     would_restore: "renouvellement à rétablir (plus de suppression le %{date})"
     would_terminate: "ne serait plus renouvelé : supprimé le %{date}"
     would_terminate_engaged: "ne serait plus renouvelé : supprimé le %{date} ; engagement dû jusqu'au %{engaged}"
   usage: |-
     USAGE : beryl terminate <portée> [--undo] [--apply]
-            Arrête la facturation de serveurs OVH rendus : plus de renouvellement, serveur SUPPRIMÉ par OVH
+            Arrête la facturation de serveurs rendus : plus de renouvellement, serveur SUPPRIMÉ par l'hébergeur
             à son échéance (rien de remboursé ; un engagement reste dû). DRY-RUN par défaut, --apply pour agir
             (confirmation OUI) ; --undo rétablit le renouvellement, jusqu'à l'échéance.
 unlock:

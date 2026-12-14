@@ -55,6 +55,17 @@ module Beryl::Adapter
 
     # --- Facultatifs ---
 
+    # Facturation du serveur : échéance, renouvellement, résiliation.
+    def billing(ref : ServerRef) : Billing
+      unsupported!("billing")
+    end
+
+    # Annule une résiliation pas encore échue : le serveur est de nouveau
+    # renouvelé.
+    def cancel_termination!(ref : ServerRef) : Nil
+      unsupported!("cancel_termination!")
+    end
+
     # Vérifie, avant tout redémarrage, que le rescue acceptera la clé
     # publique donnée (`RescueFailed` sinon). Pour les hébergeurs qui
     # posent sur le rescue des clés choisies ailleurs (Scaleway : celles de
@@ -91,6 +102,11 @@ module Beryl::Adapter
       unsupported!("private_networks")
     end
 
+    # Supervision de l'hébergeur : active, coupée, ou nil si illisible.
+    def provider_monitoring(ref : ServerRef) : Bool?
+      unsupported!("provider_monitoring")
+    end
+
     def provider_monitoring!(ref : ServerRef, enabled : Bool) : Nil
       unsupported!("provider_monitoring!")
     end
@@ -103,6 +119,9 @@ module Beryl::Adapter
       unsupported!("servers")
     end
 
+    # Résilie le serveur : il n'est plus renouvelé et l'hébergeur le
+    # supprime à son échéance. Réversible par `cancel_termination!` tant
+    # que l'échéance n'est pas passée.
     def terminate!(ref : ServerRef) : Nil
       unsupported!("terminate!")
     end

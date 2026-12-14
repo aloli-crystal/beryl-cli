@@ -62,6 +62,16 @@ module Beryl::Adapter
 
     # --- Facultatifs ---
 
+    # Échéance, engagement et renouvellement lus dans `serviceInfos` ; prix
+    # par `/services` (best-effort).
+    def billing(ref : ServerRef) : Billing
+      self.class.billing_from(client.call("GET", service_infos_path(ref)), legacy.price(ref.value))
+    end
+
+    def cancel_termination!(ref : ServerRef) : Nil
+      delete_at_expiration!(ref, false)
+    end
+
     def find_by_ip(ip : String) : ServerRef?
       legacy.find_dedicated_server_by_ip(ip).try { |sn| ServerRef.new(name, sn) }
     end
@@ -84,6 +94,13 @@ module Beryl::Adapter
       legacy.list_vracks
     end
 
+    # Propriété `monitoring` du serveur ; nil si la réponse ne la porte pas.
+    # Appel direct (`client.call`) : le shard api-ovh n'expose pas encore
+    # cette propriété.
+    def provider_monitoring(ref : ServerRef) : Bool?
+      client.call("GET", "/dedicated/server/#{ref.value}").try(&.["monitoring"]?.try(&.as_bool?))
+    end
+
     # Sonde de disponibilité d'OVH : coupée pendant un rescue (sinon OVH
     # intervient sur un serveur qu'il croit en panne), remise ensuite.
     def provider_monitoring!(ref : ServerRef, enabled : Bool) : Nil
@@ -95,7 +112,18 @@ module Beryl::Adapter
       legacy.dedicated_server_names.map { |sn| ServerRef.new(name, sn) }
     end
 
-    # --- Traductions d'états (pures) ---
+    # Plus de renouvellement : OVH supprime le serveur à son échéance
+    # (`renew.deleteAtExpiration`). Rien n'est remboursé ; la période en
+    # cours et un engagement restent dus.
+    #
+    # Pas la résiliation « formelle » (`POST …/terminate`) : même effet,
+    # mais un courriel à jeton par serveur, à recopier dans
+    # `POST …/confirmTermination`.
+    def terminate!(ref : ServerRef) : Nil
+      delete_at_expiration!(ref, true)
+    end
+
+    # --- Traductions des réponses et des états (pures) ---
 
     # Refus d'OVH quand un redémarrage est déjà demandé. HTTP 403, que le
     # client lève en `AuthenticationError` (pas en `ApiError`) : seul le
@@ -103,6 +131,27 @@ module Beryl::Adapter
     def self.already_requested?(ex : Exception) : Bool
       return false if ex.is_a?(OvhApi::ApiError) && ex.http_status != 403
       ex.is_a?(OvhApi::Error) && ex.message.to_s.includes?("already been requested")
+    end
+
+    # Réponse de `serviceInfos` → `Billing`. `status` n'est gardé que s'il
+    # signale un écart (autre que `ok`).
+    def self.billing_from(json : JSON::Any?, price : Price? = nil) : Billing
+      renew = json.try(&.["renew"]?)
+      status = json.try(&.["status"]?).try(&.as_s?)
+      Billing.new(
+        automatic_renewal: renew.try(&.["automatic"]?).try(&.as_bool?),
+        # Champ absent (ancienne réponse) : on laisse OVH trancher au PUT.
+        can_terminate: json.try(&.["canDeleteAtExpiration"]?).try(&.as_bool?) != false,
+        engaged_up_to: json.try(&.["engagedUpTo"]?).try(&.as_s?),
+        expiration: json.try(&.["expiration"]?).try(&.as_s?),
+        # Échéance passée : OVH refuse le PUT (HTTP 460 « This service is
+        # expired », qui et ren, 3 déc. 2026) ; seul le manager renouvelle,
+        # contre un nouveau paiement.
+        expired: status == "expired",
+        price: price,
+        status: status == "ok" ? nil : status,
+        terminating: renew.try(&.["deleteAtExpiration"]?).try(&.as_bool?) || false,
+      )
     end
 
     # États d'une tâche de serveur dédié OVH.
@@ -125,6 +174,24 @@ module Beryl::Adapter
       end
     end
 
+    # Pose `renew.deleteAtExpiration` : l'objet `renew` lu est renvoyé tel
+    # quel, ce seul champ changé (OVH attend l'objet entier).
+    private def delete_at_expiration!(ref : ServerRef, value : Bool) : Nil
+      info = client.call("GET", service_infos_path(ref))
+      renew = info.try(&.["renew"]?).try(&.as_h?).try(&.dup) || {} of String => JSON::Any
+      renew["deleteAtExpiration"] = JSON::Any.new(value)
+      client.call("PUT", service_infos_path(ref), body: {"renew" => renew})
+      nil
+    end
+
+    private def server_state(status : String) : TaskState
+      self.class.server_state(status)
+    end
+
+    private def service_infos_path(ref : ServerRef) : String
+      "/dedicated/server/#{ref.value}/serviceInfos"
+    end
+
     # Commande relancée pendant qu'un redémarrage est encore en cours chez
     # OVH : `Busy`, avec ce redémarrage, que l'appelant attend avant de
     # redemander.
@@ -133,10 +200,6 @@ module Beryl::Adapter
     rescue ex : OvhApi::Error
       raise ex unless self.class.already_requested?(ex)
       raise Busy.new(pending_task(ref) || raise ex)
-    end
-
-    private def server_state(status : String) : TaskState
-      self.class.server_state(status)
     end
 
     private def vrack_state(status : String?) : TaskState

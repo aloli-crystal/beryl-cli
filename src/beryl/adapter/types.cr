@@ -76,6 +76,26 @@ module Beryl::Adapter
     end
   end
 
+  # Facturation d'un serveur chez l'hébergeur (`beryl terminate`). Dates
+  # au format AAAA-MM-JJ.
+  #
+  # * `can_terminate` : faux si l'hébergeur refuse la résiliation par
+  #   l'API (seul son espace client la fait) ;
+  # * `expired` : échéance passée, plus rien ne se rétablit par l'API ;
+  # * `status` : écart signalé par l'hébergeur, tel quel, pour l'affichage
+  #   (nil quand tout est normal) ;
+  # * `terminating` : le serveur ne sera plus renouvelé, l'hébergeur le
+  #   supprime à `expiration`.
+  record Billing,
+    automatic_renewal : Bool? = nil,
+    can_terminate : Bool = true,
+    engaged_up_to : String? = nil,
+    expiration : String? = nil,
+    expired : Bool = false,
+    price : Price? = nil,
+    status : String? = nil,
+    terminating : Bool = false
+
   # État du pare-feu amont de l'hébergeur pour une IP. `rules` : texte
   # lisible, pour l'affichage seulement.
   record FirewallState, enabled : Bool, rules : Array(String) = [] of String

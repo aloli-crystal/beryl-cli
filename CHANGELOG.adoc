@@ -9,6 +9,22 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `monitoring` et `terminate` passent par les adaptateurs (0.7.18)
+
+* Étape 5 des adaptateurs, premier lot. Nouveaux verbes facultatifs :
+  `provider_monitoring` (lecture de la supervision), `billing`
+  (échéance, engagement, renouvellement, prix) et `cancel_termination!` ;
+  type neutre `Adapter::Billing`. L'adaptateur OVH les fournit, avec
+  `terminate!`.
+* `beryl monitoring` et `beryl terminate` ne parlent plus qu'à
+  `Beryl::Server` : les serveurs retenus sont ceux dont l'adaptateur sait
+  faire le verbe, plus seulement ceux d'OVH. Messages neutres, qui
+  nomment l'hébergeur.
+* `Beryl::CLI::AdapterScope` : charge les identifiants de chaque compte
+  et prend un adaptateur neuf par compte et par hébergeur (un client
+  construit pour un compte ne sert plus les serveurs d'un autre).
+* `Beryl::CLI::OvhMonitoring` est retiré.
+
 === Inventaire neutre : écriture et migration des fiches (0.7.17)
 
 * Étape 4 des adaptateurs, écriture. `scan`, `scan --discover` et

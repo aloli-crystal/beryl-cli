@@ -7,6 +7,8 @@ module Beryl::Adapter
 
   # Verbes facultatifs, relevés par `Abstract#defined_verbs`.
   OPTIONAL_VERBS = %w[
+    billing
+    cancel_termination!
     check_rescue_key!
     edge_firewall
     edge_firewall!
@@ -15,6 +17,7 @@ module Beryl::Adapter
     pending_task
     private_network_attach!
     private_networks
+    provider_monitoring
     provider_monitoring!
     rescue_access
     reverse_dns!

@@ -57,6 +57,14 @@ module Beryl
       c.server_ref(@host) || raise Adapter::MissingRef.new(@adapter.provider_name, c.ref_field, fqdn)
     end
 
+    # Référence du serveur, ou nil si la fiche ne la donne pas (sans appel
+    # à l'API) : choix des serveurs d'une portée.
+    def ref? : Adapter::ServerRef?
+      ref
+    rescue Adapter::MissingRef | Adapter::Unsupported
+      nil
+    end
+
     # Clé SSH du rescue déclarée dans la fiche ; nil si absente.
     def rescue_key : Adapter::SshKeyRef?
       compute("rescue!").rescue_key(@host)
@@ -106,6 +114,14 @@ module Beryl
 
     # --- Facultatifs ---
 
+    def billing : Adapter::Billing
+      call("billing") { |c| c.billing(ref) }
+    end
+
+    def cancel_termination! : Nil
+      call("cancel_termination!") { |c| c.cancel_termination!(ref) }
+    end
+
     def check_rescue_key!(public_key : String) : Nil
       call("check_rescue_key!") { |c| c.check_rescue_key!(ref, public_key) }
     end
@@ -128,6 +144,10 @@ module Beryl
 
     def private_network_attach!(network : String) : Adapter::Task
       call("private_network_attach!") { |c| c.private_network_attach!(ref, network) }
+    end
+
+    def provider_monitoring : Bool?
+      call("provider_monitoring") { |c| c.provider_monitoring(ref) }
     end
 
     def provider_monitoring!(enabled : Bool) : Nil
