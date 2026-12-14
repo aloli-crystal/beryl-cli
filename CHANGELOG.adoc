@@ -9,6 +9,26 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== OVH sans ancien fournisseur (0.7.37)
+
+* Fonte de `Beryl::Provider`, lot 3. `Beryl::Providers::Ovh` est retiré :
+  son code passe dans les adaptateurs OVH, réparti par sujet.
+** `OvhBase` : zones DNS, reverse, clés SSH ; compte et consumer key dans
+   `ovh_account.cr` (identifiants par la macro `credential`,
+   `REQUIRED_ACCESS_RULES`, amorçage, révocation de la clé remplacée).
+** `Ovh` : lectures d'inventaire, prix, réseau et vRack dans
+   `ovh_dedicated_api.cr`.
+** `OvhVps` : API des VPS et courriels du compte dans `ovh_vps_api.cr` ;
+   `OvhVpsRescueMail` lit par l'adaptateur VPS.
+* `beryl info --ovh-network` lit par l'adaptateur OVH.
+* Rattachement au vRack d'un serveur sans interface vRack : message
+  traduit (`adapter.ovh.vrack.no_interface`).
+* Retirés faute d'appelant : `ensure_record`, `request_rescue`,
+  `boot_from_disk`, `compute_task_*`, `commercial_range`,
+  `ip_to_service_index`, `owns?`.
+* Spec : `spec/beryl/providers/ovh_spec.cr` devient
+  `spec/beryl/ovh_adapter_api_spec.cr`.
+
 === Gandi, Dedibox et Scaleway sans ancien fournisseur (0.7.36)
 
 * Fonte de `Beryl::Provider`, lot 2. Les adaptateurs Gandi, Dedibox et

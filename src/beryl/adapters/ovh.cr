@@ -1,15 +1,11 @@
 require "./ovh_base"
+require "./ovh_dedicated_api"
 require "./ovh_os_install"
 
 module Beryl::Adapter
   # Adaptateur OVHcloud, serveurs dédiés (`/dedicated/server`). Compte,
-  # clés SSH, référence et reverse DNS : `OvhBase`, commune avec `OvhVps`.
-  #
-  # Transition : l'inventaire et le vRack sont lus par
-  # `Beryl::Providers::Ovh`, que les commandes utilisent encore.
-  #
-  # La partie DNS (zones, enregistrements) viendra avec le modèle à rrsets
-  # du chantier `beryl dns`.
+  # clés SSH, référence, DNS et reverse : `OvhBase`, commune avec `OvhVps`.
+  # Lectures de l'inventaire et du vRack : `ovh_dedicated_api.cr`.
   class Ovh < OvhBase
     adapter :ovh, "OVHcloud"
 
@@ -21,19 +17,18 @@ module Beryl::Adapter
 
     def inventory(ref : ServerRef) : Inventory
       sn = ref.value
-      p = legacy
-      detail = p.server_detail(sn)
+      detail = server_detail(sn)
       Inventory.new(
         commercial_range: detail[:commercial],
         datacenter: detail[:datacenter],
-        disks: p.hardware_disk_inventory(sn),
-        display_name: p.server_display_name(sn),
-        hardware: p.server_hardware(sn),
+        disks: hardware_disk_inventory(sn),
+        display_name: server_display_name(sn),
+        hardware: server_hardware(sn),
         ipv4: detail[:ipv4],
-        ipv6: p.ipv6_address(sn),
-        ipv6_block: p.ipv6_block(sn),
-        ipv6_gateway: p.ipv6_gateway(sn),
-        price: p.price(sn),
+        ipv6: ipv6_address(sn),
+        ipv6_block: ipv6_block(sn),
+        ipv6_gateway: ipv6_gateway(sn),
+        price: price(sn),
         rack: detail[:rack],
       )
     end
@@ -56,7 +51,7 @@ module Beryl::Adapter
     def task_state(task : Task) : TaskState
       if vrack = task.context
         # Une tâche vRack terminée est purgée par OVH : introuvable = finie.
-        return vrack_state(legacy.vrack_task_status(vrack, task.id))
+        return vrack_state(vrack_task_status(vrack, task.id))
       end
       server_state(client.dedicated_servers.task(task.ref.value, task.id.to_i64).status)
     end
@@ -66,7 +61,7 @@ module Beryl::Adapter
     # Échéance, engagement et renouvellement lus dans `serviceInfos` ; prix
     # par `/services` (best-effort).
     def billing(ref : ServerRef) : Billing
-      self.class.billing_from(client.call("GET", service_infos_path(ref)), legacy.price(ref.value))
+      self.class.billing_from(client.call("GET", service_infos_path(ref)), price(ref.value))
     end
 
     def cancel_termination!(ref : ServerRef) : Nil
@@ -74,7 +69,13 @@ module Beryl::Adapter
     end
 
     def find_by_ip(ip : String) : ServerRef?
-      legacy.find_dedicated_server_by_ip(ip).try { |sn| ServerRef.new(name, sn) }
+      # Un GET par serveur du compte, jusqu'à celui dont l'IPv4 principale
+      # est `ip`.
+      client.dedicated_servers.list.each do |sn|
+        details = client.call("GET", "/dedicated/server/#{sn}") rescue next
+        return ServerRef.new(name, sn) if details.try(&.["ip"]?).try(&.as_s?) == ip
+      end
+      nil
     end
 
     # Redémarrage déjà demandé chez OVH (commande relancée trop tôt) : sa
@@ -112,18 +113,20 @@ module Beryl::Adapter
     end
 
     def private_network(ref : ServerRef) : String?
-      legacy.vrack_of_server(ref.value)
+      vrack_interface(ref.value).try(&.[1])
     end
 
     # Tâche du vRack (`context`) : OVH la purge une fois finie.
     def private_network_attach!(ref : ServerRef, network : String) : Task
-      id = legacy.attach_dedicated_server(network, ref.value)
+      iface = vrack_interface(ref.value) || raise ApiError.new(name, I18n.t("adapter.ovh.vrack.no_interface", server: ref.value))
+      resp = client.call("POST", "/vrack/#{network}/dedicatedServerInterface", body: {"dedicatedServerInterface" => iface[0]})
+      id = resp.try(&.["id"]?).try(&.to_s) || ""
       raise ApiError.new(name, I18n.t("adapter.ovh.vrack.no_task")) if id.empty?
       task(ref, id, context: network)
     end
 
     def private_networks : Array(String)
-      legacy.list_vracks
+      client.call("GET", "/vrack").try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
     end
 
     # Propriété `monitoring` du serveur ; nil si la réponse ne la porte pas.
@@ -144,17 +147,16 @@ module Beryl::Adapter
     # trois appels, au lieu de la dizaine de `inventory`.
     def public_addresses(ref : ServerRef) : Inventory
       sn = ref.value
-      p = legacy
-      block = p.ipv6_block(sn)
+      block = ipv6_block(sn)
       Inventory.new(
         ipv4: client.dedicated_servers.info(sn)["ip"]?.try(&.as_s?),
-        ipv6: block.try { |b| Beryl::Providers::Ovh.host_ipv6(b) },
+        ipv6: block.try { |b| self.class.host_ipv6(b) },
         ipv6_block: block,
       )
     end
 
     def servers : Array(ServerRef)
-      legacy.dedicated_server_names.map { |sn| ServerRef.new(name, sn) }
+      client.dedicated_servers.list.map { |sn| ServerRef.new(name, sn) }
     end
 
     # Tâche vRack : pas de commentaire lu.

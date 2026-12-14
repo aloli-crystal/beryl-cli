@@ -1,7 +1,6 @@
 require "html"
 require "uri"
 require "../adapter"
-require "../providers/ovh"
 require "../i18n"
 
 # Mot de passe root du rescue d'un VPS OVH, tiré du courriel d'OVH
@@ -25,7 +24,7 @@ class Beryl::Adapter::OvhVpsRescueMail
   @known : Set(Int64)? = nil
   @seen = Set(Int64).new
 
-  def initialize(@provider : Beryl::Providers::Ovh, @service : String)
+  def initialize(@provider : OvhVps, @service : String)
   end
 
   # Retient les courriels déjà envoyés : seul un courriel postérieur

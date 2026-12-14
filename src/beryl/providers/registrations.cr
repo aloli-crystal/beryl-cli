@@ -10,4 +10,3 @@
 #
 # Le require côté utilisateur (dans son shard ou son code applicatif)
 # suffit à le rendre visible à `beryl init`.
-Beryl::Providers.register(Beryl::Providers::Ovh.new)

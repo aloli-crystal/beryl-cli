@@ -699,7 +699,7 @@ module Beryl::CLI
       end
       hosts.group_by(&.account_name).each do |account, group|
         group.first.apply_all_credentials_to_env!
-        ovh = Beryl::Providers::Ovh.new
+        ovh = Beryl::Adapter::Ovh.new
         unless ovh.available?
           puts "⚠ #{account} : credentials OVH absents — #{group.size} serveur(s) ignoré(s)."
           next

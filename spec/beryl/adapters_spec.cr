@@ -376,8 +376,9 @@ describe Beryl::Adapter::Ovh do
     )
   end
 
-  it "reprend les identifiants du provider OVH" do
-    Beryl::Adapter::Ovh.new.credentials.map(&.name).should eq(Beryl::Providers::Ovh.new.credentials_env_vars.map(&.name))
+  it "identifiants communs aux serveurs dédiés et aux VPS" do
+    Beryl::Adapter::Ovh.new.credentials.map(&.name).should eq(Beryl::Adapter::OvhVps.new.credentials.map(&.name))
+    Beryl::Adapter::Ovh.new.credentials.map(&.name).should eq(["OVH_APPLICATION_KEY", "OVH_APPLICATION_SECRET", "OVH_CONSUMER_KEY", "OVH_ENDPOINT"])
   end
 
   it "traduit les états des tâches de serveur" do

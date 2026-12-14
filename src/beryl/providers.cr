@@ -254,5 +254,4 @@ module Beryl
 end
 
 require "./providers/capabilities"
-require "./providers/ovh"
 require "./providers/registrations"

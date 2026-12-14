@@ -38,6 +38,7 @@ adapter:
       rest: "le reste du disque"
       swap: "swap : %{size} sur chaque disque (sans RAID)"
     vrack:
+      no_interface: "le serveur %{server} n'a pas d'interface vRack (gamme sans vRack ?)"
       no_task: "pas d'identifiant de tâche dans la réponse d'OVH au rattachement"
   scaleway:
     ip_not_found: "Scaleway : l'adresse %{ip} n'est pas celle du serveur %{id}"
