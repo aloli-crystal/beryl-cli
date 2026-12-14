@@ -73,6 +73,7 @@ module Beryl::CLI::Apply
 
     parser = OptionParser.new do |p|
       p.banner = "USAGE : beryl sync <host|groupe|domaine|société|a,b,…> [recette,…] [options]"
+      p.separator I18n.t("sync.help.hostname")
       p.on("-a NAME", "--account=NAME", I18n.t("common.option.account")) { |v| account_hint = v }
       p.on("-d NAME", "--domain=NAME", I18n.t("common.option.domain")) { |v| domain_hint = v }
       p.on("--apply", I18n.t("common.option.apply")) { dry_run = false }
@@ -149,9 +150,10 @@ module Beryl::CLI::Apply
     # Recette nommée jouée sur AUCUN serveur de la portée (faute de frappe,
     # recette déclarée nulle part) : refus avant de rien lancer, au lieu d'un
     # « sautée » sur chaque serveur.
-    unless adhoc_recipes.empty?
+    adhoc_others, _ = split_hostname_phase(adhoc_recipes)
+    unless adhoc_others.empty?
       restricted = hosts.reject { |h| single_host || named.includes?(h.fqdn) }
-      unused = unused_adhoc(config_root, hosts, adhoc_recipes) { |h| declared_only || restricted.includes?(h) }
+      unused = unused_adhoc(config_root, hosts, adhoc_others) { |h| declared_only || restricted.includes?(h) }
       unless unused.empty?
         STDERR.puts "beryl sync : recette(s) jouée(s) sur aucun serveur de la portée #{raw} : #{unused.join(", ")} " \
                     "(inconnue, ou déclarée par aucun d'eux dans apply_recipes:) — rien n'est lancé."
@@ -367,8 +369,11 @@ module Beryl::CLI::Apply
     declared = declared_requests(host)
     resolver = Beryl::Apply::Resolver.new(search_path)
     requests = declared
-    unless adhoc_recipes.empty?
-      requests, undeclared = adhoc_selection(adhoc_recipes, declared, adhoc_closure(resolver, declared, adhoc_recipes, restrict_adhoc), restrict_adhoc)
+    adhoc_others, adhoc_hostname = split_hostname_phase(adhoc_recipes)
+    # `hostname` seul : la phase intégrée, aucune recette.
+    requests = [] of RecipeRequest if adhoc_hostname && adhoc_others.empty?
+    unless adhoc_others.empty?
+      requests, undeclared = adhoc_selection(adhoc_others, declared, adhoc_closure(resolver, declared, adhoc_others, restrict_adhoc), restrict_adhoc)
       undeclared.each { |r| log "#{host.fqdn} : recette `#{r}` non déclarée (apply_recipes:) → sautée." }
       if requests.empty?
         Beryl::CLI::FleetJob.report(Beryl::CLI::FleetJob::UPTODATE,
@@ -396,9 +401,10 @@ module Beryl::CLI::Apply
     if adhoc_recipes.empty? && (users_recipe = build_users_recipe(host))
       recipes = [users_recipe] + recipes
     end
-    # Nom d'hôte : phase intégrée (sauf mode ad-hoc), en tête — les clés
-    # d'identité des comptes portent ensuite le nom complet.
-    if adhoc_recipes.empty? && host.os == Beryl::Apply::FREEBSD
+    # Nom d'hôte : phase intégrée, en tête — les clés d'identité des comptes
+    # portent ensuite le nom complet. En mode ad-hoc, seulement si demandée
+    # (`beryl sync <host> hostname`, ex. renommer avant un long build).
+    if (adhoc_recipes.empty? || adhoc_hostname) && host.os == Beryl::Apply::FREEBSD
       recipes = [build_hostname_recipe(host)] + recipes
     end
 
@@ -912,6 +918,15 @@ module Beryl::CLI::Apply
       break if used.size == adhoc.size
     end
     adhoc.reject { |r| used.includes?(r) }
+  end
+
+  # Nom réservé de la phase intégrée du nom d'hôte, jouable seule en ad-hoc.
+  HOSTNAME_PHASE = "hostname"
+
+  # Recettes ponctuelles demandées : {recettes, phase `hostname` demandée ?}.
+  # `hostname` n'est pas une recette (aucun fichier) : la phase intégrée. Pur.
+  def self.split_hostname_phase(adhoc : Array(String)) : Tuple(Array(String), Bool)
+    {adhoc.reject(HOSTNAME_PHASE), adhoc.includes?(HOSTNAME_PHASE)}
   end
 
   # Plusieurs recettes ponctuelles : {requêtes à jouer, recettes sautées}

@@ -890,6 +890,8 @@ status:
   usage: "USAGE : beryl status <host> [options]"
 sync:
   bad_eq_list: "option d'étape `%{option}` : liste [valeur, admise…] attendue (reçu : %{value})"
+  help:
+    hostname: "\nRecette `hostname` : la seule phase du nom d'hôte (déduit de la fiche), sans aucune recette — ex. renommer avant un long build.\n"
   option:
     declared-only: "(interne) recette ponctuelle seulement si le serveur la déclare"
     detach: "Plusieurs serveurs : tâche en arrière-plan (suivi par --status)"

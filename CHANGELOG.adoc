@@ -9,6 +9,14 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl sync <host> hostname` : le nom d'hôte seul (0.7.19)
+
+* La phase intégrée du nom d'hôte (déduit de la fiche) n'était jouée que
+  par un sync complet. `hostname` en recette nommée la joue seule, ou
+  avec d'autres recettes nommées : renommer un serveur sans déclencher le
+  reste (ex. un builder avant un long build). Nom réservé, aucune recette
+  ne peut le porter.
+
 === Zone vRack : serveurs hors vRack écartés (0.7.18)
 
 * Un serveur sans IP vRack d'un domaine dont le `_defaults.yml` pose

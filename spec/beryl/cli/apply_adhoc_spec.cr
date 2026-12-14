@@ -61,6 +61,20 @@ describe "Beryl::CLI::Apply.adhoc_selection" do
   end
 end
 
+describe "Beryl::CLI::Apply.split_hostname_phase" do
+  it "`hostname` seul : aucune recette, la phase du nom d'hôte" do
+    Beryl::CLI::Apply.split_hostname_phase(["hostname"]).should eq({[] of String, true})
+  end
+
+  it "`hostname` parmi des recettes : retiré de la liste, phase demandée" do
+    Beryl::CLI::Apply.split_hostname_phase(["monit", "hostname", "zfs-scrub"]).should eq({["monit", "zfs-scrub"], true})
+  end
+
+  it "sans `hostname` : liste inchangée, phase non demandée" do
+    Beryl::CLI::Apply.split_hostname_phase(["monit"]).should eq({["monit"], false})
+  end
+end
+
 private def recipe(name : String, requires_args = {} of String => Hash(String, String)) : Beryl::Apply::Recipe
   Beryl::Apply::Recipe.new(name, "", requires_args.keys, {} of String => YAML::Any, {} of String => YAML::Any,
     [] of Beryl::Apply::Step, "<spec>", requires_args: requires_args)
