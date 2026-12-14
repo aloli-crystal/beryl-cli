@@ -39,6 +39,7 @@ adapter:
     vrack:
       no_task: "pas d'identifiant de tâche dans la réponse d'OVH au rattachement"
   scaleway:
+    ip_not_found: "Scaleway : l'adresse %{ip} n'est pas celle du serveur %{id}"
     key_not_installed: "Scaleway : votre clé locale n'est pas parmi celles que le serveur %{id} pose sur son rescue (clés de l'installation : %{keys}). Scaleway n'y met que les clés posées à l'installation. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
     no_install_keys: "Scaleway : le serveur %{id} n'a pas été installé avec des clés SSH (`install.ssh_key_ids` vide) : son rescue serait injoignable. Résolvez avec `beryl scaleway-reinstall <société>/%{id}` (réinstalle le système : serveur neuf ou effaçable seulement)"
     not_found: "Scaleway UUID %{id} : introuvable dans les zones connues (%{zones})"
@@ -380,6 +381,9 @@ dns:
       hostname: "Nom court (défaut : nom du host)"
       non-interactive: "Refuse toute invite (suppose oui)"
       zone: "Zone DNS (défaut : le domaine du host)"
+    rename_failed: "nom dans la console non posé (%{provider}) — %{message}"
+    rename_label: "nom (%{provider})"
+    renamed: "nom dans la console %{provider} : %{name}"
     skipped: "beryl dns host : %{host} sauté — aucun `dns_provider` pour %{domain} (zone non gérée par beryl)."
     skipped_warning: "sauté : zone %{domain} sans dns_provider"
     usage: |-
@@ -883,6 +887,7 @@ scan:
     summary: "%{count} squelette(s) écrit(s) sous %{path}."
     would_write: "  [dry-run] écrirait %{path} (%{summary})"
     written: "  ✓ %{ref} → %{short}.host.yml (%{summary})"
+  dns_failed: "beryl : étape DNS non aboutie (%{error}) — la fiche est écrite ; relancez `beryl dns host %{host} --apply`."
   option:
     apply: "Applique : écrit le host.yml (chemin auto), puis propose le DNS (sinon : dry-run, prévisualise sans rien modifier)"
     discover: "Découvre les serveurs OVH du compte et écrit un host.yml minimal par NOUVEAU serveur (société : positionnel ou --account). Sans SSH ni rescue."

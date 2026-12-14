@@ -24,6 +24,7 @@ module Beryl::Adapter
     provider_monitoring
     provider_monitoring!
     public_addresses
+    rename!
     rescue_access
     reverse_dns!
     servers

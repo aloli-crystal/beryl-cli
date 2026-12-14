@@ -54,6 +54,7 @@ module Beryl::Adapter
         commercial_range: srv.offer.presence,
         display_name: srv.hostname.presence,
         ipv4: srv.public_ip,
+        ipv6: srv.ips.find { |ip| ip.public? && ip.address.includes?(':') }.try(&.address),
       )
     end
 
@@ -93,6 +94,11 @@ module Beryl::Adapter
       client.servers.list
         .find { |sid| client.servers.info(sid).public_ip == ip }
         .try { |sid| ServerRef.new(name, sid.to_s) }
+    end
+
+    # Nom du serveur dans la console (`PUT /server/{id}`, `hostname`).
+    def rename!(ref : ServerRef, name : String) : Nil
+      client.servers.update_hostname(id(ref), name)
     end
 
     def servers : Array(ServerRef)

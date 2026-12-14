@@ -700,7 +700,44 @@ describe Beryl::Adapter::Scaleway do
   end
 end
 
+describe "Beryl::Adapter::Scaleway — reverse DNS et nom" do
+  it "reverse IPv4 par le PATCH du serveur, IPv6 par celui de l'IP ; nom par le PATCH du serveur" do
+    h = ScalewayHarness.new
+    server_body = %({"id":"#{SCW_ID}","status":"ready","zone":"fr-par-2","ips":[]})
+    h.transport.stub("PATCH", /servers\/#{SCW_ID}$/, 200, server_body)
+    h.transport.stub("PATCH", /servers\/#{SCW_ID}\/ips\/ip-2$/, 200, %({"id":"ip-2","address":"2001:db8::30","version":"IPv6"}))
+    with_adapter_host("scaleway", h.ref_block) do |host|
+      server = Beryl::Server.new(host, h.adapter)
+      server.reverse_dns!("192.0.2.30", "srv1.initech.example")
+      server.reverse_dns!("2001:db8::30", "srv1.initech.example")
+      server.rename!("srv1")
+    end
+    patches = h.transport.requests.select(&.method.==("PATCH"))
+    patches.map(&.url.split("/fr-par-2").last).should eq ["/servers/#{SCW_ID}", "/servers/#{SCW_ID}/ips/ip-2", "/servers/#{SCW_ID}"]
+    JSON.parse(patches[0].body.not_nil!)["reverse"].should eq "srv1.initech.example"
+    JSON.parse(patches[1].body.not_nil!)["reverse"].should eq "srv1.initech.example"
+    JSON.parse(patches[2].body.not_nil!)["name"].should eq "srv1"
+  end
+
+  it "refuse une adresse qui n'est pas celle du serveur" do
+    h = ScalewayHarness.new
+    with_adapter_host("scaleway", h.ref_block) do |host|
+      expect_raises(Beryl::Adapter::Error, /198.51.100.1/) do
+        Beryl::Server.new(host, h.adapter).reverse_dns!("198.51.100.1", "srv1.initech.example")
+      end
+    end
+  end
+end
+
 describe Beryl::Adapter::Dedibox do
+  it "renomme le serveur dans la console (PUT du hostname)" do
+    h = DediboxHarness.new
+    h.transport.stub("PUT", /\/server\/#{DEDIBOX_ID}$/, 200, "true")
+    with_adapter_host("dedibox", h.ref_block) { |host| Beryl::Server.new(host, h.adapter).rename!("srv1") }
+    put = h.transport.requests.find!(&.method.==("PUT"))
+    put.body.to_s.should contain("srv1")
+  end
+
   it "refuse une référence non entière" do
     h = DediboxHarness.new
     with_adapter_host("dedibox", "dedibox:\n  server_id: abc\n") do |host|

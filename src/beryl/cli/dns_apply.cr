@@ -85,7 +85,8 @@ module Beryl::CLI
     #
     # `cmd` préfixe les messages (« beryl dns host » ou « beryl scan ») pour
     # que la sortie reste juste selon l'appelant. `fresh` : construction des
-    # adaptateurs (specs : faux clients).
+    # adaptateurs (specs : faux clients). `ref` : référence du serveur, à la
+    # place de celle de la fiche (`scan`, qui vient de la trouver).
     #
     # Ne lève PAS sur un échec de forward : retourne `Outcome::Failed`.
     # L'appelant décide si c'est bloquant (`beryl dns host`) ou best-effort
@@ -98,6 +99,7 @@ module Beryl::CLI
       non_interactive : Bool,
       cmd : String = "beryl dns",
       fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
+      ref : Beryl::Adapter::ServerRef? = nil,
     ) : Result
       short : String = hostname_flag || host.fqdn.split('.').first
       zone : String = zone_flag || host.domain_name
@@ -107,7 +109,7 @@ module Beryl::CLI
       dns_provider_name = host.dns_provider.to_s
       begin
         dns = dns_zone(host, zone, fresh)
-        server = Beryl::Server.new(host, fresh.call(Beryl::Server.for(host).adapter))
+        server = Beryl::Server.new(host, fresh.call(Beryl::Server.for(host).adapter), ref)
       rescue ex
         STDERR.puts "#{cmd} : #{ex.message}"
         return Result.new(Outcome::Usage, short)
@@ -138,11 +140,14 @@ module Beryl::CLI
       # tombent en colonne, même si dns_provider ≠ compute_provider.
       fwd = "forward (#{dns_provider_name})"
       rev = "reverse (#{compute_provider_name})"
-      w = [fwd.size, rev.size].max
+      ren = I18n.t("dns.host.rename_label", provider: compute_provider_name)
+      renames = server.supports?("rename!")
+      w = [fwd.size, rev.size, renames ? ren.size : 0].max
       STDERR.puts "  #{fwd.ljust(w)} : A    #{short}.#{zone}  →  #{ipv4}"
       STDERR.puts "  #{fwd.ljust(w)} : AAAA #{short}.#{zone}  →  #{ipv6}" if ipv6
       STDERR.puts "  #{rev.ljust(w)} : #{ipv4}  →  #{fqdn}"
       STDERR.puts "  #{rev.ljust(w)} : #{ipv6}  →  #{fqdn}" if ipv6
+      STDERR.puts "  #{ren.ljust(w)} : #{short}" if renames # i18n: format
       STDERR.puts "─" * 60
 
       if dry_run
@@ -182,6 +187,16 @@ module Beryl::CLI
       else
         warnings << "reverse non posé : `#{compute_provider_name}` n'expose pas le reverse DNS."
         Beryl::CLI::Scope.warn("reverse non posé")
+      end
+
+      # 3. nom dans la console de l'hébergeur (best-effort)
+      if renames
+        begin
+          server.rename!(short)
+          log.call(I18n.t("dns.host.renamed", provider: compute_provider_name, name: short))
+        rescue ex : Beryl::Adapter::Error
+          warnings << I18n.t("dns.host.rename_failed", provider: compute_provider_name, message: ex.message)
+        end
       end
 
       # --- bilan -----------------------------------------------------------

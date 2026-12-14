@@ -3,21 +3,14 @@ require "./scope"
 require "./option_errors"
 require "./fmt"
 require "socket"
-require "api-ovh/ovh_api"
-require "api-scaleway/scaleway_api"
-require "api-dedibox/dedibox_api"
 require "../config"
-require "../providers"
 require "ssh"
-require "./credentials"
-require "./dns_setup"
 require "./account_utils"
 require "./dns_apply"
 require "./provider_shortcut"
 require "./adapter_scope"
 require "./config_git"
 require "./raid_controller"
-require "./machine_kind"
 require "../i18n"
 
 # Sous-commande `beryl scan <host>` : se connecte au rescue Linux,
@@ -86,15 +79,6 @@ module Beryl::CLI::Scan
   end
 
   class Aborted < Exception
-  end
-
-  class MissingDediboxServerId < Exception
-    def initialize
-      super("provider=dedibox mais server_id inconnu (ni --server-id, ni dans le merge)")
-    end
-  end
-
-  class MissingProviderConfig < Exception
   end
 
   # Un pool ZFS déclaré par l'opérateur : nom ZFS, disques alloués,
@@ -220,7 +204,7 @@ module Beryl::CLI::Scan
     # `scaleway.server_id` mais sans `scaleway.zone`, et tout appel
     # ultérieur retomberait sur la zone par défaut du shard
     # (fr-par-2) → 404 si le serveur est ailleurs.
-    scaleway_zone_override : String? = nil
+    shortcut_zone : String? = nil
     if (po = provider_override) && (acct = account_hint)
       root.env_file.apply_all_to_env(acct, overwrite: true)
       registered = Beryl::Adapter.find(po) || raise Beryl::Adapter::UnknownAdapter.new(po, Beryl::Adapter.names)
@@ -230,7 +214,7 @@ module Beryl::CLI::Scan
         log Beryl::CLI::ProviderShortcut.message(shortcut, host_name, resolved)
         host_name = resolved[:ip]
         server_id_flag ||= resolved[:server_id]
-        scaleway_zone_override = resolved[:zone]
+        shortcut_zone = resolved[:zone]
       end
     end
 
@@ -246,15 +230,11 @@ module Beryl::CLI::Scan
     # tout de suite. INDISPENSABLE : sans référence, le bootstrap ne peut
     # pas repasser le serveur sur son disque → il revient en rescue (cf.
     # garde-fou bootstrap).
-    scan_ref, scan_inventory = provider_facts(host, provider_override, server_id_flag, scaleway_zone_override)
+    scan_ref, scan_inventory = provider_facts(host, provider_override, server_id_flag, shortcut_zone)
     unless scan_ref
       asked = ask_ref(host, provider_override, non_interactive)
       return EXIT_USAGE if asked == false
       scan_ref = asked.as?(Beryl::Adapter::ServerRef)
-    end
-    if ref = scan_ref
-      server_id_flag ||= ref.value
-      scaleway_zone_override ||= ref.zone
     end
 
     # Scan disques : UNIQUEMENT hors dry-run. Le dry-run doit rester
@@ -314,7 +294,7 @@ module Beryl::CLI::Scan
         existing: host.virtual ? nil : host.node.source_path)
       effective_provider = provider_override || host.provider
       # Plan DNS (aucun appel d'API en dry-run).
-      run_dns(host, effective_provider, short, zone_flag, true, non_interactive, server_id_flag, scaleway_zone_override) if dns_setup
+      run_dns(host, short, zone_flag, true, non_interactive, scan_ref) if dns_setup
       STDERR.puts
       STDERR.puts "DRY-RUN : actions `beryl scan` prévues :"
       STDERR.puts "  - SSH vers #{Beryl.format_ssh_target(host)} pour `lsblk` (lecture disques)"
@@ -432,7 +412,7 @@ module Beryl::CLI::Scan
         no_commit,
       )
       if dns_setup && dns_wanted?("#{short}.#{host.domain_name}", non_interactive)
-        run_dns(host, effective_provider, short, zone_flag, false, non_interactive, server_id_flag, scaleway_zone_override)
+        run_dns(host, short, zone_flag, false, non_interactive, scan_ref)
       end
       log "Prochaine étape : beryl bootstrap #{host.account_name}/#{short}.#{host.domain_name}"
     else
@@ -467,9 +447,6 @@ module Beryl::CLI::Scan
   rescue Aborted
     STDERR.puts "beryl : abandon"
     EXIT_ABORTED
-  rescue ex : MissingProviderConfig
-    STDERR.puts "beryl : #{ex.message}"
-    EXIT_USAGE
   rescue ex : Beryl::Adapter::Forbidden
     # La clé d'API n'a pas les droits que beryl demande : elle se
     # régénère, avec ces droits, par `add-provider --regen-credentials`.
@@ -1602,227 +1579,6 @@ module Beryl::CLI::Scan
     Beryl.rerun_hint("scan", args, extras, replace_host: replace)
   end
 
-  # Variante Dedibox du flux `--dns`. Différences :
-  #   - IPs + current_hostname viennent de l'API Dedibox
-  #     (`GET /server/{id}`), pas OVH.
-  #   - records A/AAAA posés via le dns_provider RÉEL de la zone
-  #     (OVH, Gandi… selon `host.dns_provider`), via
-  #     `DnsApply.forward_via_dns_provider`.
-  #   - rename console : `DediboxApi::Client.servers.update_hostname`
-  #     (API validée live 24 avril 2026).
-  #   - reverse DNS : **skip**, l'API Dedibox ne l'expose pas.
-  #     Warning explicite pour que l'opérateur le pose manuellement
-  #     dans https://console.online.net.
-  def self.run_dns_setup_dedibox(
-    host : Beryl::Config::ResolvedHost,
-    hostname_flag : String?,
-    zone_flag : String?,
-    non_interactive : Bool,
-    dry_run : Bool,
-    server_id_str : String,
-  ) : Beryl::CLI::DnsSetup::Plan
-    server_id = server_id_str.to_i? || raise "dedibox.server_id doit être un entier : #{server_id_str.inspect}"
-    short = hostname_flag || (non_interactive ? raise("--dns + --non-interactive requiert --hostname=NAME") : ask("Nom court du serveur (ex: cookie) : ", default: ""))
-    raise Aborted.new if short.empty?
-    zone = zone_flag || host.domain_name
-
-    dedibox = Beryl::CLI::Credentials.dedibox_client
-    info = dedibox.servers.info(server_id)
-    ipv4 = info.public_ip || raise "aucune IP publique sur serveur Dedibox #{server_id}"
-    # Dedibox IPv6 : pas encore remonté dans le struct Server
-    # (présent dans info.raw["ip"][i] si type=public et v6). À étendre
-    # au besoin — pour l'instant on pose seulement v4.
-    ipv6 = info.ips.find { |ip| ip.public? && ip.address.includes?(':') }.try(&.address)
-    current_hostname = info.hostname
-    fqdn = "#{short}.#{zone}"
-
-    plan = Beryl::CLI::DnsSetup::Plan.new(
-      service_name: server_id.to_s,
-      fqdn: fqdn,
-      short_name: short,
-      zone: zone,
-      ipv4: ipv4,
-      ipv6: ipv6,
-    )
-    STDERR.puts
-    STDERR.puts "Actions DNS + Dedibox prévues pour serveur #{server_id} :"
-    STDERR.puts "  1. Créer (ou vérifier) A     #{short}.#{zone}  →  #{ipv4}"
-    if v6 = ipv6
-      STDERR.puts "  2. Créer (ou vérifier) AAAA  #{short}.#{zone}  →  #{v6}"
-    else
-      STDERR.puts "  2. AAAA : aucune IPv6 publique détectée côté Dedibox, ignoré"
-    end
-    STDERR.puts "  3. Rafraîchir la zone #{zone}"
-    if current_hostname == short
-      STDERR.puts "  4. hostname console Dedibox déjà à #{short}, rien à faire"
-    else
-      STDERR.puts "  4. Renommer console Dedibox : #{current_hostname.empty? ? "(aucun)" : current_hostname}  →  #{short}"
-    end
-    STDERR.puts "  5. Reverse DNS : NON câblé (l'API Dedibox ne l'expose pas)."
-    STDERR.puts "     → à poser manuellement dans https://console.online.net"
-    STDERR.puts "       (Serveur → IP failover / Reverse DNS) pour #{ipv4}#{ipv6 ? " et #{ipv6}" : ""}."
-    STDERR.puts
-
-    if dry_run
-      log "DRY-RUN : plan DNSDedibox affiché, aucun appel API effectué"
-      return plan
-    end
-    unless non_interactive
-      ans = ask("Exécuter ces actions ? [o/N] : ", default: "N")
-      raise Aborted.new unless ans.downcase.starts_with?("o") || ans.downcase.starts_with?("y")
-    end
-
-    # Forward A/AAAA via le dns_provider RÉEL de la zone (multi-provider) :
-    # OVH, Gandi… selon `host.dns_provider`. Plus de hardcode OVH (la zone
-    # pouvait être hébergée ailleurs → 404). Le reverse Dedibox reste
-    # manuel (l'API ne l'expose pas, cf. plan ci-dessus).
-    logger = Proc(String, Nil).new { |m| log(m); nil }
-    Beryl::CLI::DnsApply.forward_via_dns_provider(host, zone, short, ipv4, ipv6, logger)
-
-    # Rename côté console Dedibox (via PUT /server/{id}).
-    if current_hostname != short
-      log "3 Dedibox : renomme hostname console : #{server_id} → #{short}"
-      dedibox.servers.update_hostname(server_id, short)
-    end
-
-    log "3 Dedibox : nommage DNS posé : #{fqdn} ↔ serveur #{server_id} (reverse DNS à poser manuellement)"
-    plan
-  end
-
-  # Variante Scaleway de `run_dns_setup`. Différences vs Dedibox :
-  #
-  #   - IPs + current_name viennent de l'API Scaleway
-  #     (`client.baremetal.servers.get(uuid, zone)`). Si la zone
-  #     n'est pas fournie explicitement (cas d'un UUID brut venu
-  #     du shortcut), on la retrouve via `find_any_zone`.
-  #   - Records A/AAAA posés via le dns_provider RÉEL de la zone
-  #     (OVH, Gandi…). Même code que Dedibox (`forward_via_dns_provider`).
-  #   - Rename console : `client.baremetal.servers.update(name:)`.
-  #     Scaleway n'a pas de séparation « nom système / nom console »
-  #     comme Dedibox : le `name` sert de nom d'affichage dans la
-  #     console et dans les logs d'install.
-  #   - Reverse DNS : EXPOSÉ par l'API Scaleway,
-  #     `client.baremetal.servers.update(reverse:)`. Contrairement
-  #     à Dedibox (qui force l'opérateur à passer par la console
-  #     web), on peut le poser automatiquement.
-  def self.run_dns_setup_scaleway(
-    host : Beryl::Config::ResolvedHost,
-    hostname_flag : String?,
-    zone_flag : String?,
-    non_interactive : Bool,
-    dry_run : Bool,
-    server_id : String,
-    zone_override : String?,
-  ) : Beryl::CLI::DnsSetup::Plan
-    short = hostname_flag || (non_interactive ? raise("--dns + --non-interactive requiert --hostname=NAME") : ask("Nom court du serveur (ex: chouquette) : ", default: ""))
-    raise Aborted.new if short.empty?
-    dns_zone = zone_flag || host.domain_name
-    fqdn = "#{short}.#{dns_zone}"
-
-    scaleway = Beryl::CLI::Credentials.scaleway_client
-    # Zone Scaleway : priorité au flag → YAML → scan multi-zones.
-    # Si le scan ne trouve pas, message d'erreur clair.
-    server = if zone_override
-               scaleway.baremetal.servers.get(server_id: server_id, zone: zone_override)
-             else
-               scaleway.baremetal.servers.find_any_zone(server_id) ||
-                 raise "Scaleway UUID #{server_id} : introuvable dans les zones connues"
-             end
-    scw_zone = server.zone || raise "Scaleway : zone indéterminée pour #{server_id}"
-    ipv4_obj = server.ips.find { |ip| ip.version == "IPv4" } ||
-               server.ips.first? ||
-               raise "aucune IP attachée au serveur Scaleway #{server_id}"
-    ipv6_obj = server.ips.find { |ip| ip.version == "IPv6" }
-    ipv4 = ipv4_obj.address
-    ipv6 = ipv6_obj.try(&.address)
-    current_name = server.name || ""
-    current_reverse_v4 = ipv4_obj.reverse
-    current_reverse_v6 = ipv6_obj.try(&.reverse)
-
-    plan = Beryl::CLI::DnsSetup::Plan.new(
-      service_name: server_id,
-      fqdn: fqdn,
-      short_name: short,
-      zone: dns_zone,
-      ipv4: ipv4,
-      ipv6: ipv6,
-    )
-    STDERR.puts
-    STDERR.puts "Actions DNS + Scaleway prévues pour serveur #{server_id} (zone #{scw_zone}) :"
-    STDERR.puts "  1. Créer (ou vérifier) A     #{fqdn}  →  #{ipv4}"
-    if v6 = ipv6
-      STDERR.puts "  2. Créer (ou vérifier) AAAA  #{fqdn}  →  #{v6}"
-    else
-      STDERR.puts "  2. AAAA : aucune IPv6 publique détectée côté Scaleway, ignoré"
-    end
-    STDERR.puts "  3. Rafraîchir la zone #{dns_zone}"
-    if current_name == short
-      STDERR.puts "  4. nom console Scaleway déjà à #{short}, rien à faire"
-    else
-      STDERR.puts "  4. Renommer console Scaleway : #{current_name.empty? ? "(aucun)" : current_name}  →  #{short}"
-    end
-    if current_reverse_v4 == fqdn
-      STDERR.puts "  5. Reverse DNS IPv4 déjà à #{fqdn}, rien à faire"
-    else
-      STDERR.puts "  5. Reverse DNS IPv4 : #{current_reverse_v4 || "(aucun)"}  →  #{fqdn}"
-    end
-    if ipv6_obj
-      if current_reverse_v6 == fqdn
-        STDERR.puts "  6. Reverse DNS IPv6 déjà à #{fqdn}, rien à faire"
-      else
-        STDERR.puts "  6. Reverse DNS IPv6 : #{current_reverse_v6 || "(aucun)"}  →  #{fqdn}"
-      end
-    end
-    STDERR.puts
-
-    if dry_run
-      log "DRY-RUN : plan DNSScaleway affiché, aucun appel API effectué"
-      return plan
-    end
-    unless non_interactive
-      ans = ask("Exécuter ces actions ? [o/N] : ", default: "N")
-      raise Aborted.new unless ans.downcase.starts_with?("o") || ans.downcase.starts_with?("y")
-    end
-
-    # Forward A/AAAA via le dns_provider RÉEL de la zone (multi-provider) :
-    # OVH, Gandi… selon `host.dns_provider`. Le reverse + rename ci-dessous
-    # restent spécifiques au compute Scaleway (API baremetal).
-    logger = Proc(String, Nil).new { |m| log(m); nil }
-    Beryl::CLI::DnsApply.forward_via_dns_provider(host, dns_zone, short, ipv4, ipv6, logger)
-
-    # Rename + reverse IPv4 via un PATCH global sur l'API Scaleway.
-    # `servers.update(reverse:)` ne s'applique qu'à l'IP primaire
-    # (IPv4). L'update est idempotent côté Scaleway : renvoyer un
-    # nom ou un reverse déjà en place n'est pas une erreur.
-    new_name = current_name == short ? nil : short
-    new_reverse_v4 = current_reverse_v4 == fqdn ? nil : fqdn
-    if new_name || new_reverse_v4
-      log "3 Scaleway : PATCH server name=#{new_name || "(inchangé)"} reverse_v4=#{new_reverse_v4 || "(inchangé)"}"
-      scaleway.baremetal.servers.update(
-        server_id: server_id,
-        zone: scw_zone,
-        name: new_name,
-        reverse: new_reverse_v4,
-      )
-    end
-
-    # Reverse IPv6 via un PATCH par IP (endpoint séparé côté Scaleway,
-    # scaleway-api 0.4.2+). Si pas d'IPv6 ou reverse déjà en place,
-    # on ne fait rien.
-    if ipv6_obj && current_reverse_v6 != fqdn
-      log "3 Scaleway : PATCH ip #{ipv6_obj.id} reverse_v6=#{fqdn}"
-      scaleway.baremetal.servers.update_ip(
-        server_id: server_id,
-        ip_id: ipv6_obj.id,
-        reverse: fqdn,
-        zone: scw_zone,
-      )
-    end
-
-    log "3 Scaleway : nommage DNS posé : #{fqdn} ↔ serveur #{server_id} (zone #{scw_zone})"
-    plan
-  end
-
   # DNS du host, APRÈS le scan et l'écriture de la fiche : forward via le
   # dns_provider RÉEL de la zone (Gandi, OVH… ; ADR-014), reverse + rename chez
   # l'hébergeur — même cœur que `beryl dns` (Beryl::CLI::DnsApply). BEST-EFFORT :
@@ -1830,26 +1586,11 @@ module Beryl::CLI::Scan
   # scan. Constaté qsbg, 9 juin 2026 : quand le DNS passait en premier, un 404
   # OVH sur une zone Gandi avortait TOUT le scan. `short` = le nom de la fiche.
   # En dry-run, chaque flux respecte le flag et n'appelle aucune API.
-  private def self.run_dns(host : Beryl::Config::ResolvedHost, provider : String?, short : String, zone_flag : String?,
-                           dry_run : Bool, non_interactive : Bool, server_id_flag : String?, scaleway_zone_override : String?) : Nil
-    case provider
-    when "ovh"
-      Beryl::CLI::DnsApply.for_host(host, short, zone_flag, dry_run, non_interactive, cmd: "beryl scan")
-    when "scaleway"
-      sid = server_id_flag || host.scaleway_server_id || raise MissingProviderConfig.new(
-        "DNS + provider=scaleway : server_id manquant (ni --server-id, ni scaleway.server_id dans le merge)"
-      )
-      zone = scaleway_zone_override || host.scaleway_zone
-      run_dns_setup_scaleway(host, short, zone_flag, non_interactive, dry_run, sid, zone)
-    when "dedibox"
-      sid = server_id_flag || host.dedibox_server_id || raise MissingDediboxServerId.new
-      run_dns_setup_dedibox(host, short, zone_flag, non_interactive, dry_run, sid)
-    else
-      STDERR.puts "beryl : DNS non câblé pour provider=#{provider.inspect} (supportés : dedibox, ovh, scaleway)."
-    end
+  private def self.run_dns(host : Beryl::Config::ResolvedHost, short : String, zone_flag : String?,
+                           dry_run : Bool, non_interactive : Bool, ref : Beryl::Adapter::ServerRef?) : Nil
+    Beryl::CLI::DnsApply.for_host(host, short, zone_flag, dry_run, non_interactive, cmd: "beryl scan", ref: ref) # i18n: nom de commande
   rescue ex
-    STDERR.puts "beryl : étape DNS non aboutie (#{ex.class}: #{ex.message}) — la fiche est écrite ; " \
-                "relancez `beryl dns host #{host.account_name}/#{short}.#{host.domain_name}`."
+    STDERR.puts I18n.t("scan.dns_failed", error: "#{ex.class}: #{ex.message}", host: Beryl::CLI::AccountUtils.host_ref(host)) # i18n: format
   end
 
   # Question posée après l'écriture de la fiche (oui par défaut ; oui sans

@@ -9,6 +9,25 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl scan --dns` par les adaptateurs (0.7.32)
+
+* Étape 6 des adaptateurs, lot 7 (dernier de `scan`). `scan --dns` passe
+  par le cœur de `beryl dns host` (`DnsApply.for_host`) pour tout
+  hébergeur : les deux flux propres à Scaleway et Dedibox (≈ 220 lignes
+  d'appels directs à leurs API) sont retirés. `scan` ne contient plus
+  aucun appel propre à un hébergeur.
+* `reverse_dns!` reçoit la référence du serveur : Scaleway pose le
+  reverse par serveur (IPv4 par le `PATCH` du serveur, IPv6 par celui de
+  l'IP ; déjà en place : rien). OVH l'ignore.
+* Nouveau verbe facultatif `rename!` : nom du serveur dans la console de
+  l'hébergeur (Scaleway : `name` ; Dedibox : `hostname`). `beryl dns host`
+  et `scan --dns` l'affichent dans le plan et le posent (best-effort).
+* `DnsApply.for_host` accepte la référence trouvée par `scan` (fiche pas
+  encore relue). Inventaire Dedibox : IPv6 publique lue.
+* Gain pour `beryl dns host` : reverse Scaleway et nom dans la console.
+  Dedibox : toujours pas de reverse (son API ne l'offre pas), signalé.
+* Plafond des textes en dur à 998.
+
 === `beryl scan` : disques annoncés et `--discover` par les adaptateurs (0.7.31)
 
 * Étape 6 des adaptateurs, lot 6 (troisième de `scan`).

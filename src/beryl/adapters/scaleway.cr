@@ -176,6 +176,28 @@ module Beryl::Adapter
       status ? [{I18n.t("adapter.scaleway.os_install.step"), status}] : [] of {String, String}
     end
 
+    # Nom d'affichage du serveur (`PATCH` du serveur, `name`).
+    def rename!(ref : ServerRef, name : String) : Nil
+      ref = located(ref)
+      client.baremetal.servers.update(server_id: ref.value, zone: ref.zone, name: name)
+    end
+
+    # Reverse posé par serveur : celui de l'IP primaire (IPv4) par le
+    # `PATCH` du serveur, celui des autres (IPv6) par le `PATCH` de l'IP.
+    # Déjà en place : rien.
+    def reverse_dns!(ref : ServerRef, ip : String, fqdn : String, block : String? = nil) : Nil
+      ref = located(ref)
+      srv = client.baremetal.servers.get(ref.value, zone: ref.zone)
+      address = srv.ips.find(&.address.==(ip)) ||
+                raise Error.new(I18n.t("adapter.scaleway.ip_not_found", ip: ip, id: ref.value))
+      return if address.reverse.try(&.rchop('.')) == fqdn.rchop('.')
+      if address.version == "IPv4"
+        client.baremetal.servers.update(server_id: ref.value, zone: ref.zone, reverse: fqdn)
+      else
+        client.baremetal.servers.update_ip(server_id: ref.value, ip_id: address.id, reverse: fqdn, zone: ref.zone)
+      end
+    end
+
     def servers : Array(ServerRef)
       client.baremetal.servers.list.map { |s| ServerRef.new(name, s.id, s.zone) }
     end

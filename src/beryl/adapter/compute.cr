@@ -172,8 +172,16 @@ module Beryl::Adapter
       unsupported!("public_addresses")
     end
 
-    def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
+    # Reverse DNS de `ip` (une adresse du serveur `ref`) vers `fqdn`.
+    # `block` : bloc IPv6 de l'adresse, chez qui le reverse se pose par
+    # bloc (OVH). `ref` : chez qui il se pose par serveur (Scaleway).
+    def reverse_dns!(ref : ServerRef, ip : String, fqdn : String, block : String? = nil) : Nil
       unsupported!("reverse_dns!")
+    end
+
+    # Nom du serveur dans la console de l'hébergeur (nom d'affichage).
+    def rename!(ref : ServerRef, name : String) : Nil
+      unsupported!("rename!")
     end
 
     def servers : Array(ServerRef)

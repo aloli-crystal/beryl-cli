@@ -82,7 +82,8 @@ module Beryl::Adapter
       OvhFirewall.set(client, ip, OvhFirewall.state(client, ip, trace), enabled, trace)
     end
 
-    def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
+    # OVH pose le reverse par IP (ou par bloc) : `ref` est sans effet.
+    def reverse_dns!(ref : ServerRef, ip : String, fqdn : String, block : String? = nil) : Nil
       legacy.set_reverse(ip, fqdn, block)
     end
 

@@ -182,8 +182,12 @@ module Beryl
       call("public_addresses") { |c| c.public_addresses(ref) }
     end
 
+    def rename!(name : String) : Nil
+      call("rename!") { |c| c.rename!(ref, name) }
+    end
+
     def reverse_dns!(ip : String, fqdn : String, block : String? = nil) : Nil
-      call("reverse_dns!") { |c| c.reverse_dns!(ip, fqdn, block) }
+      call("reverse_dns!") { |c| c.reverse_dns!(ref, ip, fqdn, block) }
     end
 
     def terminate! : Nil

@@ -2,6 +2,7 @@ require "../../spec_helper"
 require "file_utils"
 require "../../support/fake_ovh_transport"
 require "../../support/fake_dns_provider"
+require "../../support/fake_scaleway_transport"
 require "../../../src/beryl/cli/dns_apply"
 require "../../../src/beryl/cli/dns_alias"
 require "../../../src/beryl/cli/dns_purge"
@@ -94,6 +95,33 @@ describe Beryl::CLI::DnsApply do
       end
     end
     dns.records("initech.example", "nu", "A").map(&.value).should eq ["203.0.113.20"]
+  end
+
+  it "scan --dns, Scaleway : référence donnée par scan, reverse et nom posés chez l'hébergeur" do
+    id = "11111111-2222-3333-4444-555555555555"
+    dns = FakeDnsAdapter.new([] of Beryl::DnsEntry, "gandi")
+    t = FakeScalewayTransport.new
+    t.stub("GET", /zones\/pl-waw-3\/servers\/#{id}$/, 200,
+      %({"id":"#{id}","status":"ready","name":"old","zone":"pl-waw-3","ips":[{"id":"ip-1","address":"192.0.2.30","version":"IPv4"}]}))
+    t.stub("PATCH", /zones\/pl-waw-3\/servers\/#{id}$/, 200, %({"id":"#{id}","status":"ready","zone":"pl-waw-3","ips":[]}))
+    scw = Beryl::Adapter::Scaleway.new
+    scw.client = build_fake_scaleway_client(t)
+    fresh = ->(registered : Beryl::Adapter::Abstract) do
+      registered.name == "gandi" ? dns.as(Beryl::Adapter::Abstract) : scw.as(Beryl::Adapter::Abstract)
+    end
+    with_dns_config do |root|
+      File.write(File.join(root, "initech", "initech.example", "web1.host.yml"), "provider: scaleway\n")
+      with_fake_dns(dns) do
+        host = Beryl::Config::Root.load(root).resolve("web1", account_hint: "initech")
+        ref = Beryl::Adapter::ServerRef.new("scaleway", id, "pl-waw-3")
+        r = Beryl::CLI::DnsApply.for_host(host, "web1", nil, false, true, fresh: fresh, ref: ref)
+        r.outcome.applied?.should be_true
+        r.warnings.should be_empty
+      end
+    end
+    dns.records("initech.example", "web1", "A").map(&.value).should eq ["192.0.2.30"]
+    bodies = t.requests.select(&.method.==("PATCH")).map { |q| JSON.parse(q.body.not_nil!).as_h.keys }
+    bodies.should eq [["reverse"], ["name"]]
   end
 
   it "dns host : essai à blanc, aucun appel d'écriture" do
