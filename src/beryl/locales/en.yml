@@ -78,6 +78,7 @@ cli:
     os-upgrade: "Updates the FreeBSD system (patches via --apply; runbook for a release upgrade)"
     ovh-firewall: "OVH network filters (GAME firewall mode, network firewall): state; on/off — DRY-RUN by default, --apply to run"
     pg-upgrade: "Migrates PostgreSQL to a major version (pg_upgrade) — DRY-RUN by default, --apply to run"
+    portlint: "Runs portlint on a poudriere builder (one or more origins, --tree, --new) — read-only"
     prep-rescue: "Local HTTP to prepare a Debian rescue"
     reboot: "Reboots a host (--soft via SSH or --hard via API)"
     rescue: "Switches a host to rescue via the provider API"
@@ -140,6 +141,33 @@ dns:
   usage:
     line: "USAGE: beryl dns <subcommand> [arguments] [--apply]"
     subcommand_help: "Subcommand help: beryl dns <subcommand> --help"
+portlint:
+  failed: "FAILED %{origin} — portlint %{flag} (code %{code})"
+  missing_host: "beryl: no host given. USAGE: beryl portlint <host> <origin>[,<origin>…] [--tree <tree>] [--new]"
+  missing_origin: "beryl portlint: no origin given (category/port, e.g. editors/libreoffice; several: comma-separated list)."
+  not_installed: "beryl portlint: portlint missing on %{host} (portlint package). Nothing is run."
+  ok: "OK %{origin} — portlint %{flag}"
+  one_host: "beryl portlint: ONE builder expected, got the list %{value}. Nothing is run."
+  option:
+    new: "New port: portlint -A (new-port checks included) instead of portlint -C"
+    tree: "poudriere ports tree (poudriere ports -l; default: %{default_tree}, the production tree)"
+  origin_invalid: "beryl portlint: invalid origin(s), category/port expected: %{values}. Nothing is run."
+  port_missing: "port directory missing: %{dir}"
+  reading: "portlint on %{target}"
+  ssh_failed: "beryl: SSH failed — %{message}"
+  summary:
+    one: "%{count} origin: %{ok} OK, %{failed} FAILED"
+    other: "%{count} origins: %{ok} OK, %{failed} FAILED"
+  title: "==> %{origin} (tree %{tree})"
+  tree_invalid: "beryl portlint: --tree expects a poudriere tree name (letters, digits, _ . -), got %{value}."
+  tree_unknown: "beryl portlint: unknown tree “%{tree}” on %{host} (see poudriere ports -l). Nothing is run."
+  unreachable: "beryl: %{host} unreachable over SSH (users tried: %{users}) — %{error}"
+  usage: |-
+    USAGE: beryl portlint <host> <origin>[,<origin>…] [--tree <tree>] [--new]
+           Runs portlint (-C, or -A with --new) on a poudriere builder, in the chosen ports tree.
+           Read-only. E.g.: beryl portlint fondor editors/libreoffice --tree bench_globex
+           Exit: 0 all OK, 1 at least one FAILED (FATAL error), 2 SSH / usage / unknown tree / portlint missing.
+  values_label: "origins"
 server-task:
   busy: "1 %{provider}: reboot already in progress — waiting for task %{id}, then asking again"
   state: "%{provider}: task %{id} — %{state} (%{seconds} s)"

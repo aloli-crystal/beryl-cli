@@ -237,6 +237,7 @@ cli:
     ovh-credentials: "Révoque chez OVH les anciennes clés de beryl (toutes sauf celle du coffre) — DRY-RUN par défaut, --apply pour exécuter"
     ovh-firewall: "Filtres réseau d'OVH (mode pare-feu GAME, pare-feu réseau) : état ; on/off — DRY-RUN par défaut, --apply pour exécuter"
     pg-upgrade: "Migre PostgreSQL vers une version majeure (pg_upgrade) — DRY-RUN par défaut, --apply pour exécuter"
+    portlint: "Lance portlint sur un builder poudriere (une ou plusieurs origines, --tree, --new) — lecture seule"
     prep-rescue: "HTTP local pour préparer un rescue Debian"
     reboot: "Reboot d'un host (--soft via SSH ou --hard via API)"
     rescue: "Bascule un hôte en rescue via l'API hébergeur"
@@ -752,6 +753,33 @@ pkg-install:
   no_list: "pkg-install : aucune liste pour %{manager} (listes données : %{given})"
   no_manager: "pkg-install : ni zypper ni apt-get (Linux : SUSE, Debian ou Ubuntu seulement)"
   unknown_managers: "pkg-install : gestionnaire(s) inconnu(s) %{unknown} (attendus : %{expected})"
+portlint:
+  failed: "ÉCHEC %{origin} — portlint %{flag} (code %{code})"
+  missing_host: "beryl : hôte non précisé. USAGE : beryl portlint <hôte> <origine>[,<origine>…] [--tree <arbre>] [--new]"
+  missing_origin: "beryl portlint : origine non précisée (catégorie/port, ex. editors/libreoffice ; plusieurs : liste à virgules)."
+  not_installed: "beryl portlint : portlint absent sur %{host} (paquet portlint). Rien n'est lancé."
+  ok: "OK %{origin} — portlint %{flag}"
+  one_host: "beryl portlint : UN seul builder attendu, reçu la liste %{value}. Rien n'est lancé."
+  option:
+    new: "Port nouveau : portlint -A (contrôles des nouveaux ports compris) au lieu de portlint -C"
+    tree: "Arbre de ports poudriere (poudriere ports -l ; défaut : %{default_tree}, l'arbre de production)"
+  origin_invalid: "beryl portlint : origine(s) invalide(s), catégorie/port attendu : %{values}. Rien n'est lancé."
+  port_missing: "dossier du port absent : %{dir}"
+  reading: "portlint sur %{target}"
+  ssh_failed: "beryl : SSH a échoué — %{message}"
+  summary:
+    one: "%{count} origine : %{ok} OK, %{failed} ÉCHEC"
+    other: "%{count} origines : %{ok} OK, %{failed} ÉCHEC"
+  title: "==> %{origin} (arbre %{tree})"
+  tree_invalid: "beryl portlint : --tree attend un nom d'arbre poudriere (lettres, chiffres, _ . -), reçu %{value}."
+  tree_unknown: "beryl portlint : arbre « %{tree} » inconnu sur %{host} (voir poudriere ports -l). Rien n'est lancé."
+  unreachable: "beryl : %{host} injoignable en SSH (users tentés : %{users}) — %{error}"
+  usage: |-
+    USAGE : beryl portlint <hôte> <origine>[,<origine>…] [--tree <arbre>] [--new]
+            Lance portlint (-C, ou -A avec --new) sur un builder poudriere, dans l'arbre de ports choisi.
+            Lecture seule. Ex. : beryl portlint fondor editors/libreoffice --tree bench_globex
+            Sortie : 0 tout OK, 1 au moins un ÉCHEC (erreur FATAL), 2 SSH / usage / arbre inconnu / portlint absent.
+  values_label: "origines"
 prep-rescue:
   option:
     bind: "Adresse d'écoute (défaut : %{default_bind})"

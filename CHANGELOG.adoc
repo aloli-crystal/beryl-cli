@@ -9,6 +9,19 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl portlint` : portlint sur un builder poudriere (0.7.33)
+
+* `beryl portlint fondor editors/libreoffice,www/nginx-lite` : lance
+  `portlint -C` (`--new` : `portlint -A`, port nouveau) dans l'arbre de
+  ports choisi (`--tree bench_globex` ; défaut : `default`, l'arbre de
+  production), avec `PORTSDIR` pointé sur l'arbre. Lecture seule,
+  journalisée comme les autres commandes.
+* Par origine : la sortie brute de portlint, puis OK ou ÉCHEC (erreur
+  FATAL) ; code de sortie 1 s'il y a au moins un ÉCHEC.
+* Refus avant de rien lancer : origine invalide (`catégorie/port`), nom
+  d'arbre invalide, plusieurs builders ; message clair si l'arbre est
+  inconnu, si portlint est absent ou si le dossier du port n'existe pas.
+
 === `beryl upgrade --except` : serveurs ou groupes retirés de la portée (0.7.32)
 
 * `beryl upgrade initech --except build01,bastions` : la portée moins ces

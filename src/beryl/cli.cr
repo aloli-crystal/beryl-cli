@@ -36,6 +36,7 @@ require "./cli/os_install"
 require "./cli/os_upgrade"
 require "./cli/build_status"
 require "./cli/pg_upgrade"
+require "./cli/portlint"
 require "./cli/session_log"
 require "./cli/monitoring"
 require "./cli/ovh_credentials"
@@ -187,6 +188,7 @@ module Beryl::CLI
     when "ovh-credentials"    then Beryl::CLI::OvhCredentials.run(config_root, sub_args)
     when "ovh-firewall"       then Beryl::CLI::OvhFirewall.run(config_root, sub_args)
     when "pg-upgrade"         then Beryl::CLI::PgUpgrade.run(config_root, sub_args)
+    when "portlint"           then Beryl::CLI::Portlint.run(config_root, sub_args)
     when "version"            then puts "beryl #{Beryl::VERSION}"; 0
     else
       STDERR.puts I18n.t("cli.unknown_subcommand", name: subcommand)
@@ -224,6 +226,7 @@ module Beryl::CLI
     {"ovh-credentials", "", I18n.t("cli.subcommand.ovh-credentials")},
     {"ovh-firewall", "", I18n.t("cli.subcommand.ovh-firewall")},
     {"pg-upgrade", "", I18n.t("cli.subcommand.pg-upgrade")},
+    {"portlint", "pl", I18n.t("cli.subcommand.portlint")},
     {"prep-rescue", "pr", I18n.t("cli.subcommand.prep-rescue")},
     {"reboot", "rb", I18n.t("cli.subcommand.reboot")},
     {"rescue", "r", I18n.t("cli.subcommand.rescue")},
@@ -315,6 +318,7 @@ module Beryl::CLI
     when "ovh-credentials" then Beryl::CLI::OvhCredentials.run(config_root, ["--help"])
     when "ovh-firewall"    then Beryl::CLI::OvhFirewall.run(config_root, ["--help"])
     when "pg-upgrade"      then Beryl::CLI::PgUpgrade.run(config_root, ["--help"])
+    when "portlint"        then Beryl::CLI::Portlint.run(config_root, ["--help"])
     when "version"
       puts I18n.t("cli.help.version")
       0
