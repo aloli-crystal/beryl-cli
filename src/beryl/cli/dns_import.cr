@@ -53,7 +53,7 @@ module Beryl::CLI
 
       target = Beryl::CLI::DnsTarget.resolve(config_root, "beryl dns import", zone, account_hint)
       return EXIT_USAGE unless target
-      current = target.dns.zone_records(zone)
+      current = target.zone.records
       changes = Beryl::DnsZone.plan(current, wanted)
 
       STDERR.puts
@@ -74,8 +74,8 @@ module Beryl::CLI
         return EXIT_OK
       end
 
-      changes.each { |c| target.dns.replace_rrset(zone, c.name, c.type, c.after, c.ttl) }
-      target.dns.refresh_zone(zone)
+      changes.each { |c| target.zone.replace_rrset!(c.name, c.type, c.after, c.ttl) }
+      target.zone.refresh!
       done = I18n.t("dns.import.done", zone: zone, added: added, removed: removed)
       STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl dns import")} #{done}" # i18n: format
       EXIT_OK
@@ -115,7 +115,7 @@ module Beryl::CLI
       zone = positional[0].downcase.rchop('.')
       target = Beryl::CLI::DnsTarget.resolve(config_root, "beryl dns export", zone, account_hint)
       return EXIT_USAGE unless target
-      entries = target.dns.zone_records(zone).map do |e|
+      entries = target.zone.records.map do |e|
         Beryl::DnsEntry.new(e.name.downcase, e.type, presentable(e), e.ttl)
       end
       print Beryl::DnsZone.format(entries, zone)

@@ -1,8 +1,9 @@
 require "option_parser"
 require "./scope"
 require "./option_errors"
-require "api-ovh/ovh_api"
 require "../config"
+require "../zone"
+require "../adapters"
 require "./credentials"
 require "./info"
 require "../apply/primitives/netif6"
@@ -24,10 +25,11 @@ require "../i18n"
 #
 # Zones : celle du domaine des serveurs par défaut ; `--zone` en donne la liste
 # (une zone que la configuration ne déclare pas, ex. un autre TLD de la
-# société, est acceptée : elle doit être chez OVH, avec les identifiants de la
-# société des serveurs). Essai à blanc par défaut, `--apply` pour supprimer,
-# puis la zone est rafraîchie. Droits `GET` / `DELETE /domain/zone/*/record*`
-# et `POST /domain/zone/*/refresh` de la clé API (déjà accordés).
+# société, est acceptée : elle est alors chez le `dns_provider` du domaine des
+# serveurs, avec les identifiants de leur société). Chaque zone passe par
+# l'adaptateur de son `dns_provider` (`Beryl::Zone`) : un rrset touché est
+# réécrit sans les valeurs supprimées. Essai à blanc par défaut, `--apply`
+# pour supprimer, puis la zone est rafraîchie.
 module Beryl::CLI::DnsPurge
   EXIT_OK        = 0
   EXIT_USAGE     = 1
@@ -35,8 +37,8 @@ module Beryl::CLI::DnsPurge
 
   TYPES = %w[A AAAA CNAME]
 
-  # Enregistrement de zone, tel que lu chez OVH.
-  record Rec, id : Int64, zone : String, sub : String, type : String, target : String do
+  # Enregistrement de zone, une valeur d'un rrset.
+  record Rec, zone : String, sub : String, type : String, target : String do
     def fqdn : String
       sub.empty? ? zone : "#{sub}.#{zone}"
     end
@@ -82,9 +84,16 @@ module Beryl::CLI::DnsPurge
 
     targets = targets_of(hosts, names_opt.try { |n| Beryl::CLI::Scope.parts(n) } || [] of String)
     root.env_file.apply_all_to_env(accounts.first, overwrite: true)
-    client = Beryl::CLI::Credentials.ovh_client
+    fallback = hosts.compact_map(&.dns_provider.presence).first?
 
-    results = zones.map { |zone| purge_zone(client, zone, targets, dry_run) }
+    results = zones.map do |zone|
+      provider = zone_provider(root, accounts.first, zone) || fallback
+      if provider.nil?
+        STDERR.puts I18n.t("dns.purge.zone.no_dns_provider", zone: zone)
+        next
+      end
+      purge_zone(Beryl::Zone.find(zone, provider), targets, dry_run)
+    end
     code = results.includes?(nil) ? EXIT_API_ERROR : EXIT_OK
     if dry_run && results.compact.sum > 0
       zone_arg = zones_opt ? " --zone=#{zones.join(",")}" : ""
@@ -92,15 +101,23 @@ module Beryl::CLI::DnsPurge
       puts "\n#{I18n.t("dns.purge.apply_hint", scope: scope, zone_arg: zone_arg, name_arg: name_arg)}"
     end
     code
-  rescue ex : Beryl::CLI::Credentials::MissingCredentials
+  rescue ex : Beryl::CLI::Credentials::MissingCredentials | Beryl::Adapter::UnknownAdapter
     STDERR.puts I18n.t("common.error", message: ex.message)
     EXIT_USAGE
   end
 
+  # `dns_provider` d'une zone déclarée par la société ; nil si elle ne la
+  # déclare pas.
+  private def self.zone_provider(root : Beryl::Config::Root, account : String?, zone : String) : String?
+    domain = account.try { |a| root.accounts[a]?.try(&.domain?(zone)) }
+    domain.try(&.raw[YAML::Any.new("dns_provider")]?.try(&.as_s?)).presence
+  end
+
   # Une zone : liste, puis suppression (hors essai à blanc) et rafraîchissement.
   # Nombre d'enregistrements visés ; nil sur erreur de l'API.
-  private def self.purge_zone(client : OvhApi::Client, zone : String, targets : Targets, dry_run : Bool) : Int32?
-    records = TYPES.flat_map { |t| read_records(client, zone, t) }
+  private def self.purge_zone(dns : Beryl::Zone, targets : Targets, dry_run : Bool) : Int32?
+    zone = dns.name
+    records = TYPES.flat_map { |t| read_records(dns, t) }
     doomed = select_doomed(records, targets)
     if doomed.empty?
       puts I18n.t("dns.purge.zone.nothing", zone: zone, read: records.size)
@@ -109,12 +126,12 @@ module Beryl::CLI::DnsPurge
     end
     doomed.each { |r, why| puts "  #{r.type.ljust(5)} #{r.fqdn} → #{r.target}   (#{why})" } # i18n: format
     unless dry_run || doomed.empty?
-      doomed.each { |r, _| client.domains.delete_record(zone, r.id) }
-      client.domains.refresh(zone)
+      remove(dns, records, doomed.map(&.first))
+      dns.refresh!
       puts "  " + I18n.t("dns.purge.zone.deleted", count: doomed.size)
     end
     doomed.size
-  rescue ex : OvhApi::Error
+  rescue ex : Beryl::Adapter::Error
     STDERR.puts I18n.t("dns.purge.zone.api_error", zone: zone, message: ex.message)
     nil
   end
@@ -127,7 +144,7 @@ module Beryl::CLI::DnsPurge
       h.inventory.ipv4.try { |ip| ips[ip] = h.short_name }
       h.inventory.ipv6.try { |ip| ips[canonical_ip(ip)] = h.short_name }
       names[h.fqdn.downcase] = h.short_name
-      h.ovh_service_name.try { |sn| names[sn.downcase] = h.short_name }
+      server_name(h).try { |sn| names[sn.downcase] = h.short_name }
     end
     Targets.new(ips: ips, names: names, named: named.map(&.downcase.rchop('.')))
   end
@@ -144,7 +161,7 @@ module Beryl::CLI::DnsPurge
       names[r.fqdn.downcase] = r.fqdn.downcase
     end
     records.each do |r|
-      next if out.any? { |d, _| d.id == r.id }
+      next if out.any? { |d, _| d == r }
       next unless r.type == "A" || r.type == "AAAA"
       host = targets.ips[r.type == "AAAA" ? canonical_ip(r.target) : r.target]?
       next unless host
@@ -152,7 +169,7 @@ module Beryl::CLI::DnsPurge
       names[r.fqdn.downcase] = host
     end
     records.each do |r|
-      next if out.any? { |d, _| d.id == r.id }
+      next if out.any? { |d, _| d == r }
       next unless r.type == "CNAME"
       host = names[cname_target(r)]?
       out << {r, I18n.t("dns.purge.reason.name", host: host)} if host
@@ -179,10 +196,24 @@ module Beryl::CLI::DnsPurge
     ip.includes?(':') ? Beryl::Apply::Netif6.canonical(ip) : ip
   end
 
-  private def self.read_records(client : OvhApi::Client, zone : String, type : String) : Array(Rec)
-    client.domains.records(zone, field_type: type).map do |id|
-      d = client.domains.record(zone, id)
-      Rec.new(id: d.id, zone: zone, sub: d.sub_domain, type: d.field_type, target: d.target)
+  # Réécrit chaque rrset touché sans les valeurs condamnées (vide : rrset
+  # supprimé).
+  private def self.remove(dns : Beryl::Zone, records : Array(Rec), doomed : Array(Rec)) : Nil
+    doomed.map { |r| {r.sub, r.type} }.uniq.each do |sub, type|
+      kept = records.select { |r| r.sub == sub && r.type == type && !doomed.includes?(r) }.map(&.target)
+      dns.replace_rrset!(sub, type, kept)
     end
+  end
+
+  private def self.read_records(dns : Beryl::Zone, type : String) : Array(Rec)
+    dns.records(nil, type).map { |e| Rec.new(zone: dns.name, sub: e.name, type: e.type, target: e.value) }
+  end
+
+  # Nom du serveur chez son hébergeur (`ovh.service_name`…), qu'un CNAME
+  # peut viser ; nil sans adaptateur ou sans référence.
+  private def self.server_name(host : Beryl::Config::ResolvedHost) : String?
+    Beryl::Server.for(host).ref?.try(&.value)
+  rescue Beryl::Adapter::Error
+    nil
   end
 end

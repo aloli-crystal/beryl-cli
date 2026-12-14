@@ -1,5 +1,6 @@
 require "../config"
-require "../providers"
+require "../zone"
+require "../adapters"
 require "../dns_zone"
 require "../i18n"
 
@@ -8,7 +9,8 @@ module Beryl::CLI
   # (`dns_provider` du domaine), identifiants du coffre de la société
   # chargés. Partagé par `beryl dns record`, `import` et `export`.
   module DnsTarget
-    record Target, account : String, provider : String, dns : Beryl::DnsProvider
+    # `zone` : la zone, servie par l'adaptateur de `dns_provider:`.
+    record Target, account : String, provider : String, zone : Beryl::Zone
 
     # Rend la cible, ou nil après avoir affiché pourquoi (erreur d'usage :
     # zone inconnue ou ambiguë, pas de `dns_provider`, fournisseur sans DNS).
@@ -35,13 +37,13 @@ module Beryl::CLI
         STDERR.puts I18n.t("dns.target.no_dns_provider", command: command, zone: zone, path: domain.source_path)
         return
       end
-      provider = Beryl::Providers.find(provider_name)
-      unless provider && provider.capable_of?(:dns)
+      adapter = Beryl::Adapter.find(provider_name)
+      unless adapter && adapter.supports?("records")
         STDERR.puts I18n.t("dns.target.not_dns_provider", command: command, provider: provider_name)
         return
       end
       root.env_file.apply_all_to_env(account.name, overwrite: true)
-      Target.new(account.name, provider_name, provider.as(Beryl::DnsProvider))
+      Target.new(account.name, provider_name, Beryl::Zone.new(zone, adapter))
     end
 
     # Lignes d'un changement de rrset, une par valeur : `=` gardée,

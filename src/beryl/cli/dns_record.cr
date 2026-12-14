@@ -62,7 +62,7 @@ module Beryl::CLI
       target = Beryl::CLI::DnsTarget.resolve(config_root, "beryl dns record", zone, account_hint)
       return EXIT_USAGE unless target
 
-      before = target.dns.zone_records(zone, sub, type).map(&.value)
+      before = target.zone.records(sub, type).map(&.value)
       after = Beryl::DnsZone.apply_mode(mode, type, before, values)
       change = Beryl::DnsZone::Change.new(sub, type, before, after)
 
@@ -83,8 +83,8 @@ module Beryl::CLI
         return EXIT_OK
       end
 
-      target.dns.replace_rrset(zone, sub, type, after)
-      target.dns.refresh_zone(zone)
+      target.zone.replace_rrset!(sub, type, after)
+      target.zone.refresh!
       fqdn = sub.empty? ? zone : "#{sub}.#{zone}"
       done = I18n.t("dns.record.done", type: type, fqdn: fqdn, added: change.added.size, removed: change.removed.size, zone: zone)
       STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl dns record")} #{done}" # i18n: format

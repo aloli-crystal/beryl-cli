@@ -304,11 +304,11 @@ common:
 dns:
   alias:
     forward_failed: "%{command} : échec du forward (%{provider}) — %{message}"
-    ip_detection_unsupported: "%{command} : détection d'IP non câblée pour provider=%{provider} (OVH seulement aujourd'hui)."
+    lookup_failed: "%{command} : adresses de %{host} illisibles chez l'hébergeur — %{message}"
     missing_host: "beryl dns alias : host non précisé. USAGE : beryl dns alias <host> --name <label>"
     missing_name: "beryl dns alias : `--name <label>` requis (ex. --name headscale)."
     no_dns_provider: "%{command} : aucun `dns_provider` pour %{host} (déclarez-le dans le .domain.yml)."
-    no_service_name: "%{command} : host OVH sans `ovh.service_name`."
+    no_public_ip: "%{command} : aucune IPv4 publique pour %{host} (ni `inventory.ipv4` dans la fiche, ni chez son hébergeur)."
     no_zone: "beryl dns alias : zone indéterminée (ni --zone ni domaine du host) — précisez --zone."
     option:
       account: "Société (sinon déduite)"
@@ -317,7 +317,7 @@ dns:
       zone: "Zone DNS (défaut : domaine du host)"
     plan:
       forward_only: "PAS de reverse PTR, PAS de rename panel (≠ beryl dns host)."
-      ip_detection: "détection d'IP live OVH + ensure_record + refresh_zone (au run réel)."
+      ip_detection: "adresses de la fiche (inventory:), sinon de l'hébergeur ; rrset remplacé, zone propagée (au run réel)."
       record: "A/AAAA  %{label}.%{zone} → IP de %{host}  (%{provider})"
       title: "Plan dns-alias pour %{label}.%{zone}"
     posed: "alias %{label}.%{zone} posé → %{ipv4}"
@@ -401,13 +401,14 @@ dns:
               leurs noms (serveurs rendus), plus les noms donnés par --name. Zone : celle de leur domaine,
               ou --zone. DRY-RUN par défaut.
     zone:
-      api_error: "Zone %{zone} : erreur API OVH — %{message}"
+      api_error: "Zone %{zone} : %{message}"
       deleted:
         one: "✓ %{count} supprimé, zone rafraîchie"
         other: "✓ %{count} supprimés, zone rafraîchie"
       doomed:
         one: "Zone %{zone} : %{count} enregistrement à supprimer (%{read} A/AAAA/CNAME lus)"
         other: "Zone %{zone} : %{count} enregistrements à supprimer (%{read} A/AAAA/CNAME lus)"
+      no_dns_provider: "Zone %{zone} : aucun `dns_provider` (ni pour la zone, ni pour le domaine des serveurs)"
       nothing: "Zone %{zone} : rien à supprimer (%{read} A/AAAA/CNAME lus)"
   record:
     absent: "  (absente, rien à retirer : %{value})"
