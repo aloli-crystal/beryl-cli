@@ -615,11 +615,24 @@ info:
     html: "Génère un site HTML triable dans <config>/<scope>/info/ (index + 1 page par serveur)"
     no-commit: "Avec --refresh : n'auto-commite pas les host.yml dans le dépôt git de config"
     ovh-network: "Réponses BRUTES de l'API OVH (IP/blocs + specifications/network, dont routing.ipv6) — lecture seule, pour un ticket"
-    refresh: "Rafraîchit gamme + specs + prix via l'API OVH (écrit les host.yml et les commite, SANS SSH)"
+    refresh: "Rafraîchit gamme + specs + prix via l'API de l'hébergeur (écrit les host.yml et les commite, SANS SSH)"
     system-ssh: "Pour --usage : utilise VOTRE ssh (~/.ssh/config + agent) au lieu de la clé beryl"
     updates: "Pour les paquets des recettes : version DISPONIBLE au dépôt vs installée (retards)"
     usage: "Utilisation LIVE (zpool/df via SSH)"
     versions: "Tableau LIVE des versions de paquets (serveurs en colonnes, paquets en lignes)"
+  refresh:
+    all: (tous)
+    api_error: "  ⚠ %{host} : %{message}"
+    commit: "info --refresh : fiches mises à jour par l'API de l'hébergeur (%{names})"
+    commit_pending: fiches déjà à jour, modifications en attente
+    done: "  ✓ %{host} : %{range}%{rack}%{price} — %{specs}"
+    no_credentials: "⚠ %{account} : identifiants %{provider} absents — serveurs ignorés."
+    no_ref: "  ⚠ %{host} : serveur introuvable chez %{provider} (référence absente de la fiche, recherche par IP impossible ou vaine) — ignoré."
+    no_specs: specs indisponibles
+    none: "Aucun serveur à rafraîchir dans le périmètre %{scope} (hébergeur sans inventaire ou fiche sans référence)."
+    range_unknown: gamme ?
+    specs: "%{cores}c/%{threads}t, %{ram} Go, %{disks} grp disque(s)"
+    summary: "%{ok}/%{total} serveur(s) rafraîchi(s). `beryl info` pour la vue d'ensemble."
 init:
   option:
     force: "Écrase _account.yml si existant"

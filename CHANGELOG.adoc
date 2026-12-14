@@ -9,6 +9,23 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl info --refresh` par les adaptateurs (0.7.28)
+
+* Étape 6 des adaptateurs, lot 3. `--refresh` ne parle plus à l'API OVH
+  directement : chaque serveur de la portée passe par l'adaptateur de
+  son hébergeur (`inventory`), compte par compte. Il sert donc tout
+  hébergeur qui donne un inventaire (OVH, VPS OVH, Scaleway, Dedibox),
+  plus seulement les serveurs dédiés OVH.
+* Fiche sans référence chez l'hébergeur : le serveur est cherché par
+  l'IP de son nom (`find_by_ip`, là où l'hébergeur le permet), et la
+  référence trouvée est ajoutée à son bloc, sans effacer les autres clés
+  (`ssh_key_name`…). Avant, le bloc `ovh:` était récrit à chaque passage
+  avec la seule `service_name`.
+* Identifiants absents : un avertissement par compte et par hébergeur.
+  Erreur d'API sur un serveur : signalée, les autres continuent.
+* Messages dans `fr.yml` (`info.refresh.*`) ; plafond des textes en dur
+  à 1048.
+
 === Retrait de `OvhTaskWait` (0.7.27)
 
 * Étape 6 des adaptateurs, lot 2. `Beryl::CLI::OvhTaskWait` n'avait plus

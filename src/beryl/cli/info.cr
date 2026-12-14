@@ -3,6 +3,7 @@ require "./scope"
 require "./option_errors"
 require "./fmt"
 require "./config_git"
+require "./adapter_scope"
 require "../apply"
 require "../freebsd_release" # RELEASE FreeBSD disponibles en amont (--freebsd)
 require "./apply"            # Beryl::CLI::Apply.recipes_search_path (paquets gérés par recettes)
@@ -58,7 +59,7 @@ module Beryl::CLI
                    "        beryl info --versions [--all-pkgs] [société|domaine]   (matrice serveurs × paquets, live)\n" \
                    "        beryl info --updates [société|domaine]                 (versions dispo vs installées, recettes)\n" \
                    "        beryl info --freebsd                                   (dernières RELEASE FreeBSD en amont, ex. 15.1)\n" \
-                   "        beryl info --refresh [société|domaine]                 (MAJ specs via API OVH)\n" \
+                   "        beryl info --refresh [société|domaine]                 (MAJ fiches via l'API de l'hébergeur)\n" \
                    "        beryl info --ovh-network <portée>                       (réponses brutes réseau de l'API OVH, lecture seule)"
         p.on("--usage", I18n.t("info.option.usage")) { usage = true }
         p.on("--system-ssh", I18n.t("info.option.system-ssh")) { system_ssh = true }
@@ -719,76 +720,119 @@ module Beryl::CLI
       EXIT_OK
     end
 
-    private def self.refresh_metadata(root : Beryl::Config::Root, scope : String?, no_commit : Bool = false) : Int32
-      ovh_targets = scoped_hosts(root, scope).reject(&.virtual).select { |h| h.provider == "ovh" }
-      vps, ovh_targets = ovh_targets.partition(&.vps?)
-      vps.each { |h| puts "  ⚠ #{h.short_name} : VPS (kind: vps) — métadonnées « serveur dédié » non applicables, ignoré." }
-      if ovh_targets.empty?
-        puts "Aucun host OVH dans le périmètre #{scope || "(tous)"}."
+    # Inventaire d'un serveur selon son hébergeur, écrit par `--refresh`.
+    # `ref` : référence trouvée par l'IP, à écrire dans la fiche ; nil si la
+    # fiche la donnait déjà.
+    record Refreshed, inventory : Beryl::Adapter::Inventory, ref : Beryl::Adapter::ServerRef?
+
+    # `--refresh [portée]` : pour chaque serveur de la portée, l'inventaire
+    # que donne l'API de son hébergeur (gamme, baie, adresses, prix,
+    # matériel), écrit dans sa fiche puis commité. Aucun SSH, aucune
+    # modification du serveur. Fiche sans référence chez l'hébergeur : le
+    # serveur est cherché par l'IP de son nom (`find_by_ip`), et la
+    # référence trouvée est écrite. `fresh` et `resolve_ip` : specs.
+    def self.refresh_metadata(
+      root : Beryl::Config::Root,
+      scope : String?,
+      no_commit : Bool = false,
+      fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
+      resolve_ip : Proc(String, String?) = ->(name : String) { Beryl::CLI::Scan.resolve_host_ipv4(name) },
+    ) : Int32
+      targets = scoped_hosts(root, scope).reject(&.virtual).select do |h|
+        Beryl::CLI::AdapterScope.capable?(h, "inventory") ||
+          Beryl::CLI::AdapterScope.capable?(h, "find_by_ip", needs_ref: false)
+      end
+      if targets.empty?
+        puts I18n.t("info.refresh.none", scope: scope || I18n.t("info.refresh.all"))
         return EXIT_OK
       end
 
       ok = 0
-      ovh_targets.group_by(&.account_name).each do |account, hosts|
-        hosts.first.apply_all_credentials_to_env!
-        ovh = Beryl::Providers::Ovh.new
-        unless ovh.available?
-          puts "⚠ #{account} : credentials OVH absents — #{hosts.size} host(s) ignoré(s)."
+      # Par compte (un dépôt de configuration chacun) : fiches récrites, et
+      # noms courts de celles que CE passage a modifiées.
+      written = Hash(String?, Array(String)).new { |hash, k| hash[k] = [] of String }
+      changed = Hash(String?, Array(String)).new { |hash, k| hash[k] = [] of String }
+      warned = Set({String?, String}).new
+      Beryl::CLI::AdapterScope.each_server(root, targets, fresh) do |server|
+        h = server.host
+        unless server.adapter.available?
+          if warned.add?({h.account_name, server.adapter.name})
+            puts I18n.t("info.refresh.no_credentials", account: h.account_name.to_s, provider: server.adapter.display_name)
+          end
           next
         end
-        puts "société #{account} : index des serveurs OVH (API)…"
-        index = ovh.ip_to_service_index
-        written = [] of String           # fiches récrites (git ne commite que celles qui diffèrent du dernier commit)
-        changed = [] of {String, String} # {chemin, nom court} des fiches modifiées par CE passage
-        hosts.each do |h|
-          sn = h.ovh_service_name
-          if sn.nil?
-            ip = Beryl::CLI::Scan.resolve_host_ipv4(h.ssh_host)
-            sn = ip ? index[ip]? : nil
-          end
-          unless sn
-            puts "  ⚠ #{h.short_name} : service_name introuvable (DNS/IP) — ignoré."
-            next
-          end
-          detail = ovh.server_detail(sn)
-          hw = ovh.server_hardware(sn)
-          price = ovh.price(sn)
-          # IPv6 : le bloc ROUTÉ selon l'API OVH (<bloc>::1). Jamais l'AAAA du
-          # DNS : un AAAA ancien (serveur précédent du même nom) se recopiait
-          # dans la fiche, puis dans le serveur et le DNS (boucle, vu sur ke).
-          ipv6_block = ovh.ipv6_block(sn)
-          ipv6 = ipv6_block.try { |b| Beryl::Providers::Ovh.host_ipv6(b) }
-          ipv6_gateway = ovh.ipv6_gateway(sn)
-          path = h.node.source_path
-          before = File.read(path)
-          content = before
-          inventory = Beryl::Adapter::Inventory.new(
-            commercial_range: detail[:commercial], datacenter: detail[:datacenter], ipv4: detail[:ipv4],
-            ipv6: ipv6, ipv6_block: ipv6_block, ipv6_gateway: ipv6_gateway, price: price, rack: detail[:rack])
-          content = upsert_block(content, "ovh", ovh_block(sn))
-          content = upsert_block(content, "inventory", inventory_block(inventory))
-          content = upsert_block(content, "hardware", hardware_block(hw)) if hw
-          Beryl::CLI::Fmt.write(path, content)
-          written << path
-          changed << {path, h.short_name} if File.read(path) != before
-          ok += 1
-          puts "  ✓ #{h.short_name} : #{detail[:commercial] || "gamme ?"}" \
-               "#{detail[:rack] ? " [#{detail[:rack]}]" : ""}#{price ? " — #{price}" : ""} — " \
-               "#{hw ? "#{hw.cores}c/#{hw.threads}t, #{hw.ram_gb} Go, #{hw.disks.size} grp disque(s)" : "specs indisponibles"}"
+        unless got = refresh_one(server, resolve_ip)
+          puts I18n.t("info.refresh.no_ref", host: h.short_name, provider: server.adapter.display_name)
+          next
         end
-        # Fiches récrites, confiées à git ensemble : il ne commite que celles qui
-        # diffèrent du dernier commit — y compris les modifications laissées par
-        # un --refresh antérieur — et dit « rien à committer » sinon. Le reste du
-        # dépôt de config n'est pas touché.
-        unless written.empty?
-          names = changed.empty? ? "fiches déjà à jour, modifications en attente" : changed.map(&.[1]).join(", ")
-          Beryl::CLI::ConfigGit.commit(written,
-            "info --refresh : fiches mises à jour par l'API OVH (#{names})", no_commit)
-        end
+        path = h.node.source_path
+        before = File.read(path)
+        content = before
+        got.ref.try { |ref| content = upsert_key(content, server.adapter.provider_name, server.adapter.as(Beryl::Adapter::Compute).ref_field, ref.value) }
+        content = upsert_block(content, "inventory", inventory_block(got.inventory))
+        got.inventory.hardware.try { |hw| content = upsert_block(content, "hardware", hardware_block(hw)) }
+        Beryl::CLI::Fmt.write(path, content)
+        written[h.account_name] << path
+        changed[h.account_name] << h.short_name if File.read(path) != before
+        ok += 1
+        puts refreshed_line(h.short_name, got.inventory)
+      rescue ex : Beryl::Adapter::Error
+        puts I18n.t("info.refresh.api_error", host: server.host.short_name, message: ex.message)
+      end
+      # Fiches récrites, confiées à git ensemble : il ne commite que celles
+      # qui diffèrent du dernier commit (modifications d'un --refresh
+      # antérieur comprises) et dit « rien à committer » sinon.
+      written.each do |account, paths|
+        names = changed[account]
+        names = names.empty? ? I18n.t("info.refresh.commit_pending") : names.join(", ")
+        Beryl::CLI::ConfigGit.commit(paths, I18n.t("info.refresh.commit", names: names), no_commit)
       end
       puts
-      puts "#{ok}/#{ovh_targets.size} host(s) rafraîchi(s). `beryl info` pour la vue d'ensemble."
+      puts I18n.t("info.refresh.summary", ok: ok, total: targets.size)
       EXIT_OK
+    end
+
+    # Référence du serveur (fiche, sinon recherche par l'IP de son nom) et
+    # son inventaire. nil si l'hébergeur ne le trouve pas.
+    private def self.refresh_one(server : Beryl::Server, resolve_ip : Proc(String, String?)) : Refreshed?
+      if server.ref?
+        return Refreshed.new(server.inventory, nil)
+      end
+      return unless server.supports?("find_by_ip")
+      ip = resolve_ip.call(server.host.ssh_host) || return
+      compute = server.adapter.as(Beryl::Adapter::Compute)
+      ref = server.adapter.guard { compute.find_by_ip(ip) } || return
+      Refreshed.new(server.with_ref(ref.value).inventory, ref)
+    end
+
+    # Ligne de compte rendu d'un serveur rafraîchi. Pur.
+    def self.refreshed_line(name : String, inv : Beryl::Adapter::Inventory) : String
+      range = inv.commercial_range || I18n.t("info.refresh.range_unknown")
+      rack = inv.rack.try { |r| " [#{r}]" }     # i18n: format
+      price = inv.price.try { |pr| " — #{pr}" } # i18n: format
+      specs = inv.hardware.try { |hw| I18n.t("info.refresh.specs", cores: hw.cores, threads: hw.threads, ram: hw.ram_gb, disks: hw.disks.size) } ||
+              I18n.t("info.refresh.no_specs")
+      I18n.t("info.refresh.done", host: name, range: range, rack: rack.to_s, price: price.to_s, specs: specs)
+    end
+
+    # Pose `key: value` dans le bloc top-level `block:`, en gardant ses
+    # autres clés (remplace la ligne si la clé y est déjà) ; crée le bloc
+    # s'il est absent.
+    def self.upsert_key(content : String, block : String, key : String, value : String) : String
+      lines = content.split('\n')
+      line = "  #{key}: #{yaml_text(value)}"
+      start = lines.index { |l| l.rstrip == "#{block}:" }
+      return upsert_block(content, block, ["#{block}:", line]) unless start
+      i = start + 1
+      while i < lines.size && lines[i].starts_with?(" ")
+        if lines[i].starts_with?("  #{key}:")
+          lines[i] = line
+          return lines.join('\n')
+        end
+        i += 1
+      end
+      lines.insert(start + 1, line)
+      lines.join('\n')
     end
 
     # Lignes du bloc `ovh:` : ce qui identifie le serveur chez OVH. Le reste
