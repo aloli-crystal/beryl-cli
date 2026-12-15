@@ -9,6 +9,16 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Reverse IPv6 chez OVH : le bloc est demandé, jamais déduit (0.7.38)
+
+* Correction : sans bloc déclaré (VPS), beryl supposait un /64 autour de
+  l'adresse, et OVH refusait le reverse (404). Il demande désormais à OVH
+  les blocs du serveur (`GET /ip`) et retient celui qui contient
+  l'adresse ; aucun : erreur claire, rien n'est tenté.
+* Nouveau droit demandé pour la clé OVH : `GET /ip`. Les clés existantes
+  sont à régénérer (`beryl add-provider ovh --account=<société>
+  --regen-credentials --apply`) ; beryl le rappelle si le droit manque.
+
 === `beryl scan` : la simulation lit les disques, le disque du rescue est écarté (0.7.37)
 
 * `beryl scan <hôte>` sans `--apply` affiche désormais les disques du

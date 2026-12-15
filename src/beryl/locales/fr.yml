@@ -27,6 +27,7 @@ adapter:
         error: "absorption anti-DDoS non lue — %{message}"
         "off": "absorption anti-DDoS au repos"
         "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
+    no_ip_block: "OVH ne déclare aucun bloc contenant %{ip} pour %{server} (blocs déclarés : %{blocks})"
     os_install:
       all_disks: "tous"
       default_storage: "disques : partitionnement par défaut du modèle (aucun `linux.zfs` dans la fiche)"
@@ -481,6 +482,7 @@ dns:
         beryl dns record example.net _sip._tcp SRV "10 60 5060 sip.example.net" --add
         beryl dns record example.net @ CAA '0 issue "letsencrypt.org"'
     wrong_arg_count: "beryl dns record : au moins 4 arguments attendus (zone, sous-domaine, type, valeur…). Voir `beryl dns record --help`."
+  reverse_forbidden: "    Régénérez la clé d'API de beryl : beryl add-provider %{provider} --account=%{account} --regen-credentials --apply"
   subcommand:
     alias: "Pose un alias A/AAAA <label>.<zone> → IP d'un host (forward seul ; ex. failover headscale)"
     export: "Écrit la zone actuelle en fichier de zone (sortie standard), relisible par import"

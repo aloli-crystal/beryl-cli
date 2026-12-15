@@ -101,20 +101,44 @@ module Beryl::Adapter
       OvhFirewall.set(client, ip, OvhFirewall.state(client, ip, trace), enabled, trace)
     end
 
-    # OVH pose le reverse par IP (ou par bloc) : `ref` est sans effet.
+    # OVH pose le reverse par BLOC : le chemin porte le bloc, `ipReverse`
+    # l'adresse précise (IPv4 : bloc == adresse). La taille du bloc IPv6
+    # change d'un produit à l'autre (/56, /64, /128 d'une Kimsufi ou d'un
+    # VPS) : beryl ne la déduit JAMAIS de l'adresse. C'est `block`, lu chez
+    # OVH par l'appelant, sinon la réponse d'OVH (`ipv6_service_block`).
+    #
+    # L'encodage du `/` du bloc (`…::/64` → `%2F`) est fait par le shard
+    # api-ovh ≥ 0.7.3 (`encode_ip`) — on lui passe le bloc nu.
     def reverse_dns!(ref : ServerRef, ip : String, fqdn : String, block : String? = nil) : Nil
       target = fqdn.ends_with?(".") ? fqdn : "#{fqdn}."
-      # IPv6 : OVH gère le reverse au niveau du BLOC déclaré pour le serveur —
-      # le path porte le bloc, `ipReverse` l'adresse précise. Ce bloc est le
-      # plus souvent un /64, MAIS une Kimsufi n'a qu'un /128 (constaté sur une
-      # KS-C le 5 oct. 2026 : le /64 dérivé → 404 « service does not exist »).
-      # D'où : bloc déclaré (`block`, lu dans /dedicated/server/{sn}/ips) en
-      # priorité, /64 dérivé de l'adresse à défaut. IPv4 : bloc == adresse.
-      #
-      # L'encodage du `/` du bloc (`…::/64` → `%2F`) est fait par le shard
-      # api-ovh ≥ 0.7.3 (`encode_ip`) — on lui passe le bloc nu.
-      path_ip = ip.includes?(':') ? (block || Beryl::CLI::DnsSetup.ipv6_block_64(ip)) : ip
+      path_ip = ip.includes?(':') ? (block || ipv6_service_block(ref, ip)) : ip
       client.ips.set_reverse(ip: path_ip, reverse: target, ip_reverse: ip)
+    end
+
+    # Bloc qui contient `ip` parmi ceux qu'OVH route vers le serveur
+    # (`GET /ip?routedTo.serviceName=…`) ; le plus petit s'il y en a
+    # plusieurs. Aucun : erreur, plutôt qu'un bloc supposé.
+    private def ipv6_service_block(ref : ServerRef, ip : String) : String
+      blocks = client.call("GET", "/ip", query: {"routedTo.serviceName" => ref.value})
+        .try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
+      blocks.select { |b| OvhBase.ipv6_block_includes?(b, ip) }.max_by?(&.partition('/')[2].to_i) ||
+        raise Error.new(I18n.t("adapter.ovh.no_ip_block", ip: ip, server: ref.value, blocks: blocks.join(", ").presence || "-"))
+    end
+
+    # Vrai si le bloc IPv6 (`2001:db8::/64`) contient l'adresse. Pur.
+    def self.ipv6_block_includes?(block : String, ip : String) : Bool
+      base, _, len = block.partition('/')
+      prefix = len.to_i?
+      return false unless prefix && 0 <= prefix <= 128
+      network, address = ipv6_bits(base), ipv6_bits(ip)
+      return false unless network && address
+      network[0, prefix] == address[0, prefix]
+    end
+
+    # Les 128 bits d'une IPv6, en texte ; nil si ce n'en est pas une.
+    private def self.ipv6_bits(address : String) : String?
+      fields = Socket::IPAddress.parse_v6_fields?(address) || return
+      fields.join(&.to_s(2).rjust(16, '0'))
     end
 
     def ssh_keys : Array(Beryl::SshKeyInfo)

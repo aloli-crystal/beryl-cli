@@ -255,7 +255,11 @@ module Beryl::CLI
         return [] of String
       end
       Beryl::CLI::Scope.warn("reverse #{family}")
-      ["reverse #{family} (#{server.adapter.provider_name}) : #{ex.message}"]
+      detail = ex.message
+      if ex.is_a?(Beryl::Adapter::Forbidden)
+        detail = "#{detail}\n#{I18n.t("dns.reverse_forbidden", provider: server.adapter.provider_name, account: server.host.account_name)}"
+      end
+      ["reverse #{family} (#{server.adapter.provider_name}) : #{detail}"]
     end
 
     # Vrai si l'exception est un « reverse déjà posé à la bonne valeur » :

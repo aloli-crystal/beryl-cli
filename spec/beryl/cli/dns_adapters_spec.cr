@@ -85,6 +85,23 @@ describe Beryl::CLI::DnsApply do
     ]
   end
 
+  it "dns host : clé OVH sans le droit de lister les blocs, forward posé, la commande de régénération est donnée" do
+    dns = FakeDnsAdapter.new([] of Beryl::DnsEntry, "gandi")
+    t = ovh_transport
+    t.stub("GET", /\/ip\?/, status: 403, body: %({"message":"This call has not been granted"}))
+    with_dns_config do |root|
+      File.write(File.join(root, "initech", "initech.example", "v6.host.yml"),
+        "provider: ovh\novh:\n  service_name: ns2.eu\ninventory:\n  ipv4: 203.0.113.20\n  ipv6: \"2001:db8:20::1\"\n")
+      with_fake_dns(dns) do
+        host = Beryl::Config::Root.load(root).resolve("v6", account_hint: "initech")
+        r = Beryl::CLI::DnsApply.for_host(host, nil, nil, false, true, fresh: fresh(dns, t))
+        r.outcome.applied?.should be_true
+        r.warnings.join.should contain("beryl add-provider ovh --account=initech --regen-credentials --apply")
+      end
+    end
+    reverses(t).size.should eq 1 # IPv4 seulement
+  end
+
   it "dns host : fiche sans inventaire, adresses lues chez l'hébergeur" do
     dns = FakeDnsAdapter.new([] of Beryl::DnsEntry, "gandi")
     t = ovh_transport

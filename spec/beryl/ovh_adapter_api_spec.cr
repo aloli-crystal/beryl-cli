@@ -31,27 +31,39 @@ describe "Beryl::Adapter::Ovh — briques de l'API" do
   end
 
   describe "#reverse_dns!" do
-    it "IPv6 : poste le reverse sur le BLOC /64 (path), l'adresse précise en ipReverse" do
-      # Régression terrain (qgra, 9 juin 2026) : OVH renvoyait 404
-      # « This service does not exist » sur POST /ip/{/128}/reverse. Le
-      # service IP est le bloc /64 routé, pas l'adresse individuelle.
-      transport = FakeOvhTransport.new
-      transport.stub(
-        "POST",
-        /ip\/.+\/reverse$/,
-        status: 200,
-        body: %({"ipReverse":"2001:41d0:306:2b67::1","reverse":"qgra.popi.net."}),
-      )
-      adapter = ovh(transport)
-      adapter.reverse_dns!(OVH_REF, "2001:41d0:306:2b67::1", "qgra.popi.net")
+    # Blocs déclarés par OVH → bloc attendu dans le chemin du reverse.
+    [
+      {"/64 d'un dédié", %(["192.0.2.40/32","2001:db8:1:2::/64"]), "2001:db8:1:2::%2F64"},
+      {"/128 d'un VPS (cas réel du 15 déc. 2026)", %(["192.0.2.40/32","2001:db8:1:2::1/128"]), "2001:db8:1:2::1%2F128"},
+      {"le plus petit des blocs qui la contiennent", %(["2001:db8:1::/56","2001:db8:1:2::/64","2001:db8:9::/64"]), "2001:db8:1:2::%2F64"},
+    ].each do |label, declared, expected|
+      it "IPv6 sans bloc donné : demande ses blocs à OVH — #{label}" do
+        transport = FakeOvhTransport.new
+        transport.stub("GET", /\/ip\?routedTo\.serviceName=ns123\.eu$/, status: 200, body: declared)
+        transport.stub("POST", /ip\/.+\/reverse$/, status: 200, body: %({"ipReverse":"2001:db8:1:2::1","reverse":"srv1.initech.example."}))
+        ovh(transport).reverse_dns!(OVH_REF, "2001:db8:1:2::1", "srv1.initech.example")
 
-      req = transport.requests.find! { |r| r.method == "POST" }
-      # Bloc /64 dans le path (slash encodé %2F par le shard).
-      req.url.should contain("/ip/2001:41d0:306:2b67::%2F64/reverse")
-      req.url.should_not contain("::1/reverse")
-      # Adresse /128 dans le body + FQDN terminé par un point.
-      req.body.should contain(%("ipReverse":"2001:41d0:306:2b67::1"))
-      req.body.should contain(%("reverse":"qgra.popi.net."))
+        req = transport.requests.find! { |r| r.method == "POST" }
+        req.url.should contain("/ip/#{expected}/reverse")
+        req.body.should contain(%("ipReverse":"2001:db8:1:2::1"))
+        req.body.should contain(%("reverse":"srv1.initech.example."))
+      end
+    end
+
+    it "IPv6 hors des blocs déclarés : erreur, aucun reverse tenté" do
+      transport = FakeOvhTransport.new
+      transport.stub("GET", /\/ip\?/, status: 200, body: %(["192.0.2.40/32"]))
+      expect_raises(Beryl::Adapter::Error, /aucun bloc contenant 2001:db8::1 pour ns123\.eu/) do
+        ovh(transport).reverse_dns!(OVH_REF, "2001:db8::1", "srv1.initech.example")
+      end
+      transport.requests.none? { |r| r.method == "POST" }.should be_true
+    end
+
+    it ".ipv6_block_includes? : compare les bits du préfixe, quelle que soit l'écriture" do
+      base = Beryl::Adapter::OvhBase
+      base.ipv6_block_includes?("2001:db8:1:200::/56", "2001:0db8:0001:02ff:0000:0000:0000:0001").should be_true
+      base.ipv6_block_includes?("2001:db8:1:200::/56", "2001:db8:1:300::1").should be_false
+      base.ipv6_block_includes?("192.0.2.40/32", "2001:db8::1").should be_false
     end
 
     it "IPv6 : utilise le bloc DÉCLARÉ quand il est fourni (Kimsufi = /128, pas de /64)" do
@@ -99,6 +111,7 @@ describe "Beryl::Adapter::Ovh — briques de l'API" do
       paths.should contain("/dedicated/server/*")                       # détails + sous-routes
       paths.should contain("/domain/zone/*")                            # records d'une zone
       paths.should contain("/ip/*/reverse")                             # DNS reverse
+      rules.should contain({verb: "GET", path: "/ip"})                  # bloc d'une adresse (reverse IPv6)
       paths.should contain("/ip/*")                                     # filtres réseau (beryl firewall)
       paths.should contain("/ip/*/game/*")                              # mode pare-feu GAME
       paths.should contain("/ip/*/firewall/*")                          # pare-feu réseau

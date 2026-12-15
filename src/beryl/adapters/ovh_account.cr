@@ -50,6 +50,8 @@ module Beryl::Adapter
       {verb: "POST", path: "/domain/*/nameServers/update"},
       # Filtres réseau d'OVH (`beryl firewall`) : mode pare-feu GAME et
       # pare-feu réseau, lecture (listes et détails) et changement d'état.
+      # `GET /ip` (liste) : bloc d'une adresse, pour le reverse IPv6.
+      {verb: "GET", path: "/ip"},
       {verb: "GET", path: "/ip/*"},
       {verb: "PUT", path: "/ip/*/firewall/*"},
       {verb: "PUT", path: "/ip/*/game/*"},
