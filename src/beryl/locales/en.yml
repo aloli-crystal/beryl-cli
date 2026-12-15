@@ -66,7 +66,7 @@ cli:
     dns: "DNS zones: a host's records, aliases, any record, purge of returned servers (subcommands)"
     env: "Manages the encrypted credentials vault (.env.toml.age)"
     firewall: "Hosting provider's upstream firewall (OVH: GAME firewall mode, network firewall): state; on/off — DRY-RUN by default, --apply to run"
-    fmt: "Normalizes host.yml files (sorted keys, comments kept, FQDN first)"
+    fmt: "Normalizes host.yml files (sorted keys, comments kept, FQDN first) — dry run, --apply writes"
     follow-install: "Follows the running FreeBSD installation"
     headscale-authkey: "Generates a pre-auth key on the Headscale server (to inject into a node)"
     help: "Global help or help for a given subcommand"

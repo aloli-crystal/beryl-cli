@@ -9,6 +9,21 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl fmt` simule par défaut, `--apply` écrit (0.7.36)
+
+* `beryl fmt [portée]` suit désormais la convention des autres commandes
+  qui modifient : il liste les fichiers à normaliser (`≠ …`) SANS rien
+  écrire, et sort en code 3 s'il en reste ; `beryl fmt [portée] --apply`
+  les écrit (`✓ …`). Il écrivait jusqu'ici sans demander, et refusait
+  `--apply`.
+* `--check` reste accepté comme synonyme de la simulation, mais sort lui
+  aussi en code 3 quand il reste des fichiers à normaliser (il sortait
+  en 0). `--check` et `--apply` ensemble sont refusés.
+* Messages : la simulation propose `beryl fmt <portée> --apply` ;
+  l'avertissement d'inventaire à l'ancien emplacement propose de relire
+  la simulation `beryl fmt <hôte>`, puis `beryl fmt <hôte> --apply`
+  (et non plus `git diff`, la config n'étant pas forcément un dépôt git).
+
 === Adaptateurs d'hébergeurs : changer d'hébergeur sans changer de code (0.7.35)
 
 Fusion de la branche `feat/provider-adapters`. Chaque commande passe

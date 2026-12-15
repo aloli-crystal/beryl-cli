@@ -61,3 +61,42 @@ describe "Beryl::CLI::Fmt.write" do
     FileUtils.rm_rf(dir) if dir
   end
 end
+
+describe "Beryl::CLI::Fmt.run" do
+  unsorted = "ovh:\n  service_name: ns1.eu\nhardware:\n  cpu: X\n"
+
+  it "simule par défaut : n'écrit rien et sort en EXIT_PENDING s'il reste à normaliser" do
+    dir = File.join(Dir.tempdir, "beryl-fmt-run-#{Random::Secure.hex(6)}")
+    path = File.join(dir, "acme", "example.net", "web1.host.yml")
+    Dir.mkdir_p(File.dirname(path))
+    File.write(path, unsorted)
+    Beryl::CLI::Fmt.run(dir, ["web1"]).should eq(Beryl::CLI::Fmt::EXIT_PENDING)
+    Beryl::CLI::Fmt.run(dir, ["web1", "--check"]).should eq(Beryl::CLI::Fmt::EXIT_PENDING)
+    File.read(path).should eq(unsorted)
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "--apply écrit, puis la simulation ne trouve plus rien (EXIT_OK)" do
+    dir = File.join(Dir.tempdir, "beryl-fmt-run-#{Random::Secure.hex(6)}")
+    path = File.join(dir, "acme", "example.net", "web1.host.yml")
+    Dir.mkdir_p(File.dirname(path))
+    File.write(path, unsorted)
+    Beryl::CLI::Fmt.run(dir, ["web1", "--apply"]).should eq(Beryl::CLI::Fmt::EXIT_OK)
+    File.read(path).should eq("# web1.example.net\n\nhardware:\n  cpu: X\n\novh:\n  service_name: ns1.eu\n")
+    Beryl::CLI::Fmt.run(dir, ["web1"]).should eq(Beryl::CLI::Fmt::EXIT_OK)
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "refuse --apply avec --check, sans rien écrire" do
+    dir = File.join(Dir.tempdir, "beryl-fmt-run-#{Random::Secure.hex(6)}")
+    path = File.join(dir, "acme", "example.net", "web1.host.yml")
+    Dir.mkdir_p(File.dirname(path))
+    File.write(path, unsorted)
+    Beryl::CLI::Fmt.run(dir, ["--apply", "--check"]).should eq(Beryl::CLI::Fmt::EXIT_USAGE)
+    File.read(path).should eq(unsorted)
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+end

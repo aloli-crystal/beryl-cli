@@ -269,7 +269,7 @@ cli:
     dns: "Zones DNS : enregistrements d'un host, alias, enregistrement quelconque, purge des serveurs rendus (sous-commandes)"
     env: "Gère le coffre de credentials chiffré (.env.toml.age)"
     firewall: "Pare-feu de l'hébergeur en amont des serveurs (OVH : mode pare-feu GAME, pare-feu réseau) : état ; on/off — DRY-RUN par défaut, --apply pour exécuter"
-    fmt: "Normalise les host.yml (clés triées, commentaires gardés, FQDN en tête)"
+    fmt: "Normalise les host.yml (clés triées, commentaires gardés, FQDN en tête) — simulation, --apply écrit"
     follow-install: "Suit l'installation FreeBSD en cours"
     headscale-authkey: "Génère une pre-auth key sur le serveur Headscale (à injecter dans un node)"
     help: "Aide globale ou d'une sous-commande précise"
@@ -554,16 +554,18 @@ fmt:
   all_normalized:
     one: "Tout est déjà normalisé (%{count} fichier)."
     other: "Tout est déjà normalisé (%{count} fichiers)."
-  legacy_inventory: "beryl : ⚠️  inventaire à l'ancien emplacement (ex. %{host} : `%{field}`) — `beryl fmt` le range dans `inventory:`, puis relisez `git diff`."
+  apply_and_check: "beryl fmt : --apply et --check s'excluent (--check est la simulation, déjà par défaut)."
+  legacy_inventory: "beryl : ⚠️  inventaire à l'ancien emplacement (ex. %{host} : `%{field}`) — relisez la simulation `beryl fmt %{host}`, puis `beryl fmt %{host} --apply` le range dans `inventory:`."
   normalized:
     one: "%{changed}/%{count} fichier normalisé. Relisez `git diff` avant de committer."
     other: "%{changed}/%{count} fichiers normalisés. Relisez `git diff` avant de committer."
   option:
-    check: "Liste les fichiers à normaliser SANS écrire"
+    apply: "Écrit les fichiers normalisés (sinon : simulation, liste sans rien écrire)"
+    check: "Simulation (défaut, gardé pour les scripts) : liste les fichiers à normaliser SANS écrire"
   scope_refused: "beryl fmt : portée refusée, rien n'est lancé — inconnu(s) : %{names}."
   to_normalize:
-    one: "%{changed}/%{count} fichier à normaliser — `beryl fmt %{scope}`."
-    other: "%{changed}/%{count} fichiers à normaliser — `beryl fmt %{scope}`."
+    one: "%{changed}/%{count} fichier à normaliser — `beryl fmt %{scope} --apply` pour écrire."
+    other: "%{changed}/%{count} fichiers à normaliser — `beryl fmt %{scope} --apply` pour écrire."
 follow-install:
   connecting: "connexion au rescue %{target} puis tunnel vers VM mfsBSD (port %{port})..."
   missing_host: "beryl : hôte non précisé. USAGE : beryl follow-install <host>"
