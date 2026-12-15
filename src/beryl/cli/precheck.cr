@@ -100,7 +100,8 @@ module Beryl::CLI::Precheck
     end
 
     # 5. Mesure du rescue : affichée, jamais bloquante ici. Le bootstrap la
-    # refait après avoir installé QEMU, et refuse alors si la place manque.
+    # refait après avoir effacé les restes d'un essai précédent, et refuse
+    # alors si la place manque.
     command = Beryl::Bootstrap::RescueResources.command(Beryl::Bootstrap::QemuInRescue::WORK_DIR)
     resources = Beryl::Bootstrap::RescueResources.parse(conn.exec(command, raise_on_error: false).stdout)
 

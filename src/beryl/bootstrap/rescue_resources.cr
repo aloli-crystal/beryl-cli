@@ -59,11 +59,17 @@ module Beryl::Bootstrap
       (disk_free_mb || WORK_MB) >= WORK_MB ? Placement::Disk : Placement::None
     end
 
-    # Monte le dossier de travail en mémoire, une seule fois. Ce que le
-    # disque en gardait (image incomplète d'un essai précédent) est effacé.
+    # Efface ce qu'un essai précédent a laissé sur le DISQUE du rescue. Un
+    # dossier déjà en mémoire est gardé : son image sert de cache.
+    def self.clean_command(work_dir : String) : String
+      dir = Process.quote(work_dir)
+      "mountpoint -q #{dir} || rm -rf #{dir}"
+    end
+
+    # Monte le dossier de travail en mémoire, une seule fois.
     def self.mount_command(work_dir : String) : String
       dir = Process.quote(work_dir)
-      "mountpoint -q #{dir} || { rm -rf #{dir} && mkdir -p #{dir} && " \
+      "mountpoint -q #{dir} || { mkdir -p #{dir} && " \
       "mount -t tmpfs -o size=#{WORK_MB}m,mode=0700 tmpfs #{dir}; }"
     end
 

@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl bootstrap` : libérer la place du rescue avant de s'en servir (0.7.40)
+
+* Le dossier de travail est nettoyé, mesuré et monté en mémoire AVANT
+  l'installation de QEMU, et non après : un disque de rescue rempli par un
+  essai interrompu faisait échouer cette installation. Relancer la même
+  commande suffit désormais.
+* Image sur le disque du rescue (mémoire insuffisante) : la place est
+  mesurée une seconde fois après QEMU, et beryl refuse si elle manque.
+
 === `beryl bootstrap` : image d'installation en mémoire (0.7.39)
 
 * L'image mfsBSD et les fichiers de travail vont dans un disque en mémoire

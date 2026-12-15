@@ -38,9 +38,10 @@ describe Beryl::Bootstrap::RescueResources do
   end
 
   it "commandes : scripts sh valides, montage fait une seule fois" do
-    [Resources.command("/root/beryl-test"), Resources.mount_command("/root/beryl-test")].each do |cmd|
+    [Resources.clean_command("/root/beryl-test"), Resources.command("/root/beryl-test"), Resources.mount_command("/root/beryl-test")].each do |cmd|
       Process.run("sh", ["-n", "-c", cmd]).success?.should be_true
     end
+    Resources.clean_command("/root/beryl-test").should eq("mountpoint -q /root/beryl-test || rm -rf /root/beryl-test")
     Resources.mount_command("/root/beryl-test").should start_with("mountpoint -q /root/beryl-test || {")
   end
 end

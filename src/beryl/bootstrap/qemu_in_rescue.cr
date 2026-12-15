@@ -349,8 +349,12 @@ module Beryl::Bootstrap
     def run : SSH::Connection
       log_step("2.1 vérifie que le rescue tourne bien sous Linux") { verify_linux_rescue }
       log_step("2.2 NOGO si BSD déjà en place sur #{all_qemu_disks.join(", ")}") { check_target_disks_no_bsd }
+      # Libérer la place AVANT de s'en servir : le dossier de travail passe
+      # en mémoire (restes d'un essai précédent effacés), puis QEMU
+      # s'installe sur le disque du rescue.
+      placement = prepare_work_dir
       log_step("2.3 installe qemu-system-x86, ovmf, sshpass et curl côté rescue") { install_packages }
-      prepare_work_dir
+      check_disk_room if placement.disk?
       log_step("2.4 télécharge l'image mfsBSD SE #{@mfsbsd_version} si nécessaire") { download_mfsbsd_if_needed }
       log_step("2.5 dépose #{@install_type == "packages" ? "install-pkgbase.sh" : "installerconfig"} + driver shell sur le rescue") do
         prepare_ovmf_vars
@@ -724,18 +728,34 @@ module Beryl::Bootstrap
       )
     end
 
-    # Dossier de travail en mémoire, sinon sur le disque du rescue (mesures
-    # prises APRÈS l'installation de QEMU, qui occupe le disque). Ni l'un ni
-    # l'autre : refus, avant d'écrire quoi que ce soit sur les disques cibles.
-    private def prepare_work_dir : Nil
-      found = RescueResources.parse(@rescue_conn.exec(RescueResources.command(WORK_DIR), raise_on_error: false).stdout)
-      log "2.3 #{found.summary}"
-      log "2.3 #{found.placement_text(@qemu_ram_mb)}"
-      case found.placement(@qemu_ram_mb)
+    # Dossier de travail en mémoire, sinon sur le disque du rescue. Les
+    # restes d'un essai précédent sont effacés avant la mesure de la place :
+    # ils peuvent à eux seuls remplir le disque. Ni l'un ni l'autre : refus,
+    # avant d'écrire quoi que ce soit sur les disques cibles.
+    private def prepare_work_dir : RescueResources::Placement
+      @rescue_conn.exec(RescueResources.clean_command(WORK_DIR))
+      found = measure_rescue
+      log "2.2 #{found.summary}"
+      log "2.2 #{found.placement_text(@qemu_ram_mb)}"
+      placement = found.placement(@qemu_ram_mb)
+      case placement
       in .ram?  then @rescue_conn.exec(RescueResources.mount_command(WORK_DIR))
       in .disk? then nil
       in .none? then raise I18n.t("bootstrap.rescue.refused")
       end
+      placement
+    end
+
+    # Image sur le disque du rescue : QEMU vient d'en prendre une part, la
+    # place se mesure de nouveau.
+    private def check_disk_room : Nil
+      found = measure_rescue
+      log "2.3 #{found.summary}"
+      raise I18n.t("bootstrap.rescue.refused") if found.placement(@qemu_ram_mb).none?
+    end
+
+    private def measure_rescue : RescueResources
+      RescueResources.parse(@rescue_conn.exec(RescueResources.command(WORK_DIR), raise_on_error: false).stdout)
     end
 
     private def download_mfsbsd_if_needed : Nil
