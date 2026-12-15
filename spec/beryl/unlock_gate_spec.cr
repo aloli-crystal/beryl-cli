@@ -11,10 +11,22 @@ private def gate(request : String) : {Int32, String}
   path = File.join(dir, "beryl-unlock")
   File.write(path, Beryl::UnlockGate::SCRIPT + "\n")
   err = IO::Memory.new
-  st = Process.run("/bin/sh", [path], env: {"SSH_ORIGINAL_COMMAND" => request}, output: Process::Redirect::Close, error: err)
+  st = begin
+    run_gate(path, request, err)
+  rescue ex : RuntimeError
+    # Aléa de Crystal sous FreeBSD au lancement d'un processus (CI, 14 et
+    # 15 déc. 2026) : une seule nouvelle tentative, sur cette erreur précise.
+    raise ex unless ex.message.to_s.starts_with?("kevent: Broken pipe")
+    err.clear
+    run_gate(path, request, err)
+  end
   {st.exit_code, err.to_s}
 ensure
   FileUtils.rm_rf(dir) if dir
+end
+
+private def run_gate(path : String, request : String, err : IO) : Process::Status
+  Process.run("/bin/sh", [path], env: {"SSH_ORIGINAL_COMMAND" => request}, output: Process::Redirect::Close, error: err)
 end
 
 describe Beryl::UnlockGate do

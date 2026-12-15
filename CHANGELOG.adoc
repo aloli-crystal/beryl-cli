@@ -9,6 +9,21 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl bootstrap` : image d'installation en mémoire (0.7.39)
+
+* L'image mfsBSD et les fichiers de travail vont dans un disque en mémoire
+  du rescue (tmpfs, 1 Gio au plus) dès que la mémoire disponible suffit
+  pour lui et la VM d'installation (5 Gio). Sinon sur le disque du rescue,
+  comme avant ; sinon beryl refuse, sans toucher aux disques du serveur.
+  Le rescue d'un VPS OVH n'a que 3 Go de disque : le téléchargement y
+  échouait.
+* La vérification préalable (essai à blanc compris) affiche la mémoire
+  disponible, la place libre et la virtualisation matérielle du rescue.
+* Un téléchargement interrompu est effacé : il passait pour une image en
+  cache à l'essai suivant.
+* Specs : une seule nouvelle tentative de la commande imposée sur l'erreur
+  « kevent: Broken pipe » de Crystal sous FreeBSD.
+
 === Reverse IPv6 chez OVH : le bloc est demandé, jamais déduit (0.7.38)
 
 * Correction : sans bloc déclaré (VPS), beryl supposait un /64 autour de

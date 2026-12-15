@@ -356,12 +356,12 @@ describe Beryl::Bootstrap::QemuInRescue do
 
     it "télécharge seulement sans empreinte (image officielle ou --iso-url)" do
       cmd = Beryl::Bootstrap::QemuInRescue.download_command(path, url, nil)
-      cmd.should eq("test -s #{path} || curl -fLo #{path} #{url}")
+      cmd.should eq("{ test -s #{path} || curl -fLo #{path} #{url} || { rm -f #{path}; false; }; }")
     end
 
     it "vérifie l'empreinte de l'image maison, cache compris, et efface une image qui ne correspond pas" do
       cmd = Beryl::Bootstrap::QemuInRescue.download_command(path, url, sha)
-      cmd.should start_with("test -s #{path} || curl -fLo #{path} #{url} && {")
+      cmd.should start_with("{ test -s #{path} || curl -fLo #{path} #{url} || { rm -f #{path}; false; }; } && {")
       cmd.should contain("printf '%s  %s\\n' #{sha} #{path} | sha256sum -c --status -")
       cmd.should contain("rm -f #{path}")
       cmd.should contain("exit 1")

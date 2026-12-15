@@ -1,5 +1,6 @@
 require "../config"
 require "ssh"
+require "../bootstrap/qemu_in_rescue"
 
 # Vérifications préalables à `beryl bootstrap` : s'assure que la
 # config YAML est cohérente ET que les disques déclarés correspondent
@@ -18,8 +19,10 @@ module Beryl::CLI::Precheck
     getter detected_disks : Array(String) # noms courts (sda, sdb, …)
     getter errors : Array(String)
     getter warnings : Array(String)
+    # Mémoire, place libre et virtualisation du rescue ; nil si non mesuré.
+    getter resources : Beryl::Bootstrap::RescueResources?
 
-    def initialize(@ok, @detected_disks, @errors, @warnings)
+    def initialize(@ok, @detected_disks, @errors, @warnings, @resources = nil)
     end
   end
 
@@ -29,6 +32,7 @@ module Beryl::CLI::Precheck
   # 2. Test SSH rescue (uname -s = Linux)
   # 3. Listing des disques physiques (lsblk)
   # 4. Comparaison YAML vs physique
+  # 5. Mesure du rescue (mémoire, place libre, /dev/kvm)
   def self.run(
     host : Beryl::Config::ResolvedHost,
     conn : SSH::Connection,
@@ -95,7 +99,12 @@ module Beryl::CLI::Precheck
       warnings << "disques physiques non déclarés (seront ignorés) : #{extra.join(", ")}"
     end
 
-    Result.new(errors.empty?, detected, errors, warnings)
+    # 5. Mesure du rescue : affichée, jamais bloquante ici. Le bootstrap la
+    # refait après avoir installé QEMU, et refuse alors si la place manque.
+    command = Beryl::Bootstrap::RescueResources.command(Beryl::Bootstrap::QemuInRescue::WORK_DIR)
+    resources = Beryl::Bootstrap::RescueResources.parse(conn.exec(command, raise_on_error: false).stdout)
+
+    Result.new(errors.empty?, detected, errors, warnings, resources)
   end
 
   # Affichage convivial d'un résultat sur STDERR.
@@ -105,6 +114,7 @@ module Beryl::CLI::Precheck
       STDERR.puts "  ✓ config ZFS cohérente (#{host.zpools.size} pool(s), boot=#{host.boot_zpool.name})"
       STDERR.puts "  ✓ rescue SSH joignable"
       STDERR.puts "  ✓ #{result.detected_disks.size} disque(s) détecté(s) : #{result.detected_disks.join(", ")}"
+      report_resources(result.resources)
       if result.warnings.empty?
         STDERR.puts "  ✓ aucun disque orphelin"
       else
@@ -116,5 +126,12 @@ module Beryl::CLI::Precheck
         result.warnings.each { |w| STDERR.puts "  ⚠ #{w}" }
       end
     end
+  end
+
+  private def self.report_resources(resources : Beryl::Bootstrap::RescueResources?) : Nil
+    return unless resources
+    mark = resources.placement.none? ? "⚠" : "✓"
+    STDERR.puts "  ✓ #{resources.summary}"              # i18n: format
+    STDERR.puts "  #{mark} #{resources.placement_text}" # i18n: format
   end
 end

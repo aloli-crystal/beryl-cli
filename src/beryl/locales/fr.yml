@@ -123,6 +123,16 @@ bootstrap:
     iso-url: "URL mfsBSD (override)"
     no-monitoring: "Laisser coupé le monitoring OVH (sinon remis en service à la fin)"
     skip-recipes: "Ne pas enchaîner `beryl sync` (les recettes) après l'installation"
+  rescue:
+    in_ram: "image d'installation : en mémoire"
+    kvm_no: "absente (/dev/kvm) : installation en émulation, plus lente"
+    kvm_yes: "présente (/dev/kvm)"
+    no_room: "image d'installation : ni assez de mémoire (%{needed} nécessaires) ni assez de place sur le disque du rescue (%{disk})"
+    on_disk: "image d'installation : sur le disque du rescue (en mémoire, il faudrait %{needed} disponibles)"
+    refused: "le rescue n'a pas la place de l'image d'installation ; aucun disque du serveur n'a été modifié"
+    size: "%{size} Gio"
+    summary: "rescue : %{mem} de mémoire disponible, %{disk} libres sur son disque, virtualisation matérielle %{kvm}"
+    unknown: "valeur non lue"
 build-status:
   bench:
     branch: "branche %{branch}"

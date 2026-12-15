@@ -4,6 +4,7 @@ require "ssh"
 require "../config/zpool"
 require "../unlock_gate"
 require "../host_key"
+require "./rescue_resources"
 
 module Beryl::Bootstrap
   # Spécification d'un utilisateur à créer sur le FreeBSD installé.
@@ -226,7 +227,7 @@ module Beryl::Bootstrap
       @iso_sha256 : String? = nil,
       @pool_name : String = "zroot",
       @swap_gb : Int32 = 4,
-      @qemu_ram_mb : Int32 = 4096,
+      @qemu_ram_mb : Int32 = RescueResources::QEMU_RAM_MB,
       @qemu_cpus : Int32 = 4,
       @installed_user : String = "admin",
       @installed_port : Int32 = 22,
@@ -349,6 +350,7 @@ module Beryl::Bootstrap
       log_step("2.1 vérifie que le rescue tourne bien sous Linux") { verify_linux_rescue }
       log_step("2.2 NOGO si BSD déjà en place sur #{all_qemu_disks.join(", ")}") { check_target_disks_no_bsd }
       log_step("2.3 installe qemu-system-x86, ovmf, sshpass et curl côté rescue") { install_packages }
+      prepare_work_dir
       log_step("2.4 télécharge l'image mfsBSD SE #{@mfsbsd_version} si nécessaire") { download_mfsbsd_if_needed }
       log_step("2.5 dépose #{@install_type == "packages" ? "install-pkgbase.sh" : "installerconfig"} + driver shell sur le rescue") do
         prepare_ovmf_vars
@@ -722,6 +724,20 @@ module Beryl::Bootstrap
       )
     end
 
+    # Dossier de travail en mémoire, sinon sur le disque du rescue (mesures
+    # prises APRÈS l'installation de QEMU, qui occupe le disque). Ni l'un ni
+    # l'autre : refus, avant d'écrire quoi que ce soit sur les disques cibles.
+    private def prepare_work_dir : Nil
+      found = RescueResources.parse(@rescue_conn.exec(RescueResources.command(WORK_DIR), raise_on_error: false).stdout)
+      log "2.3 #{found.summary}"
+      log "2.3 #{found.placement_text(@qemu_ram_mb)}"
+      case found.placement(@qemu_ram_mb)
+      in .ram?  then @rescue_conn.exec(RescueResources.mount_command(WORK_DIR))
+      in .disk? then nil
+      in .none? then raise I18n.t("bootstrap.rescue.refused")
+      end
+    end
+
     private def download_mfsbsd_if_needed : Nil
       @rescue_conn.exec(self.class.download_command(mfsbsd_local_path, @mfsbsd_url, @iso_sha256))
     end
@@ -729,10 +745,12 @@ module Beryl::Bootstrap
     # Commande (rescue Linux) de téléchargement de l'image. Avec une
     # empreinte : vérifiée par `sha256sum -c`, y compris pour une image
     # déjà en cache ; une image qui ne correspond pas est effacée et la
-    # commande échoue (rien n'est démarré). Pure, exposée pour les specs.
+    # commande échoue (rien n'est démarré). Un téléchargement interrompu est
+    # effacé, pour ne pas passer pour une image en cache à l'essai suivant.
+    # Pure, exposée pour les specs.
     def self.download_command(path : String, url : String, sha256 : String?) : String
       quoted = Process.quote(path)
-      fetch = "test -s #{quoted} || curl -fLo #{quoted} #{Process.quote(url)}"
+      fetch = "{ test -s #{quoted} || curl -fLo #{quoted} #{Process.quote(url)} || { rm -f #{quoted}; false; }; }"
       return fetch unless sha256
       raise ArgumentError.new("empreinte sha256 invalide : #{sha256.inspect}") unless sha256.matches?(/\A[0-9a-f]{64}\z/)
       check = "printf '%s  %s\\n' #{sha256} #{quoted} | sha256sum -c --status -"
