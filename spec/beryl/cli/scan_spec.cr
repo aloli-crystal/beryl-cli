@@ -235,6 +235,54 @@ describe Beryl::CLI::Scan do
       parsed["freebsd"]["zfs"]["zroot"]["disks"].as_a.size.should eq(2)
     end
 
+    it "garde le chiffrement, le profil et le point de montage des pools" do
+      existing = <<-YAML
+        freebsd:
+          zfs:
+            zroot:
+              boot: true
+              disks: [/dev/sda]
+              encryption:
+                mode: ssh_unlock
+              profile: standard
+              raid: 0
+            zdata:
+              disks: [/dev/sdb, /dev/sdc]
+              encryption:
+                mode: tang
+              mountpoint: /srv/data
+              raid: 1
+            zold:
+              disks: [/dev/sdd]
+              mountpoint: /old
+              raid: 0
+        YAML
+      scan_yaml = <<-YAML
+        freebsd:
+          zfs:
+            zroot:
+              boot: true
+              raid: 0
+            zdata:
+              disks: [/dev/sdd, /dev/sde, /dev/sdf]
+              mountpoint: /data
+              raid: 5
+        YAML
+      zfs = YAML.parse(Beryl::CLI::Scan.merge_scan_into(existing, scan_yaml))["freebsd"]["zfs"]
+      zfs["zroot"]["encryption"]["mode"].as_s.should eq("ssh_unlock")
+      zfs["zroot"]["profile"].as_s.should eq("standard")
+      zfs["zroot"]["disks"]?.should be_nil
+      zfs["zdata"]["encryption"]["mode"].as_s.should eq("tang")
+      zfs["zdata"]["mountpoint"].as_s.should eq("/srv/data")
+      zfs["zdata"]["raid"].as_i.should eq(5)
+      zfs["zdata"]["disks"].as_a.size.should eq(3)
+      zfs["zold"]?.should be_nil
+
+      pools = [Beryl::CLI::Scan::PoolSpec.zroot([sample_disk], 0), Beryl::CLI::Scan::PoolSpec.data("data", [sample_disk], 0)]
+      Beryl::CLI::Scan.dropped_pools(existing, pools).should eq(["zold"])
+      Beryl::CLI::Scan.dropped_pools("provider: ovh\nfreebsd:\n", pools).should be_empty
+    end
+
     it "fiche à l'ancien format : la gamme rafraîchie prime, prix, baie et IP rangés dans inventory:" do
       existing = <<-YAML
         provider: ovh

@@ -390,6 +390,8 @@ module Beryl::CLI::Scan
             return EXIT_ABORTED
           end
         else
+          dropped = dropped_pools(File.read(target), pools)
+          STDERR.puts I18n.t("scan.disks.pools_dropped", names: dropped.join(", ")) unless dropped.empty?
           unless non_interactive
             ans = ask("#{target} existe — mettre à jour (fusion ; vos apply_recipes/proxy_jump sont préservés) ? [O/n] : ", default: "O")
             if ans.downcase.starts_with?("n")
@@ -1244,7 +1246,8 @@ module Beryl::CLI::Scan
   # Fusionne le YAML généré par scan dans un host.yml EXISTANT, en
   # PRÉSERVANT toutes les clés que scan ne gère pas (apply_recipes,
   # proxy_jump, ssh_host, user, port, freebsd.users…). scan possède :
-  # `provider`, le bloc du provider, et `freebsd.zfs`. Un ancien
+  # `provider`, le bloc du provider, et dans `freebsd.zfs` la liste des pools,
+  # leurs disques et leur RAID (chiffrement et profil gardés). Un ancien
   # `freebsd.hostname` est retiré (le nom vient du fichier).
   #
   # Les COMMENTAIRES de l'ancien fichier sont perdus (round-trip YAML) —
@@ -1322,14 +1325,48 @@ module Beryl::CLI::Scan
   end
 
   # Fusionne le bloc `freebsd:` : garde les sous-clés de l'opérateur
-  # (users, packages…), remplace celle que scan gère (zfs) et retire
+  # (users, packages…), fusionne les pools (cf. `merge_pools`) et retire
   # l'ancien `hostname` (le nom vient du fichier).
   private def self.merge_freebsd(old_fb : YAML::Any, scan_fb : YAML::Any?) : YAML::Any
     return old_fb unless scan_fb
     merged = {} of YAML::Any => YAML::Any
     (old_fb.as_h? || {} of YAML::Any => YAML::Any).each { |k, v| merged[k] = v unless k.as_s? == "hostname" }
-    (scan_fb.as_h? || {} of YAML::Any => YAML::Any).each { |k, v| merged[k] = v }
+    (scan_fb.as_h? || {} of YAML::Any => YAML::Any).each do |k, v|
+      merged[k] = k.as_s? == "zfs" ? merge_pools(merged[k]?, v) : v
+    end
     YAML::Any.new(merged)
+  end
+
+  # Ce que scan décide pour un pool : l'ancienne valeur est retirée, même
+  # s'il n'écrit rien (VPS sans `disks:`).
+  SCANNED_POOL_KEYS = %w[boot disks raid]
+
+  # Pools du scan, avec les réglages que l'opérateur avait posés sur les
+  # pools du même nom (`encryption`, `profile`…) : perdus, le serveur serait
+  # réinstallé en clair. `mountpoint` : scan ne fait que le proposer, celui de
+  # la fiche prime. Un pool absent du scan est retiré (cf. `dropped_pools`).
+  private def self.merge_pools(old_zfs : YAML::Any?, scan_zfs : YAML::Any) : YAML::Any
+    old_pools = old_zfs.try(&.as_h?)
+    scan_pools = scan_zfs.as_h?
+    return scan_zfs unless old_pools && scan_pools
+    merged = {} of YAML::Any => YAML::Any
+    scan_pools.each do |name, scan_pool|
+      old_pool = old_pools[name]?.try(&.as_h?) || {} of YAML::Any => YAML::Any
+      kept = old_pool.reject { |k, _| SCANNED_POOL_KEYS.includes?(k.as_s?) }
+      pool = merge_block(YAML::Any.new(kept), scan_pool)
+      if mountpoint = kept[YAML::Any.new("mountpoint")]?
+        pool.as_h[YAML::Any.new("mountpoint")] = mountpoint
+      end
+      merged[name] = pool
+    end
+    YAML::Any.new(merged)
+  end
+
+  # Pools de la fiche existante que le scan ne reprend pas.
+  def self.dropped_pools(existing : String, pools : Array(PoolSpec)) : Array(String)
+    zfs = YAML.parse(existing)["freebsd"]?.try(&.as_h?).try(&.[YAML::Any.new("zfs")]?).try(&.as_h?)
+    return [] of String unless zfs
+    zfs.keys.compact_map(&.as_s?) - pools.map(&.name)
   end
 
   # Bloc de l'hébergeur dans la fiche : `<hébergeur>:` avec la référence du

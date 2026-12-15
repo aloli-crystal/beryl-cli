@@ -950,6 +950,7 @@ scan:
     auto_none: "aucun disque hors de celui du système en cours : %{host} est-il bien en rescue ?"
     auto_note: "disks : trouvé dans le rescue par beryl (seul disque hors du rescue)"
     none: "beryl : aucun disque physique détecté sur %{host}"
+    pools_dropped: "  ⚠ pool(s) de la fiche absent(s) de ce scan : %{names} — retiré(s) de la fiche, avec leurs réglages (chiffrement compris)"
     reading: "lecture des disques sur %{target} (lecture seule)…"
     system_excluded: "  → %{names} : disque du système en cours (rescue), écarté des choix."
     system_mark: "système en cours"

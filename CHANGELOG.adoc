@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl scan` ne retire plus le chiffrement de la fiche (0.7.44)
+
+* Mise à jour d'une fiche existante : `encryption`, `profile`, `mountpoint` et
+  les autres réglages de chaque pool sont gardés ; seuls `boot`, `disks` et
+  `raid` viennent du scan. Toute la section `zfs:` était remplacée, et le
+  serveur aurait été réinstallé en clair.
+* Un pool de la fiche absent du scan est toujours retiré, mais signalé avant
+  la question de confirmation.
+
 === VPS : beryl trouve lui-même le disque à installer (0.7.43)
 
 * Fiche d'un VPS à un seul pool, sans `disks:` : `beryl wipe` et
