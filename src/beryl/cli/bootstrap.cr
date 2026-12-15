@@ -199,7 +199,12 @@ module Beryl::CLI::Bootstrap
     precheck = Beryl::CLI::Precheck.run(host, rescue_conn)
     Beryl::CLI::Precheck.report(host, precheck)
     unless precheck.ok
-      if force
+      # `--force` ne permet jamais d'installer sur le disque du rescue :
+      # contrôlé ici, une autre erreur ayant pu arrêter le précheck avant.
+      if force && !Beryl::CLI::Scan.on_system_disks(rescue_conn, host.all_declared_disks).empty?
+        STDERR.puts I18n.t("bootstrap.system_disk")
+        return EXIT_USAGE
+      elsif force
         STDERR.puts "#{Beryl.log_tag("beryl bootstrap")} [Étape 1] --force : précheck ignoré. PROCÉDEZ AVEC PRUDENCE."
       else
         STDERR.puts

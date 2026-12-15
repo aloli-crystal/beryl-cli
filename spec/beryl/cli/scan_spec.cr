@@ -28,6 +28,25 @@ private def single_zroot(disks, raid = 0)
   [Beryl::CLI::Scan::PoolSpec.zroot(disks, raid)]
 end
 
+# Rescue simulé, sans ssh : `system` = réponse à SYSTEM_DISKS_COMMAND.
+private class RescueConnection < SSH::Connection
+  PARENTS = {
+    "/dev/disk/by-id/rescue" => "sdb disk\n",
+    "/dev/sda"               => "sda disk\n",
+    "/dev/sdb"               => "sdb disk\n",
+    "/dev/sdb1"              => "sdb1 part\nsdb disk\n",
+  }
+
+  def initialize(@system : String)
+    super("192.0.2.1")
+  end
+
+  def exec(command : String, stdin : String? = nil, raise_on_error : Bool = true) : SSH::Result
+    answer = command == Beryl::CLI::Scan::SYSTEM_DISKS_COMMAND ? @system : PARENTS[command.split[3]]
+    SSH::Result.new(answer, "", 0)
+  end
+end
+
 describe Beryl::CLI::Scan do
   describe ".render_yaml" do
     it "écrit `provider:` hérité du domaine (cas standard)" do
@@ -275,6 +294,18 @@ describe Beryl::CLI::Scan do
       inv["commercial_range"].as_s.should eq("KS-C | Xeon")
       inv["price"]["period_months"].as_i.should eq(12)
       inv["rack"].as_s.should eq("GRA0327A07A")
+    end
+  end
+
+  describe ".on_system_disks" do
+    it "refuse le disque du rescue, ses partitions et ses liens, pas les autres" do
+      conn = RescueConnection.new("sdb1 part\nsdb disk\n")
+      paths = ["/dev/sda", "/dev/sdb", "/dev/sdb1", "/dev/disk/by-id/rescue"]
+      Beryl::CLI::Scan.on_system_disks(conn, paths).should eq(["/dev/sdb", "/dev/sdb1", "/dev/disk/by-id/rescue"])
+    end
+
+    it "rescue en mémoire : rien à refuser" do
+      Beryl::CLI::Scan.on_system_disks(RescueConnection.new(""), ["/dev/sda", "/dev/sdb"]).should be_empty
     end
   end
 

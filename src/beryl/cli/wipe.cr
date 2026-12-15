@@ -4,6 +4,7 @@ require "./option_errors"
 require "../config"
 require "ssh"
 require "./account_utils"
+require "./scan"
 require "../i18n"
 
 # Sous-commande `beryl wipe <host> --disk PATH` : efface un disque sur
@@ -127,6 +128,13 @@ module Beryl::CLI::Wipe
       end
       STDERR.puts "        Lancez d'abord `beryl rescue #{host.fqdn}`"
       return EXIT_NOT_IN_RESCUE
+    end
+
+    # Disque du système en cours : refusé, `--force` et essai à blanc compris.
+    in_use = Beryl::CLI::Scan.on_system_disks(rescue_conn, target_disks)
+    unless in_use.empty?
+      STDERR.puts I18n.t("common.error", message: I18n.t("scan.disks.system_refused", names: in_use.join(", "), host: host.fqdn))
+      return EXIT_USAGE
     end
 
     puts

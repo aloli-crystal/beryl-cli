@@ -141,6 +141,7 @@ bootstrap:
     size: "%{size} Gio"
     summary: "rescue : %{mem} de mémoire disponible, %{disk} libres sur son disque, virtualisation matérielle %{kvm}"
     unknown: "valeur non lue"
+  system_disk: "beryl : un disque de la fiche porte le système en cours (le rescue) : installation refusée, même avec --force"
 build-status:
   bench:
     branch: "branche %{branch}"
@@ -949,6 +950,7 @@ scan:
     system_excluded: "  → %{names} : disque du système en cours (rescue), écarté des choix."
     system_mark: "système en cours"
     system_only: "  ⚠ %{names} : seul(s) disque(s) visible(s), et le système en cours démarre dessus — le serveur est-il bien en rescue ?"
+    system_refused: "%{names} : disque du système en cours (le rescue), refusé. Les noms de disques peuvent changer d'un démarrage à l'autre : lancez `beryl scan %{host}`, puis corrigez la fiche"
     title: "Disques détectés sur %{host} :"
     unreadable: "  ⚠ disques non lus (%{error}) — serveur en rescue ? Sinon : beryl rescue %{host} --apply"
   dns_failed: "beryl : étape DNS non aboutie (%{error}) — la fiche est écrite ; relancez `beryl dns host %{host} --apply`."

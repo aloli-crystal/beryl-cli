@@ -491,6 +491,17 @@ module Beryl::CLI::Scan
     output.each_line.map(&.split).select { |t| t.size == 2 && t[1] == "disk" }.map(&.first).to_set
   end
 
+  # Ceux de `paths` (disque entier, partition ou lien /dev/disk/by-id) qui
+  # sont sur un disque du système en cours : jamais à effacer ni à installer.
+  def self.on_system_disks(conn : SSH::Connection, paths : Array(String)) : Array(String)
+    system = read_system_disks(conn)
+    return [] of String if system.empty?
+    paths.select do |path|
+      parents = conn.exec("lsblk -nrso NAME,TYPE #{Process.quote(path)} 2>/dev/null", raise_on_error: false).stdout
+      parse_system_disks(parents).intersects?(system)
+    end
+  end
+
   # Disques proposés à l'installation : sans ceux du système en cours, sauf
   # s'il n'en reste aucun autre (le choix revient alors à l'opérateur).
   def self.installable_disks(disks : Array(Disk), system : Set(String)) : Array(Disk)

@@ -1,5 +1,6 @@
 require "../config"
 require "ssh"
+require "./scan"
 require "../bootstrap/qemu_in_rescue"
 
 # Vérifications préalables à `beryl bootstrap` : s'assure que la
@@ -32,7 +33,8 @@ module Beryl::CLI::Precheck
   # 2. Test SSH rescue (uname -s = Linux)
   # 3. Listing des disques physiques (lsblk)
   # 4. Comparaison YAML vs physique
-  # 5. Mesure du rescue (mémoire, place libre, /dev/kvm)
+  # 5. Aucun disque déclaré ne porte le système en cours
+  # 6. Mesure du rescue (mémoire, place libre, /dev/kvm)
   def self.run(
     host : Beryl::Config::ResolvedHost,
     conn : SSH::Connection,
@@ -99,7 +101,14 @@ module Beryl::CLI::Precheck
       warnings << "disques physiques non déclarés (seront ignorés) : #{extra.join(", ")}"
     end
 
-    # 5. Mesure du rescue : affichée, jamais bloquante ici. Le bootstrap la
+    # 5. Le rescue d'un VPS a son propre disque, et les noms sda/sdb peuvent
+    # s'inverser d'un démarrage à l'autre.
+    system_disks = Beryl::CLI::Scan.on_system_disks(conn, host.all_declared_disks)
+    unless system_disks.empty?
+      errors << I18n.t("scan.disks.system_refused", names: system_disks.join(", "), host: host.fqdn)
+    end
+
+    # 6. Mesure du rescue : affichée, jamais bloquante ici. Le bootstrap la
     # refait après avoir effacé les restes d'un essai précédent, et refuse
     # alors si la place manque.
     command = Beryl::Bootstrap::RescueResources.command(Beryl::Bootstrap::QemuInRescue::WORK_DIR)

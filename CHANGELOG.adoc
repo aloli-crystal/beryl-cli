@@ -9,6 +9,14 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl wipe` et `beryl bootstrap` refusent le disque du rescue (0.7.42)
+
+* Le disque du système en cours est refusé par les deux commandes, essai à
+  blanc et `--force` compris, qu'il soit désigné en entier, par une
+  partition ou par un lien `/dev/disk/by-id`. Le rescue d'un VPS a son
+  propre disque, et `sda` et `sdb` peuvent s'inverser d'un démarrage à
+  l'autre : la fiche désignait alors le disque du rescue.
+
 === Image mfsBSD : toujours la dernière du dépôt déclaré (0.7.41)
 
 * Clé `mfsbsd_repo` (ex. `initech/mfsbsd-se`) : beryl cherche l'image dans
