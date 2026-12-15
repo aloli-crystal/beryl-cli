@@ -46,6 +46,13 @@ module Beryl::CLI::Scan
     getter is_ssd : Bool
     getter transport : String
 
+    # Expressions entières : « disk » ou « volume » seuls reconnaîtraient à
+    # tort un disque ordinaire (« QEMU HARDDISK » d'un VPS).
+    HARDWARE_RAID_MODELS = [
+      "adaptec", "avago", "broadcom", "logical volume", "lsi", "megaraid", "microsemi",
+      "perc", "smart array", "smartarray", "smartraid", "virtual disk",
+    ]
+
     def initialize(@name, @size_bytes, @model, @is_ssd, @transport)
     end
 
@@ -73,8 +80,7 @@ module Beryl::CLI::Scan
     def hardware_raid? : Bool
       m = @model.downcase
       return true if m =~ /\bmr\d/ # MegaRAID MR9361/MR9363…
-      %w[avago lsi broadcom megaraid perc smart array smartarray
-        adaptec microsemi smartraid logical volume virtual disk].any? { |s| m.includes?(s) }
+      HARDWARE_RAID_MODELS.any? { |s| m.includes?(s) }
     end
   end
 
@@ -237,11 +243,10 @@ module Beryl::CLI::Scan
       scan_ref = asked.as?(Beryl::Adapter::ServerRef)
     end
 
-    # Scan disques : UNIQUEMENT hors dry-run. Le dry-run doit rester
-    # purement informatif, aucune connexion SSH (donc pas de prompt
-    # fingerprint, pas de host_key_verification qui plante si l'OS
-    # n'est pas celui attendu, etc.). Philippe 22 avril 2026 terrain :
-    # « Et cela plante, à quoi sert le dry-run ? »
+    # Scan disques. En simulation, la lecture est la même (ssh en lecture
+    # seule, sans question ni known_hosts), mais elle ne fait JAMAIS
+    # échouer la commande : rescue injoignable → on le dit, et le reste de
+    # la simulation s'affiche (cf. `preview_disks`).
     disks = [] of Disk
     unless dry_run
       conn = host.rescue_connection
@@ -253,16 +258,8 @@ module Beryl::CLI::Scan
       key = host.identity_file || "(aucune, résolution échouera)"
       log "1 connexion SSH à #{Beryl.format_ssh_target(host)} (user=#{conn.user}, port=#{conn.port}, key=#{key})..."
       disks = read_disks(conn)
-      unless disks.empty?
-        STDERR.puts
-        STDERR.puts "Disques détectés sur #{host.fqdn} :"
-        STDERR.puts disks_table(disks)
-        if (warning = scan_inventory.try(&.disks).try { |inv| disk_inventory_warning(inv, disks) })
-          STDERR.puts
-          STDERR.puts warning
-        end
-        STDERR.puts
-      end
+      system = read_system_disks(conn)
+      show_disks(host, disks, system, scan_inventory)
 
       # RAID matériel : proposer (option 2/3) de (re)configurer la carte —
       # MÊME quand l'OS ne présente AUCUN disque (disques en « Unconfigured
@@ -271,7 +268,9 @@ module Beryl::CLI::Scan
       # nouveau layout. Refus du reboot auto → nil → arrêt (reboot manuel).
       reconfigured = maybe_reconfigure_raid(conn, host, disks, non_interactive)
       return EXIT_OK unless reconfigured
-      disks = reconfigured
+      # Après un redémarrage du rescue, les noms ont pu changer.
+      system = read_system_disks(conn) if reconfigured != disks
+      disks = installable_disks(reconfigured, system)
 
       if disks.empty?
         STDERR.puts "beryl : aucun disque physique détecté sur #{host.fqdn}"
@@ -285,19 +284,18 @@ module Beryl::CLI::Scan
     flag_short = hostname_flag
     short = flag_short || default_hostname(host.fqdn)
 
-    # En dry-run, on s'arrête ici : on a affiché ce qu'on ferait
-    # (plan DNS si --dns), on annonce ce qui se passerait côté disques
-    # + YAML, mais on ne simule aucun contenu. `--dry-run` EXPLIQUE,
-    # il ne FAIT rien (pas de SSH, pas de YAML).
+    # En dry-run, on s'arrête ici : disques lus si le rescue répond, plan
+    # DNS si --dns, puis ce que ferait `--apply`. La simulation LIT et
+    # EXPLIQUE, elle n'écrit rien (ni fiche, ni DNS).
     if dry_run
       target = resolve_write_target(write_path, write_auto, config_root, host.account_name, host.domain_name, short,
         existing: host.virtual ? nil : host.node.source_path)
       effective_provider = provider_override || host.provider
+      preview_disks(host, scan_inventory)
       # Plan DNS (aucun appel d'API en dry-run).
       run_dns(host, short, zone_flag, true, non_interactive, scan_ref) if dns_setup
       STDERR.puts
       STDERR.puts "DRY-RUN : actions `beryl scan` prévues :"
-      STDERR.puts "  - SSH vers #{Beryl.format_ssh_target(host)} pour `lsblk` (lecture disques)"
       STDERR.puts "  - Provider résolu : #{effective_provider || "(non résolu)"}"
       STDERR.puts "  - Hostname cible : #{short}.#{host.domain_name}"
       STDERR.puts "  - RAID : #{raid_flag || "demandé interactivement"}"
@@ -471,6 +469,73 @@ module Beryl::CLI::Scan
   def self.read_disks(conn : SSH::Connection) : Array(Disk)
     result = conn.exec("lsblk -b -d -n -o NAME,SIZE,MODEL,ROTA,TRAN,VENDOR 2>/dev/null | cat")
     parse_lsblk(result.stdout)
+  end
+
+  # Disques du système EN COURS (le rescue) : ceux qui portent `/`, `/boot`
+  # ou le support d'un système « live ». Le rescue d'un VPS occupe son
+  # propre disque virtuel, à côté du vrai. Remonte des systèmes de fichiers
+  # vers les disques entiers (`lsblk -s`), au travers des partitions, md et
+  # LVM. Rescue en mémoire ou par le réseau : aucun.
+  SYSTEM_DISKS_COMMAND = <<-'SH'
+    for m in / /boot /lib/live/mount/medium /run/live/medium; do
+      src=$(findmnt -nvo SOURCE "$m" 2>/dev/null | head -n 1)
+      case "$src" in /dev/*) lsblk -nrso NAME,TYPE "$src" 2>/dev/null ;; esac
+    done; true
+    SH
+
+  def self.read_system_disks(conn : SSH::Connection) : Set(String)
+    parse_system_disks(conn.exec(SYSTEM_DISKS_COMMAND, raise_on_error: false).stdout)
+  end
+
+  def self.parse_system_disks(output : String) : Set(String)
+    output.each_line.map(&.split).select { |t| t.size == 2 && t[1] == "disk" }.map(&.first).to_set
+  end
+
+  # Disques proposés à l'installation : sans ceux du système en cours, sauf
+  # s'il n'en reste aucun autre (le choix revient alors à l'opérateur).
+  def self.installable_disks(disks : Array(Disk), system : Set(String)) : Array(Disk)
+    others = disks.reject { |d| system.includes?(d.name) }
+    others.empty? ? disks : others
+  end
+
+  # Tableau des disques, puis ce qu'il faut en savoir avant de choisir.
+  private def self.show_disks(host : Beryl::Config::ResolvedHost, disks : Array(Disk), system : Set(String),
+                              inventory : Beryl::Adapter::Inventory?) : Nil
+    return if disks.empty?
+    STDERR.puts
+    STDERR.puts I18n.t("scan.disks.title", host: host.fqdn)
+    STDERR.puts disks_table(disks, system)
+    if note = system_disks_note(disks, system)
+      STDERR.puts
+      STDERR.puts note
+    end
+    if (warning = inventory.try(&.disks).try { |inv| disk_inventory_warning(inv, disks) })
+      STDERR.puts
+      STDERR.puts warning
+    end
+    STDERR.puts
+  end
+
+  def self.system_disks_note(disks : Array(Disk), system : Set(String)) : String?
+    found = disks.select { |d| system.includes?(d.name) }
+    return if found.empty?
+    names = found.map(&.name).join(", ")
+    found.size == disks.size ? I18n.t("scan.disks.system_only", names: names) : I18n.t("scan.disks.system_excluded", names: names)
+  end
+
+  # Simulation : lit les disques si le rescue répond. Une lecture impossible
+  # se signale, sans faire échouer la simulation.
+  private def self.preview_disks(host : Beryl::Config::ResolvedHost, inventory : Beryl::Adapter::Inventory?) : Nil
+    conn = host.rescue_connection
+    log I18n.t("scan.disks.reading", target: Beryl.format_ssh_target(host))
+    disks = read_disks(conn)
+    if disks.empty?
+      STDERR.puts I18n.t("scan.disks.none", host: host.fqdn)
+    else
+      show_disks(host, disks, read_system_disks(conn), inventory)
+    end
+  rescue ex : SSH::CommandFailed
+    STDERR.puts I18n.t("scan.disks.unreadable", host: host.short_name, error: ex.result.stderr.strip.presence || ex.message)
   end
 
   def self.parse_lsblk(output : String) : Array(Disk)
@@ -668,9 +733,9 @@ module Beryl::CLI::Scan
     end
   end
 
-  def self.disks_table(disks : Array(Disk)) : String
+  def self.disks_table(disks : Array(Disk), system : Set(String) = Set(String).new) : String
     disks.map_with_index do |d, i|
-      "  ##{(i + 1).to_s.rjust(2)}  #{d.name.ljust(8)}  #{d.human_size.rjust(10)}  #{d.kind.ljust(9)}  #{d.transport.ljust(6)}  #{d.model}"
+      "  ##{(i + 1).to_s.rjust(2)}  #{d.name.ljust(8)}  #{d.human_size.rjust(10)}  #{d.kind.ljust(9)}  #{d.transport.ljust(6)}  #{d.model}#{"  ← #{I18n.t("scan.disks.system_mark")}" if system.includes?(d.name)}"
     end.join('\n')
   end
 

@@ -923,6 +923,14 @@ scan:
     summary: "%{count} squelette(s) écrit(s) sous %{path}."
     would_write: "  [dry-run] écrirait %{path} (%{summary})"
     written: "  ✓ %{ref} → %{short}.host.yml (%{summary})"
+  disks:
+    none: "beryl : aucun disque physique détecté sur %{host}"
+    reading: "lecture des disques sur %{target} (lecture seule)…"
+    system_excluded: "  → %{names} : disque du système en cours (rescue), écarté des choix."
+    system_mark: "système en cours"
+    system_only: "  ⚠ %{names} : seul(s) disque(s) visible(s), et le système en cours démarre dessus — le serveur est-il bien en rescue ?"
+    title: "Disques détectés sur %{host} :"
+    unreadable: "  ⚠ disques non lus (%{error}) — serveur en rescue ? Sinon : beryl rescue %{host} --apply"
   dns_failed: "beryl : étape DNS non aboutie (%{error}) — la fiche est écrite ; relancez `beryl dns host %{host} --apply`."
   option:
     apply: "Applique : écrit le host.yml (chemin auto), puis propose le DNS (sinon : dry-run, prévisualise sans rien modifier)"

@@ -9,6 +9,19 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl scan` : la simulation lit les disques, le disque du rescue est écarté (0.7.37)
+
+* `beryl scan <hôte>` sans `--apply` affiche désormais les disques du
+  serveur, lus en ssh dans le rescue, en lecture seule. Rescue
+  injoignable : un avertissement, et le reste de la simulation s'affiche.
+* Le disque qui porte le système en cours (rescue d'un VPS, sur son propre
+  disque virtuel) est signalé dans le tableau et n'est plus proposé, y
+  compris par `all`. S'il est le seul disque, il reste proposé, avec un
+  avertissement : le serveur n'est sans doute pas en rescue.
+* Correction : le menu « Contrôleur RAID matériel présent » ne s'ouvre plus
+  sur un VPS (« disk » suffisait à reconnaître une carte RAID, donc aussi
+  « QEMU HARDDISK »).
+
 === `beryl fmt` simule par défaut, `--apply` écrit (0.7.36)
 
 * `beryl fmt [portée]` suit désormais la convention des autres commandes

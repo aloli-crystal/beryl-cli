@@ -278,6 +278,38 @@ describe Beryl::CLI::Scan do
     end
   end
 
+  describe "disque du système en cours (rescue)" do
+    disks = [sample_disk("sda", 3_000_000_000_i64), sample_disk("sdb", 80_000_000_000_i64)]
+
+    it ".parse_system_disks : les disques entiers, pas les partitions ni les md" do
+      Beryl::CLI::Scan.parse_system_disks("sda1 part\nsda disk\n").should eq(Set{"sda"})
+      Beryl::CLI::Scan.parse_system_disks("md1 raid1\nsda1 part\nsda disk\nsdb1 part\nsdb disk\n").should eq(Set{"sda", "sdb"})
+      Beryl::CLI::Scan.parse_system_disks("").should be_empty
+    end
+
+    it ".installable_disks : écarte le disque du rescue, garde l'ordre des autres" do
+      Beryl::CLI::Scan.installable_disks(disks, Set{"sda"}).map(&.name).should eq(["sdb"])
+      Beryl::CLI::Scan.installable_disks(disks, Set(String).new).should eq(disks)
+    end
+
+    it ".installable_disks : tout garder s'il ne resterait rien" do
+      Beryl::CLI::Scan.installable_disks(disks, Set{"sda", "sdb"}).should eq(disks)
+    end
+
+    it ".disks_table et .system_disks_note le signalent" do
+      lines = Beryl::CLI::Scan.disks_table(disks, Set{"sda"}).lines
+      lines[0].should contain("système en cours")
+      lines[1].should_not contain("système en cours")
+      Beryl::CLI::Scan.system_disks_note(disks, Set{"sda"}).to_s.should contain("sda : disque du système en cours")
+      Beryl::CLI::Scan.system_disks_note(disks, Set{"sda", "sdb"}).to_s.should contain("seul(s) disque(s)")
+      Beryl::CLI::Scan.system_disks_note(disks, Set(String).new).should be_nil
+    end
+
+    it "SYSTEM_DISKS_COMMAND : script sh valide" do
+      Process.run("sh", ["-n", "-c", Beryl::CLI::Scan::SYSTEM_DISKS_COMMAND]).success?.should be_true
+    end
+  end
+
   describe ".disk_choice_hint" do
     it "cite les vrais noms de disques" do
       candidates = %w[nvme0n1 nvme1n1 nvme2n1].map { |n| sample_disk(n) }
@@ -607,6 +639,16 @@ describe Beryl::CLI::Scan do
   end
 
   describe "Disk#hardware_raid?" do
+    it "faux pour le disque virtuel d'un VPS (« QEMU HARDDISK »)" do
+      model_disk("sda", "QEMU QEMU HARDDISK").hardware_raid?.should be_false
+    end
+
+    it "vrai pour les volumes logiques d'une carte (expressions entières)" do
+      ["HPE LOGICAL VOLUME", "DELL PERC H730", "Virtual Disk"].each do |model|
+        model_disk("sda", model).hardware_raid?.should be_true
+      end
+    end
+
     it "reconnaît un volume de contrôleur RAID matériel (MegaRAID)" do
       Beryl::CLI::Scan::Disk.new(name: "sda", size_bytes: 1_920_000_000_000_i64, model: "AVAGO MR9363-4i", is_ssd: false, transport: "").hardware_raid?.should be_true
     end
