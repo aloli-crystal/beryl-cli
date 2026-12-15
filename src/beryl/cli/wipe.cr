@@ -89,8 +89,13 @@ module Beryl::CLI::Wipe
     # `--all-declared` reste accepté pour compat (historiquement
     # explicite), mais a le même effet que le défaut quand le YAML
     # en a. Si le YAML n'a rien ET pas de --disk : erreur franche.
+    # Exception : un VPS dont la fiche ne nomme aucun disque, cherché plus
+    # bas dans le rescue.
     declared = host.all_declared_disks
-    if target_disks.empty?
+    find_disk = host.auto_disk? && (target_disks.empty? || all_declared)
+    if find_disk
+      # Rien à lire dans la fiche.
+    elsif target_disks.empty?
       if declared.empty?
         STDERR.puts "beryl : aucun disque à effacer."
         STDERR.puts "        Soit passez --disk=/dev/XXX (répétable),"
@@ -128,6 +133,14 @@ module Beryl::CLI::Wipe
       end
       STDERR.puts "        Lancez d'abord `beryl rescue #{host.fqdn}`"
       return EXIT_NOT_IN_RESCUE
+    end
+
+    if find_disk
+      if refusal = Beryl::CLI::Scan.find_rescue_disk(host, rescue_conn)
+        STDERR.puts I18n.t("common.error", message: refusal)
+        return EXIT_USAGE
+      end
+      target_disks.concat(host.all_declared_disks).uniq!
     end
 
     # Disque du système en cours : refusé, `--force` et essai à blanc compris.

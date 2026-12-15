@@ -945,6 +945,10 @@ scan:
     would_write: "  [dry-run] écrirait %{path} (%{summary})"
     written: "  ✓ %{ref} → %{short}.host.yml (%{summary})"
   disks:
+    auto_found: "  → %{name} (%{size}, %{model}) : seul disque hors du rescue, choisi pour ce VPS"
+    auto_many: "plusieurs disques possibles : %{names}. Déclarez dans la fiche de %{host} celui à utiliser (freebsd.zfs.<pool>.disks)"
+    auto_none: "aucun disque hors de celui du système en cours : %{host} est-il bien en rescue ?"
+    auto_note: "disks : trouvé dans le rescue par beryl (seul disque hors du rescue)"
     none: "beryl : aucun disque physique détecté sur %{host}"
     reading: "lecture des disques sur %{target} (lecture seule)…"
     system_excluded: "  → %{names} : disque du système en cours (rescue), écarté des choix."

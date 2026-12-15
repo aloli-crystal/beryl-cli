@@ -199,6 +199,9 @@ module Beryl::CLI::Bootstrap
     precheck = Beryl::CLI::Precheck.run(host, rescue_conn)
     Beryl::CLI::Precheck.report(host, precheck)
     unless precheck.ok
+      # Disque du VPS non trouvé : rien sur quoi installer, même avec `--force`.
+      return EXIT_USAGE if host.auto_disk?
+
       # `--force` ne permet jamais d'installer sur le disque du rescue :
       # contrôlé ici, une autre erreur ayant pu arrêter le précheck avant.
       if force && !Beryl::CLI::Scan.on_system_disks(rescue_conn, host.all_declared_disks).empty?

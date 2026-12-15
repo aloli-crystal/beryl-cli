@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "../../../src/beryl/cli/scan"
+require "../../support/rescue_connection"
 
 private FIXTURES = File.expand_path(File.join(__DIR__, "..", "..", "fixtures", "config"))
 
@@ -28,25 +29,6 @@ private def single_zroot(disks, raid = 0)
   [Beryl::CLI::Scan::PoolSpec.zroot(disks, raid)]
 end
 
-# Rescue simulé, sans ssh : `system` = réponse à SYSTEM_DISKS_COMMAND.
-private class RescueConnection < SSH::Connection
-  PARENTS = {
-    "/dev/disk/by-id/rescue" => "sdb disk\n",
-    "/dev/sda"               => "sda disk\n",
-    "/dev/sdb"               => "sdb disk\n",
-    "/dev/sdb1"              => "sdb1 part\nsdb disk\n",
-  }
-
-  def initialize(@system : String)
-    super("192.0.2.1")
-  end
-
-  def exec(command : String, stdin : String? = nil, raise_on_error : Bool = true) : SSH::Result
-    answer = command == Beryl::CLI::Scan::SYSTEM_DISKS_COMMAND ? @system : PARENTS[command.split[3]]
-    SSH::Result.new(answer, "", 0)
-  end
-end
-
 describe Beryl::CLI::Scan do
   describe ".render_yaml" do
     it "écrit `provider:` hérité du domaine (cas standard)" do
@@ -54,6 +36,15 @@ describe Beryl::CLI::Scan do
       host = root.resolve("loulou", domain_hint: "initech.example")
       yaml = Beryl::CLI::Scan.render_yaml(host, "loulou", single_zroot([sample_disk]))
       yaml.should contain("provider: ovh")
+    end
+
+    it "VPS à un seul disque : aucun nom de disque dans la fiche" do
+      with_command_config("kind: vps\nprovider: ovh\novh:\n  service_name: vps-1.vps.ovh.net\n") do |root|
+        host = Beryl::Config::Root.load(root).resolve("srv1", account_hint: "initech")
+        pool = YAML.parse(Beryl::CLI::Scan.render_yaml(host, "srv1", single_zroot([sample_disk]), auto_disk: true))["freebsd"]["zfs"]["zroot"]
+        pool["disks"]?.should be_nil
+        pool["raid"].as_i.should eq(0)
+      end
     end
 
     it "écrit inventory.commercial_range + bloc hardware: depuis l'inventaire de l'hébergeur" do

@@ -9,6 +9,15 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== VPS : beryl trouve lui-même le disque à installer (0.7.43)
+
+* Fiche d'un VPS à un seul pool, sans `disks:` : `beryl wipe` et
+  `beryl bootstrap` prennent le seul disque du rescue qui ne porte pas le
+  système en cours, et l'affichent. Aucun ou plusieurs disques possibles :
+  refus, `--force` compris.
+* `beryl scan` n'écrit plus le nom du disque dans la fiche d'un VPS qui n'en
+  a qu'un. Un disque déclaré reste respecté.
+
 === `beryl wipe` et `beryl bootstrap` refusent le disque du rescue (0.7.42)
 
 * Le disque du système en cours est refusé par les deux commandes, essai à

@@ -365,7 +365,7 @@ module Beryl::CLI::Scan
     pools = mix_models(pools, disks)
 
     yaml = render_yaml(host, short, pools,
-      provider_override: provider_override, ref: scan_ref, inventory: scan_inventory)
+      provider_override: provider_override, ref: scan_ref, inventory: scan_inventory, auto_disk: host.vps? && disks.size == 1)
     target = resolve_write_target(write_path, write_auto, config_root, host.account_name, host.domain_name, short,
       existing: host.virtual ? nil : host.node.source_path)
 
@@ -500,6 +500,23 @@ module Beryl::CLI::Scan
       parents = conn.exec("lsblk -nrso NAME,TYPE #{Process.quote(path)} 2>/dev/null", raise_on_error: false).stdout
       parse_system_disks(parents).intersects?(system)
     end
+  end
+
+  # VPS sans disque dans sa fiche : le seul disque du rescue qui ne porte pas
+  # le système en cours devient celui du pool boot. Aucun, ou plusieurs : le
+  # message du refus est rendu, rien n'est choisi.
+  def self.find_rescue_disk(host : Beryl::Config::ResolvedHost, conn : SSH::Connection) : String?
+    system = read_system_disks(conn)
+    found = read_disks(conn).reject { |d| system.includes?(d.name) }
+    return I18n.t("scan.disks.auto_none", host: host.fqdn) if found.empty?
+    if found.size > 1
+      names = found.map { |d| "#{d.dev_path} (#{d.human_size})" }.join(", ")
+      return I18n.t("scan.disks.auto_many", names: names, host: host.fqdn)
+    end
+    disk = found.first
+    host.rescue_disk = disk.dev_path
+    STDERR.puts I18n.t("scan.disks.auto_found", name: disk.dev_path, size: disk.human_size, model: disk.model)
+    nil
   end
 
   # Disques proposés à l'installation : sans ceux du système en cours, sauf
@@ -1154,6 +1171,9 @@ module Beryl::CLI::Scan
   # Niveau RAID en notation numérique (0=stripe, 1=mirror, 5=raidz,
   # 6=raidz2, 7=raidz3, 10=mirror_stripe) — traduit en mode ZFS par
   # `Beryl::Config::Zpool.zfs_mode` au moment du bootstrap.
+  #
+  # `auto_disk` : VPS à un seul disque, que `wipe` et `bootstrap` retrouvent
+  # eux-mêmes ; son nom, qui change d'un rescue à l'autre, n'est pas écrit.
   def self.render_yaml(
     host : Beryl::Config::ResolvedHost,
     short : String,
@@ -1161,6 +1181,7 @@ module Beryl::CLI::Scan
     provider_override : String? = nil,
     ref : Beryl::Adapter::ServerRef? = nil,
     inventory : Beryl::Adapter::Inventory? = nil,
+    auto_disk : Bool = false,
   ) : String
     String.build do |io|
       io << "# Généré par `beryl scan` le " << Beryl.format_timestamp(Time.local) << '\n'
@@ -1189,6 +1210,10 @@ module Beryl::CLI::Scan
           io << "      mountpoint: " << yaml_scalar(mp) << "   # point de montage FreeBSD\n"
         end
         io << "      raid: " << pool.raid << "             # " << Beryl::Config::Zpool.legend(Beryl::Config::Zpool.possible_levels(pool.disks.size)) << "\n"
+        if auto_disk
+          io << "      # " << I18n.t("scan.disks.auto_note") << '\n'
+          next
+        end
         io << "      disks:\n"
         pool.disks.each { |d| io << "        - " << yaml_scalar(d.dev_path) << "  # " << d.human_size << " " << d.kind << " " << d.model << '\n' }
       end

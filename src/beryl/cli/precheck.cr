@@ -43,25 +43,9 @@ module Beryl::CLI::Precheck
     warnings = [] of String
     detected = [] of String
 
-    # 1. Validation config
-    begin
-      host.validate_zfs!
-    rescue ex : Beryl::Config::Zpool::UnknownRaidLevel
-      errors << ex.message.to_s
-    rescue ex : Beryl::Config::Zpool::InvalidDiskCount
-      errors << ex.message.to_s
-    rescue ex : Beryl::Config::ResolvedHost::NoZFSPool
-      errors << ex.message.to_s
-    rescue ex : Beryl::Config::ResolvedHost::NoBootPool
-      errors << ex.message.to_s
-    rescue ex : Beryl::Config::ResolvedHost::MultipleBootPools
-      errors << ex.message.to_s
-    rescue ex : Beryl::Config::ResolvedHost::DuplicatedDisk
-      errors << ex.message.to_s
-    rescue ex : Beryl::Config::ResolvedHost::MissingMountpoint
-      errors << ex.message.to_s
-    end
-
+    # 1. Validation config (VPS sans disque déclaré : après l'étape 3)
+    auto_disk = host.auto_disk?
+    check_zfs(host, errors) unless auto_disk
     return Result.new(false, detected, errors, warnings) unless errors.empty?
 
     # 2. SSH rescue
@@ -84,6 +68,16 @@ module Beryl::CLI::Precheck
       next unless size
       next if size < 1_000_000_000 # < 1 Go : pas un vrai disque
       detected << name
+    end
+
+    # VPS : le disque que la fiche ne nomme pas, puis la validation en attente.
+    if auto_disk
+      if refusal = Beryl::CLI::Scan.find_rescue_disk(host, conn)
+        errors << refusal
+        return Result.new(false, detected, errors, warnings)
+      end
+      check_zfs(host, errors)
+      return Result.new(false, detected, errors, warnings) unless errors.empty?
     end
 
     # 4. Comparaison
@@ -115,6 +109,17 @@ module Beryl::CLI::Precheck
     resources = Beryl::Bootstrap::RescueResources.parse(conn.exec(command, raise_on_error: false).stdout)
 
     Result.new(errors.empty?, detected, errors, warnings, resources)
+  end
+
+  # Validation de la config ZFS : ajoute l'erreur à `errors`.
+  private def self.check_zfs(host : Beryl::Config::ResolvedHost, errors : Array(String)) : Nil
+    host.validate_zfs!
+  rescue ex : Beryl::Config::Zpool::UnknownRaidLevel | Beryl::Config::Zpool::InvalidDiskCount
+    errors << ex.message.to_s
+  rescue ex : Beryl::Config::ResolvedHost::NoZFSPool | Beryl::Config::ResolvedHost::NoBootPool | Beryl::Config::ResolvedHost::MultipleBootPools
+    errors << ex.message.to_s
+  rescue ex : Beryl::Config::ResolvedHost::DuplicatedDisk | Beryl::Config::ResolvedHost::MissingMountpoint
+    errors << ex.message.to_s
   end
 
   # Affichage convivial d'un résultat sur STDERR.

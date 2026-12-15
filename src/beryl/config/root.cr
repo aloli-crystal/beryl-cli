@@ -391,6 +391,9 @@ module Beryl::Config
     getter virtual : Bool # true si pas de fichier
     # Bastions du domaine (FQDN triés), posés par `Root` : replis du rebond.
     property bastion_fqdns : Array(String) = [] of String
+    # Disque du pool boot trouvé dans le rescue (cf. `auto_disk?`), le temps
+    # d'une commande : jamais écrit dans la fiche.
+    property rescue_disk : String? = nil
     @inventory : Beryl::Adapter::Inventory?
 
     def initialize(
@@ -1201,16 +1204,26 @@ module Beryl::Config
       pools_from(zfs)
     end
 
+    # VPS dont la fiche ne nomme aucun disque : beryl le trouve dans le rescue.
+    # Un seul pool, sinon rien ne dit quel disque va où.
+    def auto_disk? : Bool
+      pools = zpools
+      vps? && pools.size == 1 && pools.first.boot && pools.first.disks.empty?
+    end
+
     # Pools d'une section `zfs:` (multi-pool), FreeBSD ou Linux.
     private def pools_from(zfs : Hash(YAML::Any, YAML::Any)) : Array(Beryl::Config::Pool)
       zfs.map do |name_any, value_any|
         name = name_any.as_s
         h = value_any.as_h? || {} of YAML::Any => YAML::Any
+        boot = h[YAML::Any.new("boot")]?.try(&.as_bool?) || false
+        disks = h[YAML::Any.new("disks")]?.try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
+        disks = [rescue_disk].compact if boot && disks.empty?
         Beryl::Config::Pool.new(
           name: name,
-          boot: h[YAML::Any.new("boot")]?.try(&.as_bool?) || false,
+          boot: boot,
           raid: (h[YAML::Any.new("raid")]?.try(&.as_i?) || 0),
-          disks: (h[YAML::Any.new("disks")]?.try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String),
+          disks: disks,
           mountpoint: h[YAML::Any.new("mountpoint")]?.try(&.as_s?),
           encryption: parse_encryption(h[YAML::Any.new("encryption")]?, name),
           profile: h[YAML::Any.new("profile")]?.try(&.as_s?),
