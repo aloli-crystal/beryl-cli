@@ -1,4 +1,5 @@
 require "../primitive"
+require "../../bootstrap/mfsbsd_release"
 require "../../bootstrap/vm_disk"
 
 module Beryl::Apply
@@ -13,6 +14,9 @@ module Beryl::Apply
   # même si les paramètres ont changé ; le système de l'invité se met
   # ensuite à jour de l'intérieur (`beryl os-upgrade`).
   #
+  # Image d'installation : la plus récente de `mfsbsd_repo` qui répond à
+  # `mfsbsd_version`, cherchée seulement si le disque est à créer.
+  #
   # Step YAML :
   #
   #     - freebsd-vm-disk:
@@ -22,8 +26,8 @@ module Beryl::Apply
   #         hostname: freebsd-vm
   #         user: admin
   #         key: "ssh-ed25519 AAAA… admin"
-  #         mfsbsd_url: https://…/mfsbsd-se-15.1-RELEASE-amd64.iso
-  #         mfsbsd_sha256: 0123…
+  #         mfsbsd_repo: initech/mfsbsd-se
+  #         mfsbsd_version: "15"
   #         owner: freebsdvm:kvm
   #         memory: 4G
   #         cpus: "2"
@@ -33,6 +37,12 @@ module Beryl::Apply
   #         gateway: 10.100.0.1
   #         nameservers: "213.186.33.99"
   class FreebsdVmDisk < Primitive
+    alias Images = Beryl::Bootstrap::MfsBSDRelease
+
+    # `fetcher` : lecture de l'API GitHub, injectable pour les specs.
+    def initialize(@fetcher : Images::Fetcher = ->Images.default_fetch(String))
+    end
+
     def name : String
       "freebsd-vm-disk"
     end
@@ -50,8 +60,6 @@ module Beryl::Apply
         hostname: required_string(params, "hostname"),
         user: required_string(params, "user"),
         key: required_string(params, "key").strip,
-        mfsbsd_url: required_string(params, "mfsbsd_url"),
-        mfsbsd_sha256: required_string(params, "mfsbsd_sha256"),
         owner: required_string(params, "owner"),
         memory: required_string(params, "memory"),
         cpus: required_string(params, "cpus"),
@@ -60,6 +68,8 @@ module Beryl::Apply
         gateway: bhyve ? required_string(params, "gateway") : nil,
         nameservers: bhyve ? required_string(params, "nameservers") : nil,
       )
+      image_repo = required_string(params, "mfsbsd_repo")
+      image_version = required_string(params, "mfsbsd_version")
       errors = disk.errors
       return StepResult.failed("freebsd-vm-disk : #{errors.join(" ; ")}") unless errors.empty?
 
@@ -68,7 +78,15 @@ module Beryl::Apply
         return StepResult.skipped("#{path} déjà présent (créé une seule fois)")
       end
 
-      msg = "#{path} : FreeBSD #{disk.release} installé en pkgbase (#{disk.size}, compte #{disk.user})"
+      begin
+        image = Images.latest(image_repo, image_version, @fetcher)
+      rescue ex : Images::DetectionFailed
+        return StepResult.failed("freebsd-vm-disk : #{ex.message}")
+      end
+      disk.mfsbsd_url = image.image_url
+      disk.mfsbsd_sha256 = image.sha256
+
+      msg = "#{path} : FreeBSD #{disk.release} installé en pkgbase (#{disk.size}, compte #{disk.user}, mfsBSD #{image.version})"
       return StepResult.applied("#{msg} (dry-run)") if dry_run
 
       install = "#{path}.install-pkgbase.sh"

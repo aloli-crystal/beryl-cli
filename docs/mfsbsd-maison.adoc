@@ -8,8 +8,7 @@ une seule personne : sa dernière publication (20 janvier 2026) s'arrête à
 15.0, sans 14.4 ni 15.1, et rien ne garantit une image FreeBSD 16. beryl
 peut donc démarrer une image *construite par nos soins*.
 
-Sans réglage, rien ne change : beryl détecte la dernière image officielle
-sur GitHub.
+Sans réglage, beryl prend la dernière image officielle sur GitHub.
 
 == Construire et publier l'image
 
@@ -34,25 +33,36 @@ s'y connecte dans la machine virtuelle du rescue, jamais exposée.
 == Déclarer l'image à beryl
 
 Dans `~/.config/beryl/<société>/_defaults.yml` (ou au niveau d'un domaine
-ou d'un hôte), les trois clés ensemble, recopiées des notes de la release :
+ou d'un hôte) :
 
 [source,yaml]
 ----
-mfsbsd_url: https://github.com/papilip/mfsbsd-se/releases/download/mfsbsd-se-15.1/mfsbsd-se-15.1-RELEASE-amd64.iso
-mfsbsd_version: "15.1"
-mfsbsd_sha256: <empreinte de la release>
+mfsbsd_repo: papilip/mfsbsd-se
+mfsbsd_version: "15"
 ----
 
-`beryl bootstrap` prend alors cette image à la place de la détection
-GitHub et vérifie son empreinte dans le rescue après le téléchargement (et
-pour une image déjà en cache) : une image qui ne correspond pas est
-effacée, et rien n'est démarré. Une déclaration incomplète (adresse sans
-version ni empreinte, adresse en http) arrête le bootstrap, sans repli sur
-l'image officielle.
+`mfsbsd_version` choisit l'image parmi les releases du dépôt :
+
+* `"15"` : la dernière 15.x publiée. Une nouvelle mineure est prise sans
+  toucher à la configuration ; une nouvelle majeure, jamais ;
+* `"15.1"` : celle-là seulement, pour revenir à une image précise ;
+* absente : la plus haute, toutes majeures confondues.
+
+L'empreinte sha256 est celle que GitHub publie avec l'image ; elle est
+vérifiée dans le rescue après le téléchargement (et pour une image déjà en
+cache) : une image qui ne correspond pas est effacée, et rien n'est
+démarré. Elle détecte un téléchargement abîmé, pas une image remplacée
+dans le dépôt lui-même. GitHub injoignable, aucune image de cette version
+ou empreinte absente : le bootstrap s'arrête, sans repli sur l'image
+officielle.
 
 `--iso-url` garde la priorité, pour un essai ponctuel, sans vérification
-d'empreinte. `--freebsd-version` prend l'image maison si sa version est la
-même, l'image officielle sinon.
+d'empreinte. `--freebsd-version` choisit l'image elle-même en
+`install_type: distribution_sets` ; en pkgbase, seulement le système
+installé.
+
+Les recettes `kvm-freebsd-guest` et `bhyve-freebsd-guest` installent leur
+invité avec la même image.
 
 == Nouvelle version de FreeBSD
 
@@ -89,8 +99,8 @@ gh run watch --repo papilip/mfsbsd-se
 +
 Le flux refuse d'écraser une release existante : pour reconstruire une
 version, supprimer d'abord sa release.
-. *Contrôle.* Les notes de la release donnent l'empreinte et les trois
-  lignes de configuration. Pour un contrôle indépendant :
+. *Contrôle.* Les notes de la release donnent l'empreinte. Pour un
+  contrôle indépendant :
 +
 [source,sh]
 ----
@@ -99,13 +109,13 @@ curl -fLO $B/mfsbsd-se-16.0-RELEASE-amd64.iso -fLO $B/mfsbsd-se-16.0-RELEASE-amd
 shasum -a 256 -c mfsbsd-se-16.0-RELEASE-amd64.iso.sha256
 bsdtar tf mfsbsd-se-16.0-RELEASE-amd64.iso | grep -E 'base.txz|kernel.txz|mfsroot'
 ----
-. *Déclaration.* Remplacer les trois clés (`mfsbsd_url`,
-  `mfsbsd_version`, `mfsbsd_sha256`) dans la configuration de *chaque*
-  société, puis commiter chaque dépôt de configuration :
-  `~/.config/beryl/quimeo/_defaults.yml` et
-  `~/.config/beryl/aloli/_default.yml`. Pour essayer d'abord sur un seul
-  hôte, poser les trois clés dans le fichier de cet hôte : le niveau le
-  plus précis l'emporte.
+. *Déclaration.* Pour une mineure, rien à faire : `mfsbsd_version: "15"`
+  la prend dès sa publication. Pour une majeure, passer `mfsbsd_version`
+  à `"16"` dans la configuration de *chaque* société
+  (`~/.config/beryl/quimeo/_defaults.yml` et
+  `~/.config/beryl/aloli/_default.yml`), puis commiter chaque dépôt. Pour
+  essayer d'abord sur un seul hôte, poser la clé dans le fichier de cet
+  hôte : le niveau le plus précis l'emporte.
 . *Validation.* Un bootstrap complet sur un serveur de test (voir
   ci-dessous) avant de bootstrapper un serveur de production.
 

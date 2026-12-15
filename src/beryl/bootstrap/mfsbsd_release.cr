@@ -1,11 +1,12 @@
 require "http/client"
 require "json"
+require "../i18n"
 
 module Beryl::Bootstrap
-  # Détection de la dernière release mfsBSD disponible sur
-  # https://github.com/mmatuska/mfsbsd/releases (source officielle
-  # actuelle, miroirée sur mfsbsd.vx.sk seulement pour les anciennes
-  # majors).
+  # Recherche de l'image mfsBSD SE dans les releases d'un dépôt GitHub :
+  # celui de la configuration (`mfsbsd_repo`, ex. nos images), sinon celui
+  # du projet mfsBSD. `mfsbsd_version` limite la recherche : « 15 » = la
+  # dernière 15.x, « 15.1 » = celle-là seulement.
   #
   # **Pourquoi dynamique :** mfsBSD évolue dans son coin côté Martin
   # Matuska, au fil des releases FreeBSD. Figer une version en dur dans
@@ -25,7 +26,8 @@ module Beryl::Bootstrap
   # L'opérateur peut forcer une version avec
   # `beryl bootstrap --freebsd-version=X.Y`.
   module MfsBSDRelease
-    LATEST_API_URL = "https://api.github.com/repos/mmatuska/mfsbsd/releases/latest"
+    # Dépôt du projet mfsBSD, pris sans `mfsbsd_repo`.
+    OFFICIAL_REPO = "mmatuska/mfsbsd"
 
     # Pattern extrayant la version FreeBSD d'un nom d'asset mfsBSD SE.
     # Accepte `.iso` (format actuel GitHub) et `.img` (ancien format vx.sk).
@@ -37,8 +39,9 @@ module Beryl::Bootstrap
       getter major : String     # ex: "15"
       getter abi : String       # ex: "FreeBSD:15:amd64"
       getter image_url : String # URL complète du .iso / .img
+      getter sha256 : String    # empreinte publiée par GitHub
 
-      def initialize(@version, @major, @abi, @image_url)
+      def initialize(@version, @major, @abi, @image_url, @sha256)
       end
     end
 
@@ -48,11 +51,15 @@ module Beryl::Bootstrap
     # Fetcher injectable : reçoit une URL, retourne le corps texte.
     alias Fetcher = String -> String
 
-    # Fetcher par défaut : `HTTP::Client.get` avec User-Agent (GitHub API
-    # refuse les requêtes sans User-Agent).
+    # Fetcher par défaut : `HTTP::Client` avec User-Agent (GitHub API
+    # refuse les requêtes sans User-Agent). Panne de réseau comprise, tout
+    # échec est un `DetectionFailed`.
     def self.default_fetch(url : String) : String
-      response = HTTP::Client.get(
-        url,
+      client = HTTP::Client.new(URI.parse(url))
+      client.connect_timeout = 10.seconds
+      client.read_timeout = 30.seconds
+      response = client.get(
+        URI.parse(url).request_target,
         HTTP::Headers{
           "User-Agent" => "beryl/#{Beryl::VERSION}",
           "Accept"     => "application/vnd.github+json",
@@ -62,61 +69,51 @@ module Beryl::Bootstrap
         "HTTP #{response.status_code} sur #{url}"
       ) unless response.status_code == 200
       response.body
+    rescue ex : IO::Error | OpenSSL::Error
+      raise DetectionFailed.new("#{url} : #{ex.message}")
     end
 
-    # Détecte la dernière mfsBSD SE disponible sur GitHub releases.
-    #
-    # Étapes :
-    #   1. GET l'API GitHub → JSON de la dernière release
-    #   2. Parcourt `assets[]` et filtre ceux dont le nom matche
-    #      `mfsbsd-se-<X>.<Y>-RELEASE-amd64.<iso|img>$`
-    #   3. Retourne l'Info de la plus haute version (par (major, minor))
+    # Plus haute version publiée par `repo` qui répond à `wanted` (nil :
+    # toutes). Brouillons et préversions ignorés. Une image sans empreinte
+    # est refusée : rien ne permettrait de vérifier le téléchargement.
     #
     # `fetcher` est injectable pour les tests.
-    def self.latest(fetcher : Fetcher = ->default_fetch(String)) : Info
-      body = fetcher.call(LATEST_API_URL)
-      parsed = JSON.parse(body)
-      assets = parsed["assets"]?.try(&.as_a?) || raise DetectionFailed.new(
-        "aucun champ `assets[]` dans la réponse GitHub"
-      )
+    def self.latest(repo : String? = nil, wanted : String? = nil, fetcher : Fetcher = ->default_fetch(String)) : Info
+      repo ||= OFFICIAL_REPO
+      fail!(I18n.t("bootstrap.image.invalid_repo", repo: repo)) unless repo.matches?(/\A[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+\z/)
+      fail!(I18n.t("bootstrap.image.invalid_version", version: wanted)) if wanted && !wanted.matches?(/\A\d+(\.\d+)?\z/)
 
-      candidates = [] of {Int32, Int32, String}
-      assets.each do |asset|
-        name = asset["name"]?.try(&.as_s?) || next
-        url = asset["browser_download_url"]?.try(&.as_s?) || next
-        if m = SE_ASSET_RX.match(name)
-          candidates << {m[1].to_i, m[2].to_i, url}
-        end
-      end
+      best = candidates(fetcher.call("https://api.github.com/repos/#{repo}/releases?per_page=100"), repo)
+        .select { |c| wanted.nil? || wanted == c.version || wanted == c.version.split('.').first }
+        .max_by? { |c| c.version.split('.').map(&.to_i) }
+      fail!(I18n.t("bootstrap.image.no_image", repo: repo, version: wanted || "X.Y")) unless best
+      sha256 = best.digest.to_s.lchop("sha256:")
+      fail!(I18n.t("bootstrap.image.no_digest", url: best.url)) unless sha256.matches?(/\A[0-9a-f]{64}\z/)
 
-      raise DetectionFailed.new(
-        "aucun asset mfsbsd-se-<X>.<Y>-RELEASE-amd64.(iso|img) dans la release GitHub"
-      ) if candidates.empty?
-
-      best = candidates.max_by { |(ma, mi, _)| {ma, mi} }
-      major, minor, url = best
-      Info.new(
-        version: "#{major}.#{minor}",
-        major: major.to_s,
-        abi: "FreeBSD:#{major}:amd64",
-        image_url: url,
-      )
+      major = best.version.split('.').first
+      Info.new(version: best.version, major: major, abi: "FreeBSD:#{major}:amd64", image_url: best.url, sha256: sha256)
     end
-  end
 
-  module MfsBSDRelease
-    # Image maison déclarée dans la configuration (`mfsbsd_url`,
-    # `mfsbsd_version`, `mfsbsd_sha256`) : remplace la détection GitHub.
-    # Lève `DetectionFailed` si la déclaration est incomplète ou incohérente
-    # (pas de repli silencieux sur l'image officielle).
-    def self.from_config(url : String, version : String?, sha256 : String?) : Info
-      raise DetectionFailed.new("`mfsbsd_url` déclaré sans `mfsbsd_version` (ex. \"15.1\")") unless version
-      m = /\A(\d+)\.(\d+)\z/.match(version) ||
-          raise DetectionFailed.new("`mfsbsd_version` invalide : #{version.inspect} (attendu X.Y, ex. \"15.1\")")
-      raise DetectionFailed.new("`mfsbsd_url` doit être en https : #{url}") unless url.starts_with?("https://")
-      raise DetectionFailed.new("`mfsbsd_url` déclaré sans `mfsbsd_sha256`") unless sha256
-      raise DetectionFailed.new("`mfsbsd_sha256` invalide (64 caractères hexadécimaux attendus)") unless sha256.matches?(/\A[0-9a-f]{64}\z/)
-      Info.new(version: version, major: m[1], abi: "FreeBSD:#{m[1]}:amd64", image_url: url)
+    private record Candidate, version : String, url : String, digest : String?
+
+    # Images SE des releases publiées, dans l'ordre de GitHub (la plus
+    # récente d'abord : à version égale, c'est elle qui est gardée).
+    private def self.candidates(body : String, repo : String) : Array(Candidate)
+      releases = JSON.parse(body).as_a? || fail!(I18n.t("bootstrap.image.unreadable", repo: repo))
+      releases.reject { |r| r["draft"]?.try(&.as_bool?) || r["prerelease"]?.try(&.as_bool?) }
+        .flat_map { |r| r["assets"]?.try(&.as_a?) || [] of JSON::Any }
+        .compact_map do |asset|
+          m = SE_ASSET_RX.match(asset["name"]?.try(&.as_s?).to_s)
+          url = asset["browser_download_url"]?.try(&.as_s?)
+          next unless m && url && url.matches?(%r{\Ahttps://[^\s"'`$\\]+\z})
+          Candidate.new("#{m[1]}.#{m[2]}", url, asset["digest"]?.try(&.as_s?))
+        end
+    rescue JSON::ParseException
+      fail!(I18n.t("bootstrap.image.unreadable", repo: repo))
+    end
+
+    private def self.fail!(message : String) : NoReturn
+      raise DetectionFailed.new(message)
     end
   end
 

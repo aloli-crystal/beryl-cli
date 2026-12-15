@@ -85,7 +85,7 @@ chmod 0700 "${WORK}/askpass"
 echo "[freebsd-vm-disk] téléchargement de ${ISO_URL}"
 fetch -q -o "${WORK}/mfsbsd.iso" "$ISO_URL"
 if [ "$(sha256 -q "${WORK}/mfsbsd.iso")" != "$ISO_SHA256" ]; then
-  echo "[freebsd-vm-disk] empreinte SHA-256 de l'image différente de mfsbsd_sha256" >&2
+  echo "[freebsd-vm-disk] empreinte SHA-256 de l'image différente de celle publiée" >&2
   exit 1
 fi
 echo "[freebsd-vm-disk] empreinte SHA-256 vérifiée"

@@ -177,7 +177,7 @@ Chaque commande est utilisable sous sa forme longue ou sa forme courte :
 |`--dry-run` |`-n` |Affiche le plan d'install sans lancer
 |`--skip-recipes` | |Ne pas enchaîner `beryl apply` (les recettes) après l'installation
 |`--force` |`-f` |Bypass le précheck
-|`--iso-url=URL` |`-i` |URL mfsBSD (override ; sans vérification d'empreinte). Image maison permanente : clés `mfsbsd_url`, `mfsbsd_version`, `mfsbsd_sha256` (voir `docs/mfsbsd-maison.adoc`)
+|`--iso-url=URL` |`-i` |URL mfsBSD (override ; sans vérification d'empreinte). Dépôt et version des images : clés `mfsbsd_repo` et `mfsbsd_version` (voir `docs/mfsbsd-maison.adoc`)
 |`--freebsd-version=VER` |`-v` |Version FreeBSD
 |`--help` |`-h` |Aide
 |===

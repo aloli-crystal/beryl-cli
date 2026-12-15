@@ -125,44 +125,30 @@ module Beryl::CLI::Bootstrap
     mfsbsd_version : String
     abi : String
     resolved_iso_url = iso_url_override
-    # Image mfsBSD SE maison (`mfsbsd_url` de la config, ex. release
-    # `papilip/mfsbsd-se`) : remplace la détection GitHub, sauf `--iso-url`.
-    # Son empreinte est vérifiée dans le rescue après téléchargement.
-    own_mfsbsd_url = iso_url_override ? nil : host.mfsbsd_url
+    # Empreinte publiée avec l'image, vérifiée dans le rescue après le
+    # téléchargement ; aucune avec `--iso-url`.
     image_sha256 : String? = nil
     # pkgbase (`install_type: packages`) : le système est installé par `pkg`
     # depuis le dépôt `base_release_<mineure>` — mfsBSD n'est qu'un OUTIL
     # d'installation, sa version ne limite PAS celle installée (même majeure).
     pkgbase = host.freebsd_string("install_type") == "packages"
-    if (forced = freebsd_version_flag) && !pkgbase
+    forced = freebsd_version_flag
+    if forced && !pkgbase && iso_url_override
       freebsd_version = forced
       mfsbsd_version = forced
       abi = "FreeBSD:#{forced.split('.').first}:amd64"
-      # Image maison de la même version : prise à la place de GitHub.
-      if (url = own_mfsbsd_url) && host.mfsbsd_version == forced
-        begin
-          own = Beryl::Bootstrap::MfsBSDRelease.from_config(url, host.mfsbsd_version, host.mfsbsd_sha256)
-        rescue ex : Beryl::Bootstrap::MfsBSDRelease::DetectionFailed
-          STDERR.puts "beryl : image mfsBSD maison mal déclarée — #{ex.message}"
-          return EXIT_USAGE
-        end
-        resolved_iso_url = own.image_url
-        image_sha256 = host.mfsbsd_sha256
-      end
     else
       begin
-        info =
-          if url = own_mfsbsd_url
-            Beryl::Bootstrap::MfsBSDRelease.from_config(url, host.mfsbsd_version, host.mfsbsd_sha256)
-          else
-            Beryl::Bootstrap::MfsBSDRelease.latest
-          end
-        image_sha256 = host.mfsbsd_sha256 if own_mfsbsd_url
+        # Archives : la version installée est celle de l'image, donc
+        # `--freebsd-version` choisit l'image.
+        wanted = pkgbase ? host.mfsbsd_version : (forced || host.mfsbsd_version)
+        info = Beryl::Bootstrap::MfsBSDRelease.latest(host.mfsbsd_repo, wanted)
+        image_sha256 = info.sha256 unless iso_url_override
         mfsbsd_version = info.version
         abi = info.abi
         resolved_iso_url ||= info.image_url
-        origin = own_mfsbsd_url ? "image maison (mfsbsd_url)" : "détectée sur GitHub"
-        STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} [Étape 1] mfsBSD SE #{origin} : #{info.version} (#{info.image_url})"
+        STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} " +
+                    I18n.t("bootstrap.image.found", version: info.version, url: resolved_iso_url)
         latest_by_branch = begin
           Beryl::FreebsdRelease.latest_by_branch
         rescue
@@ -179,15 +165,14 @@ module Beryl::CLI::Bootstrap
           # Archives (`distribution_sets`) : la version installée EST celle de
           # mfsBSD, qui peut être en retard sur la dernière release. On informe.
           fb = latest_by_branch.values.max_by? { |v| Beryl::FreebsdRelease.version_key(v) }
-          if fb && Beryl::FreebsdRelease.version_key(fb) > Beryl::FreebsdRelease.version_key(info.version)
+          if fb && !forced && Beryl::FreebsdRelease.version_key(fb) > Beryl::FreebsdRelease.version_key(info.version)
             STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag("beryl bootstrap")} ⚠️  FreeBSD #{fb}-RELEASE est sortie (dernière du projet), " \
                         "mais mfsBSD SE n'est dispo qu'en #{info.version} → bootstrap installe #{info.version}."
             STDERR.puts "        Pour #{fb} : passez à `install_type: packages` (pkgbase), ou attendez la mfsBSD SE #{fb}."
           end
         end
       rescue ex : Beryl::Bootstrap::MfsBSDRelease::DetectionFailed
-        STDERR.puts(own_mfsbsd_url ? "beryl : image mfsBSD maison mal déclarée — #{ex.message}" : "beryl : impossible de détecter la dernière version mfsBSD SE — #{ex.message}")
-        STDERR.puts "        Passez --freebsd-version=X.Y pour forcer une version."
+        STDERR.puts I18n.t("bootstrap.image.failed", message: ex.message)
         return EXIT_USAGE
       end
     end

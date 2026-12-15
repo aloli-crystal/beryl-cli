@@ -48,8 +48,10 @@ module Beryl::Bootstrap
     getter hostname : String
     getter user : String
     getter key : String
-    getter mfsbsd_url : String
-    getter mfsbsd_sha256 : String
+    # Image qui installe l'invité (adresse, empreinte) : cherchée une fois
+    # les paramètres vérifiés et l'absence du disque constatée.
+    property mfsbsd_url : String
+    property mfsbsd_sha256 : String
     getter owner : String
     getter memory : String
     getter cpus : String
@@ -62,8 +64,9 @@ module Beryl::Bootstrap
     getter nameservers : String?
 
     def initialize(@path : String, @size : String, @release : String, @hostname : String,
-                   @user : String, @key : String, @mfsbsd_url : String, @mfsbsd_sha256 : String,
+                   @user : String, @key : String,
                    @owner : String, @memory : String, @cpus : String,
+                   @mfsbsd_url : String = "", @mfsbsd_sha256 : String = "",
                    @bridge : String? = nil, @address : String? = nil, @gateway : String? = nil,
                    @nameservers : String? = nil)
     end
@@ -78,8 +81,6 @@ module Beryl::Bootstrap
     def errors : Array(String)
       errs = [] of String
       errs << "release `#{@release}` : attendu X.Y (ex. 15.1)" unless @release.matches?(/\A\d+\.\d+\z/)
-      errs << "mfsbsd_sha256 : 64 caractères hexadécimaux attendus" unless @mfsbsd_sha256.matches?(/\A[0-9a-f]{64}\z/i)
-      errs << "mfsbsd_url : adresse https attendue" unless @mfsbsd_url.matches?(%r{\Ahttps://[^\s"'`$\\]+\z})
       errs << "size `#{@size}` : taille QEMU attendue (ex. 100G)" unless @size.matches?(/\A\d+[KMGT]?\z/)
       errs << "memory `#{@memory}` : taille QEMU attendue (ex. 4G)" unless @memory.matches?(/\A\d+[MG]?\z/)
       errs << "cpus `#{@cpus}` : entier attendu" unless @cpus.matches?(/\A[1-9]\d*\z/)

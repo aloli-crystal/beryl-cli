@@ -550,12 +550,12 @@ module Beryl::CLI::Apply
     # Compte par lequel beryl se connecte : une recette qui restreint l'accès
     # SSH (`sshd-allow-users`) s'en sert pour ne jamais fermer sa propre porte.
     vars["connect_user"] = ssh_user
-    # Image mfsBSD des installations (`mfsbsd_url`, `mfsbsd_sha256` de la
-    # fiche) → `{{ mfsbsd_url }}`, `{{ mfsbsd_sha256 }}` : la recette
-    # `kvm-freebsd-guest` installe son invité avec la même image que les
-    # serveurs, sans recopie dans ses arguments.
-    host.mfsbsd_url.try { |v| vars["mfsbsd_url"] = v }
-    host.mfsbsd_sha256.try { |v| vars["mfsbsd_sha256"] = v }
+    # Image mfsBSD des installations → `{{ mfsbsd_repo }}`,
+    # `{{ mfsbsd_version }}` : `kvm-freebsd-guest` et `bhyve-freebsd-guest`
+    # installent leur invité avec la même image que les serveurs. L'image
+    # n'est cherchée sur GitHub que si le disque de l'invité est à créer.
+    host.mfsbsd_repo.try { |v| vars["mfsbsd_repo"] = v }
+    host.mfsbsd_version.try { |v| vars["mfsbsd_version"] = v }
     context = Beryl::Apply::Context.new(
       protected_keys: connecting_pubkeys(host),
       vars: vars,

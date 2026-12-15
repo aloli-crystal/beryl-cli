@@ -123,9 +123,6 @@ describe Beryl::Bootstrap::VmDisk do
 
     it "refuse ce qui entrerait mal dans le pilote shell" do
       make_disk(release: "15").errors.should_not be_empty
-      make_disk(mfsbsd_sha256: "abc").errors.should_not be_empty
-      make_disk(mfsbsd_url: "http://example.org/x.iso").errors.should_not be_empty
-      make_disk(mfsbsd_url: "https://example.org/$(id).iso").errors.should_not be_empty
       make_disk(key: "").errors.should_not be_empty
       make_disk(size: "100G; reboot").errors.should_not be_empty
       make_disk(memory: "4G\"").errors.should_not be_empty

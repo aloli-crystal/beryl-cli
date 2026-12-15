@@ -9,6 +9,20 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Image mfsBSD : toujours la dernière du dépôt déclaré (0.7.41)
+
+* Clé `mfsbsd_repo` (ex. `initech/mfsbsd-se`) : beryl cherche l'image dans
+  les releases GitHub de ce dépôt. `mfsbsd_version: "15"` prend la dernière
+  15.x, jamais une 16 ; `"15.1"` prend celle-là seulement.
+* Empreinte lue sur GitHub, plus à recopier. GitHub injoignable, version ou
+  empreinte absente : le bootstrap s'arrête avant de toucher aux disques.
+* RUPTURE : `mfsbsd_url` et `mfsbsd_sha256` ne sont plus lues.
+* RUPTURE : primitive `freebsd-vm-disk`, paramètres `mfsbsd_repo` et
+  `mfsbsd_version` à la place (recettes ≥ 0.0.118). L'image n'est cherchée
+  que si le disque de la VM est à créer.
+* `--freebsd-version` en `distribution_sets` : image de cette version prise
+  dans le dépôt déclaré, sans repli sur l'image officielle.
+
 === `beryl bootstrap` : libérer la place du rescue avant de s'en servir (0.7.40)
 
 * Le dossier de travail est nettoyé, mesuré et monté en mémoire AVANT

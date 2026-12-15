@@ -1,139 +1,94 @@
 require "../../spec_helper"
 
-# Réponse API GitHub minimale, utilisée comme fixture pour isoler
-# MfsBSDRelease des tests réseau réels.
-private FAKE_RELEASE_JSON = <<-JSON
-  {
-    "tag_name": "v20260120-080439",
-    "assets": [
-      {
-        "name": "mfsbsd-13.5-RELEASE-amd64.iso",
-        "browser_download_url": "https://github.com/mmatuska/mfsbsd/releases/download/v20260120-080439/mfsbsd-13.5-RELEASE-amd64.iso"
-      },
-      {
-        "name": "mfsbsd-14.3-RELEASE-amd64.iso",
-        "browser_download_url": "https://github.com/mmatuska/mfsbsd/releases/download/v20260120-080439/mfsbsd-14.3-RELEASE-amd64.iso"
-      },
-      {
-        "name": "mfsbsd-15.0-RELEASE-amd64.iso",
-        "browser_download_url": "https://github.com/mmatuska/mfsbsd/releases/download/v20260120-080439/mfsbsd-15.0-RELEASE-amd64.iso"
-      },
-      {
-        "name": "mfsbsd-mini-15.0-RELEASE-amd64.iso",
-        "browser_download_url": "https://github.com/mmatuska/mfsbsd/releases/download/v20260120-080439/mfsbsd-mini-15.0-RELEASE-amd64.iso"
-      },
-      {
-        "name": "mfsbsd-se-13.5-RELEASE-amd64.iso",
-        "browser_download_url": "https://github.com/mmatuska/mfsbsd/releases/download/v20260120-080439/mfsbsd-se-13.5-RELEASE-amd64.iso"
-      },
-      {
-        "name": "mfsbsd-se-14.3-RELEASE-amd64.iso",
-        "browser_download_url": "https://github.com/mmatuska/mfsbsd/releases/download/v20260120-080439/mfsbsd-se-14.3-RELEASE-amd64.iso"
-      },
-      {
-        "name": "mfsbsd-se-15.0-RELEASE-amd64.iso",
-        "browser_download_url": "https://github.com/mmatuska/mfsbsd/releases/download/v20260120-080439/mfsbsd-se-15.0-RELEASE-amd64.iso"
-      }
-    ]
-  }
-  JSON
+private alias Images = Beryl::Bootstrap::MfsBSDRelease
 
-private def fake_fetcher(body : String) : Beryl::Bootstrap::MfsBSDRelease::Fetcher
+private def asset(version : String, digest : String? = "sha256:#{"ab" * 32}", prefix = "mfsbsd-se", ext = "iso", tag = version)
+  name = "#{prefix}-#{version}-RELEASE-amd64.#{ext}"
+  {name: name, browser_download_url: "https://example.org/#{tag}/#{name}", digest: digest}
+end
+
+private def release(*assets, draft = false, prerelease = false)
+  {assets: assets.to_a, draft: draft, prerelease: prerelease}
+end
+
+# Réponse de l'API GitHub simulée, sans réseau.
+private def fetcher(*releases) : Images::Fetcher
+  body = releases.to_a.to_json
   ->(_url : String) { body }
 end
 
 describe Beryl::Bootstrap::MfsBSDRelease do
   describe ".latest" do
-    it "retourne la plus haute version SE (15.0) parmi les assets" do
-      info = Beryl::Bootstrap::MfsBSDRelease.latest(fake_fetcher(FAKE_RELEASE_JSON))
-      info.version.should eq("15.0")
+    published = fetcher(release(asset("15.2")), release(asset("16.0")), release(asset("15.10")), release(asset("14.4")))
+
+    it "majeure seule : la dernière de cette majeure, jamais la suivante" do
+      info = Images.latest("initech/mfsbsd-se", "15", published)
+      info.version.should eq("15.10")
       info.major.should eq("15")
       info.abi.should eq("FreeBSD:15:amd64")
-      info.image_url.should eq(
-        "https://github.com/mmatuska/mfsbsd/releases/download/v20260120-080439/mfsbsd-se-15.0-RELEASE-amd64.iso"
+      info.image_url.should eq("https://example.org/15.10/mfsbsd-se-15.10-RELEASE-amd64.iso")
+      info.sha256.should eq("ab" * 32)
+    end
+
+    it "version précise : celle-là ; sans version : la plus haute" do
+      Images.latest("initech/mfsbsd-se", "15.2", published).version.should eq("15.2")
+      Images.latest("initech/mfsbsd-se", nil, published).version.should eq("16.0")
+    end
+
+    it "interroge le dépôt déclaré, sinon celui du projet mfsBSD" do
+      urls = [] of String
+      spy = ->(url : String) { urls << url; [release(asset("15.0"))].to_json }
+      Images.latest("initech/mfsbsd-se", "15", spy)
+      Images.latest(nil, nil, spy)
+      urls.should eq([
+        "https://api.github.com/repos/initech/mfsbsd-se/releases?per_page=100",
+        "https://api.github.com/repos/mmatuska/mfsbsd/releases?per_page=100",
+      ])
+    end
+
+    it "à version égale, garde la release la plus récente" do
+      f = fetcher(release(asset("15.2", tag: "neuve")), release(asset("15.2", tag: "ancienne")))
+      Images.latest("initech/mfsbsd-se", "15", f).image_url.should contain("/neuve/")
+    end
+
+    it "ignore brouillons, préversions et images autres que SE ; accepte .img" do
+      f = fetcher(
+        release(asset("15.4"), draft: true),
+        release(asset("15.3"), prerelease: true),
+        release(asset("15.2", prefix: "mfsbsd"), asset("15.2", prefix: "mfsbsd-mini"), asset("15.1", ext: "img")),
       )
+      Images.latest("initech/mfsbsd-se", "15", f).image_url.should end_with("mfsbsd-se-15.1-RELEASE-amd64.img")
     end
 
-    it "ignore les variants `mfsbsd-` et `mfsbsd-mini-` (seule la SE compte)" do
-      # Seules mfsbsd-vanilla et mfsbsd-mini sont présentes : pas
-      # d'asset mfsbsd-se-* → erreur explicite.
-      non_se_only = <<-JSON
-        {
-          "assets": [
-            {
-              "name": "mfsbsd-15.0-RELEASE-amd64.iso",
-              "browser_download_url": "https://example.com/mfsbsd-15.0.iso"
-            },
-            {
-              "name": "mfsbsd-mini-15.0-RELEASE-amd64.iso",
-              "browser_download_url": "https://example.com/mfsbsd-mini-15.0.iso"
-            }
-          ]
-        }
-        JSON
-      expect_raises(Beryl::Bootstrap::MfsBSDRelease::DetectionFailed, /aucun asset mfsbsd-se/) do
-        Beryl::Bootstrap::MfsBSDRelease.latest(fake_fetcher(non_se_only))
+    it "aucune image de la version voulue : erreur qui nomme le dépôt" do
+      expect_raises(Images::DetectionFailed, /mfsbsd-se-17 .*initech\/mfsbsd-se/) do
+        Images.latest("initech/mfsbsd-se", "17", published)
       end
     end
 
-    it "accepte l'ancien format .img (rétrocompat vx.sk)" do
-      img_json = <<-JSON
-        {
-          "assets": [
-            {
-              "name": "mfsbsd-se-14.2-RELEASE-amd64.img",
-              "browser_download_url": "https://example.com/mfsbsd-se-14.2.img"
-            }
-          ]
-        }
-        JSON
-      info = Beryl::Bootstrap::MfsBSDRelease.latest(fake_fetcher(img_json))
-      info.version.should eq("14.2")
-      info.image_url.should end_with(".img")
-    end
-
-    it "lève DetectionFailed si aucun asset" do
-      empty_json = %q({"assets": []})
-      expect_raises(Beryl::Bootstrap::MfsBSDRelease::DetectionFailed, /aucun asset/) do
-        Beryl::Bootstrap::MfsBSDRelease.latest(fake_fetcher(empty_json))
+    it "sans empreinte publiée : refus" do
+      [nil, "", "md5:abc"].each do |digest|
+        expect_raises(Images::DetectionFailed, /empreinte/) do
+          Images.latest("initech/mfsbsd-se", "15", fetcher(release(asset("15.2", digest: digest))))
+        end
       end
     end
 
-    it "lève DetectionFailed si pas de champ assets" do
-      bad_json = %q({"message": "Not Found"})
-      expect_raises(Beryl::Bootstrap::MfsBSDRelease::DetectionFailed, /aucun champ `assets/) do
-        Beryl::Bootstrap::MfsBSDRelease.latest(fake_fetcher(bad_json))
+    it "dépôt ou version mal écrits : refus avant toute requête" do
+      offline = ->(url : String) : String { raise "requête inattendue : #{url}" }
+      ["initech", "https://github.com/initech/mfsbsd-se", "a/b/c"].each do |repo|
+        expect_raises(Images::DetectionFailed, /mfsbsd_repo/) { Images.latest(repo, "15", offline) }
+      end
+      ["latest", "15.", "15.1.2"].each do |version|
+        expect_raises(Images::DetectionFailed, /version/) { Images.latest("initech/mfsbsd-se", version, offline) }
       end
     end
-  end
 
-  describe ".from_config" do
-    url = "https://github.com/papilip/mfsbsd-se/releases/download/mfsbsd-se-15.1/mfsbsd-se-15.1-RELEASE-amd64.iso"
-    sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-
-    it "prend l'image maison déclarée, à la place de la détection GitHub" do
-      info = Beryl::Bootstrap::MfsBSDRelease.from_config(url, "15.1", sha)
-      info.version.should eq("15.1")
-      info.major.should eq("15")
-      info.abi.should eq("FreeBSD:15:amd64")
-      info.image_url.should eq(url)
-    end
-
-    it "refuse une déclaration incomplète ou incohérente, sans repli sur GitHub" do
-      expect_raises(Beryl::Bootstrap::MfsBSDRelease::DetectionFailed, /sans `mfsbsd_version`/) do
-        Beryl::Bootstrap::MfsBSDRelease.from_config(url, nil, sha)
-      end
-      expect_raises(Beryl::Bootstrap::MfsBSDRelease::DetectionFailed, /`mfsbsd_version` invalide/) do
-        Beryl::Bootstrap::MfsBSDRelease.from_config(url, "15", sha)
-      end
-      expect_raises(Beryl::Bootstrap::MfsBSDRelease::DetectionFailed, /https/) do
-        Beryl::Bootstrap::MfsBSDRelease.from_config(url.sub("https:", "http:"), "15.1", sha)
-      end
-      expect_raises(Beryl::Bootstrap::MfsBSDRelease::DetectionFailed, /sans `mfsbsd_sha256`/) do
-        Beryl::Bootstrap::MfsBSDRelease.from_config(url, "15.1", nil)
-      end
-      expect_raises(Beryl::Bootstrap::MfsBSDRelease::DetectionFailed, /`mfsbsd_sha256` invalide/) do
-        Beryl::Bootstrap::MfsBSDRelease.from_config(url, "15.1", "abc")
+    it "réponse illisible : DetectionFailed" do
+      [%({"message": "Not Found"}), "<html>"].each do |body|
+        expect_raises(Images::DetectionFailed, /illisible/) do
+          Images.latest("initech/mfsbsd-se", "15", ->(_url : String) { body })
+        end
       end
     end
   end
