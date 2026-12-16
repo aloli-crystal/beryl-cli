@@ -255,11 +255,12 @@ module Beryl::CLI::VmSync
     Beryl::CLI::SshConfig.run(config_root, [host.account_name, "--apply"])
   end
 
-  # `known_hosts` où la clé de `from` est passée à `to` ; nil si `from` n'en a
-  # pas. Pur.
+  # `known_hosts` où les clés de `from` sont passées à `to` ; nil si `from`
+  # n'en a pas. Pur.
   def self.rename_key(content : String, from : String, to : String) : String?
-    line = content.lines.find(&.starts_with?("#{from} ")) || return
-    Beryl::HostKey.with_entry(Beryl::HostKey.without_entry(content, from) || content, to, line.partition(' ').last)
+    keys = Beryl::HostKey.entries(content, from).map { |type, key| "#{type} #{key}" }
+    return if keys.empty?
+    Beryl::HostKey.with_entries(Beryl::HostKey.without_entry(content, from) || content, to, keys)
   end
 
   private def self.grow_guest(host : Beryl::Config::ResolvedHost, command : String) : Nil

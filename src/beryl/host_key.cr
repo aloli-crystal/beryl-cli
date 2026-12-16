@@ -11,6 +11,10 @@ module Beryl::HostKey
 
   FILE_NAME   = "known_hosts"
   REMOTE_PATH = "/etc/ssh/ssh_host_ed25519_key"
+  # Clé hybride post-quantique, créée par sshd lui-même (rc.d/sshd, FreeBSD
+  # 15.2 et suivants) ; absente ailleurs.
+  HYBRID_PATH = "/etc/ssh/ssh_host_mldsa44_ed25519_key"
+  HYBRID_TYPE = "ssh-mldsa44-ed25519"
   HEADER      = "# Clés d'hôte des serveurs, posées par `beryl bootstrap` — ne pas modifier à la main."
 
   record Pair, private_key : String, public_key : String
@@ -43,15 +47,27 @@ module Beryl::HostKey
     File.join(account_path, FILE_NAME)
   end
 
-  # Contenu avec l'entrée de `fqdn` remplacée (ou ajoutée) ; commentaire de la
-  # clé retiré, entrées triées, en-tête en tête. Pur.
+  # Contenu où `public_key` est la SEULE clé de `fqdn` : un serveur réinstallé
+  # a perdu toutes ses anciennes clés. Pur.
   def with_entry(content : String, fqdn : String, public_key : String) : String
-    type, b64 = public_key.split[0, 2]
+    with_entries(content, fqdn, [public_key])
+  end
+
+  # Contenu avec les entrées de `fqdn` remplacées par `public_keys` ;
+  # commentaire des clés retiré, entrées triées, en-tête en tête. Pur.
+  def with_entries(content : String, fqdn : String, public_keys : Array(String)) : String
     entries = content.each_line.map(&.strip)
       .reject { |l| l.empty? || l.starts_with?('#') || l.split.first? == fqdn }
       .to_a
-    entries << "#{fqdn} #{type} #{b64}"
+    public_keys.each { |key| entries << "#{fqdn} #{key.split[0, 2].join(' ')}" }
     ([HEADER] + entries.sort).join("\n") + "\n"
+  end
+
+  # Clés de `fqdn`, par type : `{"ssh-ed25519" => "AAAA…"}`. Pur.
+  def entries(content : String, fqdn : String) : Hash(String, String)
+    content.each_line.map(&.split)
+      .select { |f| f.size >= 3 && f[0].split(',').includes?(fqdn) }
+      .to_h { |f| {f[1], f[2]} }
   end
 
   # Contenu sans l'entrée de `fqdn`, nil si elle n'y est pas (rien à

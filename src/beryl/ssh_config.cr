@@ -24,6 +24,12 @@ module Beryl::SshConfig
   # Délai par bastion avant de passer au suivant.
   JUMP_TIMEOUT = 5
 
+  # Clé d'hôte hybride (ssh-mldsa44-ed25519) en tête, les autres derrière. Par
+  # motif, et non par son nom : un `ssh` antérieur à OpenSSH 10.6 (celui de
+  # macOS) refuserait TOUT le fichier pour un nom qu'il ne connaît pas. Le motif
+  # écarte `ssh-ed25519`, qui passerait devant.
+  PREFER_HYBRID = "^*-*-ed25519*"
+
   def file_name(account : String) : String
     "#{FILE_PREFIX}#{account}.conf"
   end
@@ -102,6 +108,7 @@ module Beryl::SshConfig
     io << "  User " << h.connect_user << "\n"
     # Clés d'hôte posées par `beryl bootstrap` (fichier absent : ignoré par ssh).
     io << "  GlobalKnownHostsFile " << known_hosts_file(h) << " /etc/ssh/ssh_known_hosts\n"
+    io << "  HostKeyAlgorithms " << PREFER_HYBRID << "\n" if hybrid_key?(h)
     if key = h.identity_file
       io << "  IdentityFile " << key << "\n"
       io << "  IdentitiesOnly yes\n"
@@ -116,6 +123,13 @@ module Beryl::SshConfig
     elsif jumps.size > 1
       io << "  ProxyCommand " << proxy_command(jumps) << "\n"
     end
+  end
+
+  # Clé hybride inscrite au `known_hosts` de la société : la préférer. Jamais
+  # avant : ssh la négocierait, puis la refuserait comme inconnue.
+  def hybrid_key?(h : Beryl::Config::ResolvedHost) : Bool
+    path = Beryl::HostKey.path(h.account.path)
+    File.exists?(path) && Beryl::HostKey.entries(File.read(path), h.fqdn).has_key?(Beryl::HostKey::HYBRID_TYPE)
   end
 
   # `known_hosts` de la société, en `~/…` sous le dossier personnel.

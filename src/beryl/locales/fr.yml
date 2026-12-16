@@ -104,6 +104,8 @@ apply:
     installed: "%{path} : FreeBSD %{release} installé en pkgbase (%{size}, compte %{user}, mfsBSD %{image})"
     refused: "freebsd-vm-disk : %{message}"
     would_install: "%{path} : FreeBSD %{release} installé en pkgbase (%{size}, compte %{user}, mfsBSD %{image}) (dry-run)"
+  sshd_config_set:
+    not_repeatable: "%{directive} n'accepte qu'une valeur, la commande en rend plusieurs : %{values}"
 bake-seed:
   option:
     hostname: "Hostname cible (défaut : %{default_hostname})"
@@ -700,6 +702,12 @@ host-keys:
   failed:
     one: "beryl host-keys : %{count} serveur refusé ou injoignable."
     other: "beryl host-keys : %{count} serveurs refusés ou injoignables."
+  hybrid:
+    commit: "host-keys : clé hybride de %{host} inscrite"
+    failed: "⚠ clé d'hôte hybride de %{host} non inscrite : %{error}"
+    recorded: "clé d'hôte hybride de %{host} inscrite (%{fingerprint})"
+    unverified: "⚠ clé d'hôte hybride de %{host} non inscrite : le serveur n'a pas pu prouver la clé ed25519 que porte %{path}"
+    would_record: "clé d'hôte hybride de %{host} à inscrire (%{fingerprint})"
   missing_scope: "beryl host-keys : portée manquante (serveur, groupe, domaine, société ou liste)."
   no_installed_server: "aucun serveur installé"
   option:
@@ -715,6 +723,9 @@ host-keys:
     question « continue connecting? » au premier ssh. Clé lue sur le serveur et recoupée
     avec ~/.ssh/known_hosts (différente → refusée). Portée : serveur, groupe, domaine,
     société ou liste `a,b`.
+
+    La clé hybride post-quantique (FreeBSD 15.2) est inscrite aussi, relue par une
+    connexion qui exige la clé ed25519 déjà inscrite.
   would_record: "DRY-RUN : à inscrire — %{detail}"
 info:
   option:

@@ -9,6 +9,19 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Clés d'hôte SSH hybrides, post-quantiques (0.7.53)
+
+* `beryl sync` et `beryl host-keys` inscrivent la clé d'hôte hybride
+  (ML-DSA-44 + Ed25519) d'un serveur en FreeBSD 15.2 dans le `known_hosts` de
+  sa société, à côté de l'ed25519. Elle est relue par une connexion qui exige
+  la clé ed25519 déjà inscrite ; sans elle, rien n'est inscrit.
+* La configuration ssh générée préfère alors cette clé, sans gêner un `ssh` qui
+  ne la connaît pas (celui de macOS).
+* `sshd-config-set` : une directive répétable (`HostKey`, `ListenAddress`,
+  `Port`) prend une occurrence par ligne rendue par `value_from_command`.
+* Clés publiques `ssh-mldsa44-ed25519` acceptées pour les comptes.
+* VM renommée : toutes ses clés d'hôte suivent.
+
 === Une clé de coffre par société (0.7.52)
 
 * Chaque société peut avoir sa propre clé, post-quantique, et sa liste de

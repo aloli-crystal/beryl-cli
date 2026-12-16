@@ -585,6 +585,9 @@ module Beryl::CLI::Apply
     report = Beryl::Apply::Executor.new(shell, dry_run, context).run(recipes, recipe_args)
 
     log "apply terminé pour #{host.fqdn}#{dry_run ? " (dry-run)" : ""} — #{report.summary_line} — #{report.timing_line}"
+    # Clé d'hôte hybride du serveur (FreeBSD 15.2) : phase intégrée, après les
+    # recettes qui la font présenter par sshd.
+    Beryl::CLI::HostKeySync.run(config_root, host, shell, dry_run, "beryl sync")
     # Fiche en mode Tang, serveur pas encore enrôlé : `tang-enroll` enchaîné
     # (recettes jouées sans échec seulement : tang-client, vRack, résolveur).
     if report.failed == 0 && os == Beryl::Apply::FREEBSD

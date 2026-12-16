@@ -68,6 +68,19 @@ describe Beryl::SshConfig do
     out.should contain("  ProxyCommand ssh relay.example.net nc -w 15 -s 10.255.255.1 %h %p\n  ServerAliveInterval 5\n")
   end
 
+  it "render : préfère la clé hybride, seulement pour un serveur où elle est inscrite" do
+    dir = File.tempname("beryl-hybride")
+    FileUtils.cp_r(File.expand_path(File.join(__DIR__, "..", "fixtures", "config", "ssh-host-override")), dir)
+    host = Beryl::Config::Root.load(dir).resolve("relayvm")
+    path = Beryl::HostKey.path(host.account.path)
+    File.write(path, "#{host.fqdn} ssh-ed25519 EEE\nautre.example ssh-mldsa44-ed25519 MMM\n")
+    Beryl::SshConfig.render([host])["initech"].should_not contain("HostKeyAlgorithms")
+    File.write(path, "#{host.fqdn} ssh-ed25519 EEE\n#{host.fqdn} ssh-mldsa44-ed25519 MMM\n")
+    Beryl::SshConfig.render([host])["initech"].should contain("  HostKeyAlgorithms ^*-*-ed25519*\n")
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
   it "render : un fichier par société, TOUS les hosts, FQDN et nom court" do
     files = Beryl::SshConfig.render(fallback_hosts)
     files.keys.should eq ["initech"]

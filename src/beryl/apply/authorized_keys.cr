@@ -39,7 +39,7 @@ module Beryl::Apply
     extend self
 
     # Type de clé reconnu dans une ligne (après d'éventuelles options).
-    KEY_TYPE = /\A(ssh-(rsa|dss|ed25519)|ecdsa-sha2-[\w-]+|sk-(ssh-ed25519|ecdsa-sha2-[\w-]+)@openssh\.com)\z/
+    KEY_TYPE = /\A(ssh-(rsa|dss|ed25519|mldsa44-ed25519)|ecdsa-sha2-[\w-]+|sk-(ssh-ed25519|ecdsa-sha2-[\w-]+)@openssh\.com)\z/
 
     # Identité d'une clé = "type blob", options et commentaire ignorés. nil
     # si la ligne n'est pas une clé.

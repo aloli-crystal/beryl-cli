@@ -107,6 +107,9 @@ describe Beryl::CLI::VmSync do
     after.should contain("form2.initech.example ssh-ed25519 AAA1\n")
     after.should contain("web01.initech.example ssh-ed25519 AAA2\n")
     after.should_not contain("form1.")
+    hybrid = Beryl::HostKey.with_entries(before, "form1.initech.example", ["ssh-ed25519 AAA1", "ssh-mldsa44-ed25519 MMM1"])
+    Sync.rename_key(hybrid, "form1.initech.example", "form2.initech.example").not_nil!
+      .should contain("form2.initech.example ssh-ed25519 AAA1\nform2.initech.example ssh-mldsa44-ed25519 MMM1\n")
     Sync.rename_key(before, "autre.initech.example", "form2.initech.example").should be_nil
   end
 end

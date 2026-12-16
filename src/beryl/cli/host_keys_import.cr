@@ -2,6 +2,7 @@ require "option_parser"
 require "./option_errors"
 require "./scope"
 require "./config_git"
+require "./host_key_sync"
 require "./info"
 require "./ssh_config"
 require "../config"
@@ -19,6 +20,8 @@ require "../i18n"
 # changée ou interception), jamais d'inscription. Sans entrée locale, la clé
 # est inscrite et son empreinte affichée, à comparer. Une entrée déjà présente
 # dans le fichier de la société avec une AUTRE clé est refusée aussi.
+#
+# La clé hybride des serveurs inscrits suit (`HostKeySync`).
 #
 # Essai à blanc par défaut ; `--apply` écrit, commite et regénère la config ssh.
 module Beryl::CLI::HostKeysImport
@@ -52,6 +55,7 @@ module Beryl::CLI::HostKeysImport
     hosts = Beryl::CLI::Scope.hosts("host-keys", root, scope, I18n.t("host-keys.no_installed_server")) { |h| h.installed? } || return EXIT_USAGE
 
     failed = 0
+    trusted = [] of Beryl::Config::ResolvedHost
     # Fichier de société → contenu à écrire.
     pending = {} of String => String
     accounts = Set(String).new
@@ -64,9 +68,11 @@ module Beryl::CLI::HostKeysImport
         key, message = detail.split("\t", 2)
         pending[path] = Beryl::HostKey.with_entry(current, host.fqdn, key)
         accounts << host.account_name
+        trusted << host
         log host, dry_run ? I18n.t("host-keys.would_record", detail: message) : I18n.t("host-keys.recorded", detail: message)
       when :same
         log host, I18n.t("host-keys.already_recorded", fingerprint: detail)
+        trusted << host
       else
         log host, I18n.t("host-keys.refused", detail: detail)
         failed += 1
@@ -80,6 +86,7 @@ module Beryl::CLI::HostKeysImport
       end
       Beryl::CLI::SshConfig.run(config_root, [accounts.to_a.sort.join(","), "--apply"]) unless accounts.empty?
     end
+    trusted.each { |host| Beryl::CLI::HostKeySync.run(config_root, host, host.connection, dry_run, "beryl host-keys") }
     STDERR.puts I18n.t("host-keys.failed", count: failed) if failed > 0
     STDERR.puts I18n.t("host-keys.dry_run_hint") if dry_run && !accounts.empty?
     failed > 0 ? EXIT_FAILED : EXIT_OK

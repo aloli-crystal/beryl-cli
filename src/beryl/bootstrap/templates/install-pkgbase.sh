@@ -373,7 +373,7 @@ if [ -n "${HOST_KEY_B64}" ]; then
   chmod 0600 /mnt/etc/ssh/ssh_host_ed25519_key
   chmod 0644 /mnt/etc/ssh/ssh_host_ed25519_key.pub
   # Seule clé présentée dès le premier démarrage (comme la recette
-  # sshd-host-key-ed25519 ensuite).
+  # sshd-host-keys ensuite, qui ajoute la clé hybride).
   HOSTKEY_LINE="HostKey /etc/ssh/ssh_host_ed25519_key"
 fi
 mkdir -p /mnt/etc/ssh/sshd_config.d

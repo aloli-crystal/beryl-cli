@@ -112,4 +112,39 @@ describe Beryl::Apply::SshdConfigSet do
     end
     shell.commands.count(&.includes?("sshd -T")).should eq(1)
   end
+
+  describe "directive répétable" do
+    keys = "/etc/ssh/ssh_host_mldsa44_ed25519_key\n/etc/ssh/ssh_host_ed25519_key\n"
+    params = %({key: HostKey, value_from_command: "liste-des-cles"})
+
+    it "pose une occurrence par ligne rendue, à la place de l'ancienne valeur" do
+      shell = FakeShell.new
+      shell.stub(/liste-des-cles/, stdout: keys)
+      shell.stub(/cat .*beryl\.conf/, stdout: "HostKey /etc/ssh/ssh_host_ed25519_key\nPermitRootLogin no\n")
+      result = prim("sshd-config-set").apply(shell, apply_params(params), dry_run: false, context: ctx)
+      result.outcome.should eq(Beryl::Apply::Outcome::Applied)
+      shell.writes.first.content.should end_with(
+        "HostKey /etc/ssh/ssh_host_mldsa44_ed25519_key\nHostKey /etc/ssh/ssh_host_ed25519_key\nPermitRootLogin no\n")
+    end
+
+    it "saute si toutes les occurrences sont en place, échoue s'il en manque une à sshd" do
+      {keys.gsub("/etc", "hostkey /etc")         => Beryl::Apply::Outcome::Skipped,
+       "hostkey /etc/ssh/ssh_host_ed25519_key\n" => Beryl::Apply::Outcome::Failed}.each do |effective, outcome|
+        shell = FakeShell.new
+        shell.stub(/liste-des-cles/, stdout: keys)
+        shell.stub(/cat .*beryl\.conf/, stdout: keys.gsub("/etc", "HostKey /etc"))
+        shell.stub(/sshd -T/, stdout: effective)
+        prim("sshd-config-set").apply(shell, apply_params(params), dry_run: false, context: ctx).outcome.should eq(outcome)
+      end
+    end
+
+    it "refuse plusieurs valeurs pour une directive qui n'en prend qu'une" do
+      shell = FakeShell.new
+      shell.stub(/liste-des-cles/, stdout: keys)
+      result = prim("sshd-config-set").apply(
+        shell, apply_params(%({key: Ciphers, value_from_command: "liste-des-cles"})), dry_run: false, context: ctx)
+      result.outcome.should eq(Beryl::Apply::Outcome::Failed)
+      shell.writes.should be_empty
+    end
+  end
 end

@@ -32,7 +32,7 @@ module Beryl::Apply
   class UserUpdateKeys < Primitive
     # Type de clé reconnu en tête d'une ligne authorized_keys (après
     # d'éventuelles options). Sert à isoler le couple (type, blob).
-    KEY_TYPE = /\A(ssh-(rsa|dss|ed25519)|ecdsa-sha2-[\w-]+|sk-(ssh-ed25519|ecdsa-sha2-[\w-]+)@openssh\.com)\z/
+    KEY_TYPE = /\A(ssh-(rsa|dss|ed25519|mldsa44-ed25519)|ecdsa-sha2-[\w-]+|sk-(ssh-ed25519|ecdsa-sha2-[\w-]+)@openssh\.com)\z/
 
     # Levée par le garde-fou (héritée de PrimitiveError → step failed,
     # stop net).

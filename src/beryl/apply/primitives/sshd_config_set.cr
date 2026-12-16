@@ -1,4 +1,5 @@
 require "../primitive"
+require "../../i18n"
 
 module Beryl::Apply
   # Primitive `sshd-config-set` : pose une directive dans
@@ -33,7 +34,16 @@ module Beryl::Apply
   #     - sshd-config-set:
   #         key: ListenAddress
   #         value_from_command: "tailscale ip -4"
+  #
+  # Directive RÉPÉTABLE (`REPEATABLE`) : chaque ligne de la sortie de
+  # `value_from_command` donne une occurrence.
+  #
+  #     - sshd-config-set:
+  #         key: HostKey
+  #         value_from_command: "ls /etc/ssh/ssh_host_*_key"
   class SshdConfigSet < Primitive
+    REPEATABLE = {"hostkey", "listenaddress", "port"}
+
     PATH = "/etc/ssh/sshd_config.d/beryl.conf"
     # Linux : « 00- » pour passer AVANT les drop-ins du système (SUSE :
     # 40-suse-crypto-policies.conf, 50-cloud-init.conf), lus dans l'ordre
@@ -70,16 +80,20 @@ module Beryl::Apply
         return StepResult.failed("`value` et `value_from_command` sont mutuellement exclusifs")
       end
 
-      value = if cmd = cmd_value
-                probe = shell.exec(cmd, raise_on_error: false)
-                resolved = probe.stdout.strip
-                if !probe.success? || resolved.empty?
-                  return StepResult.failed("`value_from_command` (#{cmd}) retourne vide ou échoue : #{probe.stderr.strip}")
-                end
-                resolved
-              else
-                static_value.not_nil!
-              end
+      values = if cmd = cmd_value
+                 probe = shell.exec(cmd, raise_on_error: false)
+                 resolved = probe.stdout.strip
+                 if !probe.success? || resolved.empty?
+                   return StepResult.failed("`value_from_command` (#{cmd}) retourne vide ou échoue : #{probe.stderr.strip}")
+                 end
+                 resolved.lines.map(&.strip).reject(&.empty?)
+               else
+                 [static_value.not_nil!]
+               end
+      if values.size > 1 && !REPEATABLE.includes?(key.downcase)
+        return StepResult.failed(I18n.t("apply.sshd_config_set.not_repeatable", directive: key, values: values.join(" | ")))
+      end
+      value = values.join(", ")
 
       # Garantit l'Include AVANT toute autre logique : sans lui, un
       # `beryl.conf` déjà "à jour" resterait pourtant inerte.
@@ -89,7 +103,7 @@ module Beryl::Apply
       current = shell.exec("cat #{Process.quote(path)} 2>/dev/null", raise_on_error: false)
       original = current.success? ? current.stdout : nil
       directives = parse(current.stdout)
-      changed = directives[key]? != value
+      changed = directives[key]? != values
 
       shadows = shadowing_files(shell, key, path)
       foreign = shadows.reject { |file| File.basename(file).includes?("beryl") }
@@ -99,15 +113,15 @@ module Beryl::Apply
       end
 
       if !changed && !include_added && shadows.empty?
-        if (effective = effective_values(shell, key, context)) && effective.none?(&.starts_with?(value.downcase))
+        if (effective = effective_values(shell, key, context)) && !values.all? { |v| effective.any?(&.starts_with?(v.downcase)) }
           return StepResult.failed("#{key} : valeur effective (sshd -T) #{effective.join(", ")} ≠ #{value} — " \
                                    "imposée hors de sshd_config.d (sshd_config, bloc Match ?)")
         end
         return StepResult.skipped("#{key} déjà = #{value}")
       end
 
-      previous = directives[key]?
-      directives[key] = value
+      previous = directives[key]?.try(&.join(", "))
+      directives[key] = values
 
       parts = [] of String
       parts << "Include sshd_config.d/*.conf activé" if include_added
@@ -190,22 +204,22 @@ module Beryl::Apply
 
     # Parse le fichier géré (lignes `Clé Valeur`) en préservant l'ordre
     # d'apparition. Ignore commentaires et lignes vides.
-    private def parse(content : String) : Hash(String, String)
-      result = {} of String => String
+    private def parse(content : String) : Hash(String, Array(String))
+      result = {} of String => Array(String)
       content.each_line do |raw|
         line = raw.strip
         next if line.empty? || line.starts_with?('#')
         parts = line.split(/\s+/, 2)
         next unless parts.size == 2
-        result[parts[0]] = parts[1]
+        (result[parts[0]] ||= [] of String) << parts[1]
       end
       result
     end
 
-    private def render(directives : Hash(String, String)) : String
+    private def render(directives : Hash(String, Array(String))) : String
       String.build do |io|
         io << HEADER
-        directives.each { |k, v| io << k << ' ' << v << '\n' }
+        directives.each { |k, values| values.each { |v| io << k << ' ' << v << '\n' } }
       end
     end
   end

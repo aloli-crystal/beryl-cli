@@ -18,6 +18,13 @@ describe Beryl::HostKey do
     Beryl::HostKey.with_entry("", "a.example", "ssh-ed25519 K c")
       .should eq "#{Beryl::HostKey::HEADER}\na.example ssh-ed25519 K\n"
   end
+
+  it "known_hosts : plusieurs clés par serveur, toutes remplacées à la réinstallation" do
+    both = Beryl::HostKey.with_entries("z.example ssh-ed25519 ZZZ\n", "b.example", ["ssh-mldsa44-ed25519 MMM c", "ssh-ed25519 EEE c"])
+    both.should eq "#{Beryl::HostKey::HEADER}\nb.example ssh-ed25519 EEE\nb.example ssh-mldsa44-ed25519 MMM\nz.example ssh-ed25519 ZZZ\n"
+    Beryl::HostKey.entries(both, "b.example").should eq({"ssh-ed25519" => "EEE", "ssh-mldsa44-ed25519" => "MMM"})
+    Beryl::HostKey.entries(Beryl::HostKey.with_entry(both, "b.example", "ssh-ed25519 NEW"), "b.example").should eq({"ssh-ed25519" => "NEW"})
+  end
 end
 
 require "../../src/beryl/cli/host_keys_import"
