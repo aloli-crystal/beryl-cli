@@ -9,6 +9,14 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl reboot` déverrouille aussi le zroot (0.7.45)
+
+* Un serveur dont seul le zroot porte des données chiffrées
+  (`zroot/encrypted`, profil standard) est déverrouillé après le redémarrage,
+  comme ceux qui ont un pool de données chiffré. Il restait verrouillé, et la
+  commande annonçait pourtant « terminé ».
+* Avec `--no-unlock`, beryl rappelle que les données restent verrouillées.
+
 === `beryl scan` ne retire plus le chiffrement de la fiche (0.7.44)
 
 * Mise à jour d'une fiche existante : `encryption`, `profile`, `mountpoint` et

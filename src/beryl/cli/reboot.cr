@@ -96,10 +96,9 @@ module Beryl::CLI::Reboot
     host.apply_all_credentials_to_env!
 
     target = Beryl.format_ssh_target(host)
-    encrypted_pools = host.data_zpools.select(&.encrypted?)
-    has_encrypted = !encrypted_pools.empty?
+    units = units_to_unlock(host, skip_unlock)
 
-    log "reboot #{target} mode=#{mode}#{has_encrypted ? " (#{encrypted_pools.size} pool(s) chiffré(s) à rouvrir)" : ""}"
+    log "reboot #{target} mode=#{mode}#{units.empty? ? "" : " (chiffré, à déverrouiller ensuite : #{units.join(", ")})"}"
 
     if dry_run
       case mode
@@ -110,7 +109,7 @@ module Beryl::CLI::Reboot
         log "DRY-RUN : API #{host.provider || "?"} → power cycle (équivalent bouton physique)"
       end
       log "DRY-RUN : attente du redémarrage (preuve : l'identifiant de démarrage change), #{timeout.total_minutes.to_i} min au plus" if wait
-      if has_encrypted && !skip_unlock
+      unless units.empty?
         log "DRY-RUN : puis beryl unlock #{host.account_name}/#{host.fqdn}"
       end
       return EXIT_OK
@@ -138,8 +137,8 @@ module Beryl::CLI::Reboot
     end
     log "3 #{target} a redémarré et répond"
 
-    if has_encrypted && !skip_unlock
-      log "4 enchaînement avec beryl unlock pour les #{encrypted_pools.size} pool(s) chiffré(s)"
+    unless units.empty?
+      log "4 enchaînement avec beryl unlock pour #{units.join(", ")}"
       # On ré-utilise la commande unlock comme une fonction. `--apply` : unlock
       # est en essai à blanc par défaut, et ce redémarrage-ci a bien eu lieu.
       unlock_args = ["#{host.account_name}/#{host.fqdn}", "--apply"]
@@ -154,6 +153,7 @@ module Beryl::CLI::Reboot
     end
 
     log "reboot #{target} terminé"
+    log I18n.t("reboot.still_locked", host: host.short_name) if skip_unlock && host.encrypted?
     EXIT_OK
   rescue ex : Beryl::Config::Root::HostNotFound
     STDERR.puts "beryl : #{ex.message}"
@@ -172,6 +172,12 @@ module Beryl::CLI::Reboot
   rescue ex
     STDERR.puts "beryl : erreur inattendue — #{ex.class}: #{ex.message}"
     EXIT_UNEXPECTED
+  end
+
+  # Ce qui revient verrouillé : pools de données chiffrés ET datasets du
+  # zroot (`zroot/encrypted`, profil standard). Vide avec `--no-unlock`.
+  def self.units_to_unlock(host : Beryl::Config::ResolvedHost, skip : Bool) : Array(String)
+    skip ? [] of String : host.encryption_units
   end
 
   # Identifiant du démarrage en cours : `boot_id` (Linux), sinon

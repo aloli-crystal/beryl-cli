@@ -863,6 +863,7 @@ reboot:
     provider: "Surcharge `provider:` du merge (utilisé pour --hard)"
     soft: "Reboot via SSH (shutdown -r now / systemctl reboot, sudo hors root). Défaut."
     timeout: "Timeout SSH en minutes (défaut : %{default_ssh_wait_timeout})"
+  still_locked: "⚠ données chiffrées toujours verrouillées (--no-unlock) : beryl unlock %{host} --apply"
 rescue:
   access:
     done: "3 %{provider} : clé posée, root entre par clé sur le rescue"
