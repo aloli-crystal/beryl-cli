@@ -44,6 +44,7 @@ require "./cli/monitoring"
 require "./cli/ovh_credentials"
 require "./cli/terminate"
 require "./cli/vm"
+require "./cli/vm_sync"
 require "./i18n"
 
 # Point d'entrée CLI de beryl.

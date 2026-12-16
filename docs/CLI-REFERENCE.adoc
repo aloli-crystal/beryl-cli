@@ -165,6 +165,9 @@ Met une VM installée aux dimensions de sa fiche (`bhyve.cpus`, `bhyve.disk`,
 écrite. La VM est arrêtée puis redémarrée ; la partition et le pool ZFS sont
 étendus à chaud. Un disque ne peut que grandir.
 
+Changer la fiche puis lancer `beryl sync` revient au même. `beryl sync` renomme
+aussi la VM sur son porteur quand sa fiche a changé de nom.
+
 [cols="2,1,4",options="header"]
 |===
 |Long |Court |Description

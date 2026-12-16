@@ -211,10 +211,10 @@ module Beryl::CLI::Bootstrap
   # Attend que la VM réponde en SSH, par son porteur. Au terme du délai, la
   # fin du journal de sa console aide à comprendre.
   def self.wait_vm_ssh(shell : Beryl::Apply::Shell, host : Beryl::Config::ResolvedHost, name : String,
-                       command : String = "beryl bootstrap", step : Int32 = 4) : Nil
+                       command : String = "beryl bootstrap", step : Int32? = 4) : Nil
     conn = host.connection
     last = ""
-    ok = Beryl.log_step(command, I18n.t("bootstrap.vm.wait_ssh", step: step, user: conn.user, ip: conn.host)) do
+    ok = Beryl.log_step(command, I18n.t("bootstrap.vm.wait_ssh", step: step ? "#{step} " : "", user: conn.user, ip: conn.host)) do
       deadline = Time.instant + VM_SSH_TIMEOUT
       loop do
         begin

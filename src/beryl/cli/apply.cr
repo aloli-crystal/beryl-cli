@@ -420,6 +420,21 @@ module Beryl::CLI::Apply
     log "cible : #{Beryl.format_ssh_target(host)} (user SSH : #{ssh_user})"
     log "recettes (ordre résolu) : #{recipes.map(&.name).join(" → ")}"
 
+    # Machine virtuelle : nom et dimensions de la fiche, sur son porteur.
+    # Avant toute connexion à la VM, qui peut redémarrer ici.
+    if host.vm? && adhoc_recipes.empty?
+      begin
+        carrier, spec = Beryl::CLI::Bootstrap.vm_request(@@fleet_root || Beryl::Config::Root.load(config_root), host)
+        unless Beryl::CLI::VmSync.run(config_root, host, carrier, spec, fleet_hosts(config_root), dry_run)
+          log I18n.t("vm.sync.stopped", host: host.fqdn)
+          return EXIT_OK
+        end
+      rescue ex : Beryl::CLI::Bootstrap::VmFailed
+        STDERR.puts I18n.t("vm.sync.refused", message: ex.message)
+        return ex.code
+      end
+    end
+
     conn = host.connection(ssh_user)
     uname = conn.exec("uname -s", raise_on_error: false).stdout.strip
     # FreeBSD, ou Linux sous systemd (VM confiée par un client) : seules les

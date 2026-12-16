@@ -169,7 +169,7 @@ bootstrap:
     start: "démarrage de la VM %{name}"
     sync: "enchaîne `beryl sync %{ref} --apply`"
     unused_options: "beryl bootstrap : sans objet pour une machine virtuelle : %{options}"
-    wait_ssh: "%{step} attente de SSH (%{user}@%{ip}, par le porteur)"
+    wait_ssh: "%{step}attente de SSH (%{user}@%{ip}, par le porteur)"
     zfs: "%{host} : `freebsd.zfs` n'est pas géré pour une VM (un seul pool, sur son disque). Retirez-le de la fiche."
 build-status:
   bench:
@@ -1261,37 +1261,46 @@ vm:
     no-commit: "N'auto-commite pas la fiche dans le dépôt git de config"
   resize:
     commit: "vm resize : %{name} (processeurs %{cpus}, disque %{disk}, mémoire %{memory})"
-    done: "%{host} est à ses nouvelles dimensions, pool ZFS de %{pool}."
     dry_run: "Rien n'est exécuté. Pour redimensionner : %{command}"
     error:
-      grow: "%{host} : extension de la partition ou du pool en échec (%{error}). Aucune donnée n'est touchée ; relancez la même commande pour reprendre."
-      guest: "%{host} ne répond pas, ou son disque est illisible (%{error})"
       no_block: "pas de bloc `bhyve:` dans %{path} : écrivez-y les valeurs à la main"
-      no_disk: "aucun disque dans %{path}"
       no_name: "nom de la VM attendu"
       not_installed: "%{host} n'est pas encore installée : `beryl bootstrap %{name}`"
       not_vm: "%{host} n'est pas une machine virtuelle"
       protected: "%{host} est protégée (`protected: true`)"
-      shrink: "%{host} : le disque fait %{current}, il ne peut pas être réduit à %{wanted} (des données seraient détruites). Remettez au moins %{current}."
-      stop: "%{host} ne s'est pas arrêtée en %{seconds} s : rien n'est modifié, et elle n'est pas coupée de force."
-    extend: "disque allongé à %{size}"
-    grow: "dans la VM : partition et pool ZFS étendus"
-    plan:
-      cpus: "processeurs : %{from} → %{to}"
-      disk: "disque : %{from} → %{to}"
-      fiche: "fiche mise à jour : %{path}"
-      grow: "dans la VM : partition et pool ZFS étendus à tout le disque, sans perte de données"
-      memory: "mémoire : %{from} → %{to}"
-      nothing: "%{host} est déjà aux dimensions de sa fiche."
-      restart: "la VM sera arrêtée proprement, puis redémarrée"
+    fiche: "fiche mise à jour : %{path}"
     refused: "beryl vm resize : %{message}"
-    start: "démarrage de la VM %{name}"
-    stop: "2 arrêt de la VM %{name}"
     usage: |-
       USAGE : beryl vm resize [<société>/]<nom> [options]
 
       Met une VM installée aux dimensions de sa fiche (`bhyve.cpus`, `bhyve.disk`, `bhyve.memory`).
       Une option donnée remplace la valeur de la fiche, et y est écrite. Un disque ne peut que grandir.
+  sync:
+    commit: "vm : clé d'hôte de %{from} passée à %{to}"
+    done: "%{host} est en accord avec sa fiche, pool ZFS de %{pool}."
+    error:
+      claimed: "%{host} : la VM d'adresse %{ip} tourne sous le nom « %{name} », qui a sa propre fiche (%{path}). Donnez une autre adresse à l'une des deux."
+      grow: "%{host} : extension de la partition ou du pool en échec (%{error}). Aucune donnée n'est touchée ; relancez la même commande pour reprendre."
+      guest: "%{host} ne répond pas, ou son disque est illisible (%{error})"
+      no_vm: "%{host} : ni disque « %{name} » sur %{carrier}, ni VM en route à l'adresse %{ip}"
+      shrink: "%{host} : le disque fait %{current}, il ne peut pas être réduit à %{wanted} (des données seraient détruites). Remettez au moins %{current}."
+      stop: "%{host} ne s'est pas arrêtée en %{seconds} s : rien n'est modifié, et elle n'est pas coupée de force."
+    extend: "disque allongé à %{size}"
+    grow: "partition et pool ZFS étendus"
+    key: "clé d'hôte publiée au nom de %{host} (%{path})"
+    plan:
+      cpus: "processeurs : %{from} → %{to}"
+      disk: "disque : %{from} → %{to}"
+      grow: "dans la VM : partition et pool ZFS étendus à tout le disque, sans perte de données"
+      memory: "mémoire : %{from} → %{to}"
+      name: "nom sur %{host} : %{from} → %{to}"
+      nothing: "%{host} est déjà en accord avec sa fiche."
+      restart: "la VM sera arrêtée proprement, puis redémarrée"
+    refused: "beryl sync : %{message}"
+    rename: "%{from} renommée en %{to}"
+    start: "démarrage de la VM %{name}"
+    stop: "VM › arrêt de %{name}"
+    stopped: "%{host} est arrêtée : l'essai à blanc s'arrête là (--apply la démarrera)."
   unknown_action: "beryl vm : action inconnue : %{action}"
   usage: |-
     USAGE : beryl vm <action> [[<société>/]<nom>] [options]
