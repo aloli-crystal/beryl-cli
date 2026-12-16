@@ -483,8 +483,9 @@ module Beryl::Config
       @merged[YAML::Any.new("notes")]?.try(&.as_s?).try(&.strip).presence
     end
 
-    # Nature de la machine : `dedicated` (défaut, serveur physique) ou `vps`
-    # (machine virtuelle). Lu dans le champ `kind:` du merged (héritable du
+    # Nature de la machine : `dedicated` (défaut, serveur physique), `vm`
+    # (machine virtuelle portée par un serveur du parc) ou `vps` (louée chez un
+    # hébergeur). Lu dans le champ `kind:` du merged (héritable du
     # groupe/domaine). Sans `kind:`, un service OVH nommé comme un VPS
     # (`vps-<hexa>.vps.ovh.<pays>`) est un VPS : c'est ce qui permet de
     # lancer `beryl rescue` sur le seul nom de service, avant toute fiche.
@@ -503,7 +504,29 @@ module Beryl::Config
       kind == "vps"
     end
 
-    MACHINE_KINDS = %w[dedicated vps]
+    # Machine virtuelle portée par un serveur du parc (`beryl add-vm`). Lu sans
+    # `kind`, qui refuse une valeur inconnue : la connexion n'a pas à échouer.
+    def vm? : Bool
+      @merged[YAML::Any.new("kind")]?.try(&.as_s?) == "vm"
+    end
+
+    # FQDN du serveur porteur d'une VM (`bhyve.host`, nom court du même
+    # domaine ou FQDN) ; nil si ce n'est pas une VM.
+    def vm_carrier : String?
+      name = vm_field("host") || return
+      name.includes?('.') ? name : "#{name}.#{domain_name}"
+    end
+
+    # Adresse d'une VM sur le réseau privé de son porteur (`bhyve.ip`).
+    def vm_ip : String?
+      vm_field("ip")
+    end
+
+    private def vm_field(field : String) : String?
+      provider_field("bhyve", field) if vm?
+    end
+
+    MACHINE_KINDS = %w[dedicated vm vps]
 
     # Forme des noms de service des VPS OVH (`vps-3f2780d2.vps.ovh.ca`).
     OVH_VPS_SERVICE = /\Avps-[0-9a-f]+\.vps\.ovh\.[a-z]+\z/
@@ -878,7 +901,8 @@ module Beryl::Config
         host = name.includes?('.') ? name : "#{name}.#{domain_name}"
         return "#{connect_user || user}@#{host}"
       end
-      nil
+      # Machine virtuelle : par son porteur.
+      vm_carrier.try { |carrier| "#{connect_user || user}@#{carrier}" }
     end
 
     # Rebonds à essayer dans l'ordre : le `proxy_jump` puis, s'il désigne un
@@ -890,7 +914,8 @@ module Beryl::Config
       return [] of String unless pj
       jump_user, at, jump_host = pj.rpartition('@')
       jump_host = jump_host.partition(':').first
-      return [pj] unless @bastion_fqdns.includes?(jump_host)
+      # Une VM n'est joignable que par son porteur, bastion ou non.
+      return [pj] if jump_host == vm_carrier || !@bastion_fqdns.includes?(jump_host)
       prefix = at.empty? ? "" : "#{jump_user}@"
       [pj] + (@bastion_fqdns - [jump_host, fqdn]).map { |b| "#{prefix}#{b}" }
     end
@@ -1077,6 +1102,9 @@ module Beryl::Config
       end
       if explicit = @merged[YAML::Any.new("ssh_host")]?.try(&.as_s?)
         return explicit
+      end
+      if ip = vm_ip
+        return ip
       end
       # Host caché (proxy_jump présent) → on le joint par son IP vRack
       # PRINCIPALE (le 22 public est fermé). Le ProxyJump passe par le bastion.

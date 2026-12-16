@@ -28,7 +28,7 @@ module Beryl::CLI::SessionLog
   KEEP_DAYS  = 90
 
   # Sous-commandes (noms longs) jamais journalisées.
-  SKIP = {"add-domain", "add-provider", "env", "fmt", "help", "init", "keys", "list-hosts", "show", "version"}
+  SKIP = {"add-domain", "add-provider", "add-vm", "env", "fmt", "help", "init", "keys", "list-hosts", "show", "version"}
 
   # Retire `--no-log` d'argv (où qu'il soit). Renvoie {argv nettoyé, journal
   # refusé ?}. Pur.

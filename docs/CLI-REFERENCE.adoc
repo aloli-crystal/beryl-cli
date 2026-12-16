@@ -60,6 +60,7 @@ Chaque commande est utilisable sous sa forme longue ou sa forme courte :
 |`init` |`i` |Initialise `~/.config/beryl/<société>/` + propose providers/domaines
 |`add-provider` |`ap` |Ajoute un fournisseur à une société (credentials)
 |`add-domain` |`ad` |Ajoute un domaine à une société (zone DNS)
+|`add-vm` |`av` |Crée la fiche d'une machine virtuelle (questions)
 |`list-hosts` |`ls` |Liste les hôtes de toutes les sociétés
 |`show` |`sh` |Détails d'un hôte (config mergée complète)
 |`rescue` |`r` |Bascule un hôte en rescue via l'API hébergeur
@@ -131,6 +132,29 @@ Chaque commande est utilisable sous sa forme longue ou sa forme courte :
 |`--admin-key=FILE` |`-k` |Fichier `.pub` local
 |`--force` |`-f` |Écrase le fichier domaine existant
 |`--non-interactive` |`-N` |Aucun prompt
+|`--help` |`-h` |Aide
+|===
+
+=== `beryl add-vm [[<société>/]<nom>]`
+
+Crée la fiche d'une machine virtuelle portée par un serveur du parc (recette
+`bhyve-host`). Chaque réponse non donnée en option est demandée. Essai à blanc
+par défaut : la fiche prévue est affichée, avec la commande qui l'écrit.
+
+[cols="2,1,4",options="header"]
+|===
+|Long |Court |Description
+
+|`--account=NAME` |`-a` |Société cible (si ambiguë)
+|`--apply` | |Écrit la fiche
+|`--cpus=N` | |Processeurs virtuels (défaut : 2)
+|`--disk=SIZE` | |Taille du disque (défaut : 20G)
+|`--group=NAME` | |Groupe où ranger la fiche (défaut : `vm`)
+|`--host=NAME` | |Serveur porteur
+|`--ip=ADDRESS` | |Adresse sur le réseau des VM (défaut : première libre)
+|`--memory=SIZE` | |Mémoire (défaut : 4G)
+|`--no-commit` | |N'auto-commite pas la fiche
+|`--non-interactive` |`-N` |Aucune question
 |`--help` |`-h` |Aide
 |===
 

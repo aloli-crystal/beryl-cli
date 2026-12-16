@@ -59,6 +59,7 @@ cli:
   subcommand:
     add-domain: "Adds a domain to a company (DNS zone)"
     add-provider: "Adds a provider to a company (credentials)"
+    add-vm: "Creates a virtual machine's host file (questions) — DRY-RUN by default"
     bake-seed: "cloud-init seed.img for Ubuntu Server live"
     boot-hd: "Boots from disk via the API (inverse of rescue)"
     bootstrap: "Installs FreeBSD 15 (mfsBSD-in-QEMU)"

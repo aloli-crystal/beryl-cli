@@ -9,6 +9,18 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl add-vm` : la fiche d'une machine virtuelle, par questions (0.7.47)
+
+* Une machine virtuelle est un serveur beryl comme un autre, avec sa fiche
+  (`kind: vm`, `provider: bhyve`, section `bhyve:`). `beryl add-vm` demande
+  nom, porteur, groupe, processeurs, mémoire, disque et adresse (première
+  libre proposée), ou les prend en options ; essai à blanc par défaut.
+* Porteurs proposés : les serveurs qui déclarent la recette `bhyve-host`.
+* Beryl et `beryl ssh-config` joignent une VM à son adresse privée, en rebond
+  par son porteur.
+* Pas encore dans cette version : l'installation par `beryl bootstrap`. La
+  fiche porte `installed: false`, les commandes de flotte sautent donc la VM.
+
 === Inventaire à l'ancien emplacement : le message vise le serveur en cours (0.7.46)
 
 * L'avertissement ne concerne plus que le serveur sur lequel beryl travaille,

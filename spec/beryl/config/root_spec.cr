@@ -357,7 +357,7 @@ describe Beryl::Config::ResolvedHost do
   it "kind inconnu → UnknownMachineKind (message cite les valeurs admises)" do
     rh = Beryl::Config::Root.load(fixture("machine-kind")).resolve("badkind")
     ex = expect_raises(Beryl::Config::ResolvedHost::UnknownMachineKind) { rh.kind }
-    ex.message.not_nil!.should contain("dedicated | vps")
+    ex.message.not_nil!.should contain("dedicated | vm | vps")
   end
 
   it "role / notes : lus depuis le host.yml" do

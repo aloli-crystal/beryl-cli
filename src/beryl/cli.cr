@@ -17,6 +17,7 @@ require "./cli/dns_commands"
 require "./cli/init"
 require "./cli/add_provider"
 require "./cli/add_domain"
+require "./cli/add_vm"
 require "./cli/bootstrap"
 require "./cli/follow_install"
 require "./cli/scaleway_reinstall"
@@ -150,6 +151,7 @@ module Beryl::CLI
     when "init"               then Beryl::CLI::Init.run(config_root, sub_args)
     when "add-provider"       then Beryl::CLI::AddProvider.run(config_root, sub_args)
     when "add-domain"         then Beryl::CLI::AddDomain.run(config_root, sub_args)
+    when "add-vm"             then Beryl::CLI::AddVm.run(config_root, sub_args)
     when "list-hosts"         then cmd_list_hosts(config_root)
     when "show"               then cmd_show(config_root, sub_args)
     when "rescue"             then Beryl::CLI::Rescue.run(config_root, sub_args)
@@ -204,6 +206,7 @@ module Beryl::CLI
   SUBCOMMANDS = [
     {"add-domain", "ad", I18n.t("cli.subcommand.add-domain")},
     {"add-provider", "ap", I18n.t("cli.subcommand.add-provider")},
+    {"add-vm", "av", I18n.t("cli.subcommand.add-vm")},
     {"bake-seed", "bs", I18n.t("cli.subcommand.bake-seed")},
     {"boot-hd", "bh", I18n.t("cli.subcommand.boot-hd")},
     {"bootstrap", "b", I18n.t("cli.subcommand.bootstrap")},
@@ -283,6 +286,7 @@ module Beryl::CLI
     when "init"         then Beryl::CLI::Init.run(config_root, ["--help"])
     when "add-provider" then Beryl::CLI::AddProvider.run(config_root, ["--help"])
     when "add-domain"   then Beryl::CLI::AddDomain.run(config_root, ["--help"])
+    when "add-vm"       then Beryl::CLI::AddVm.run(config_root, ["--help"])
     when "list-hosts"
       puts I18n.t("cli.help.list-hosts", root: config_root)
       0

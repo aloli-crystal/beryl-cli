@@ -128,7 +128,7 @@ module Beryl::SshConfig
   # Caché → IP vRack ; `ssh_host:` explicite → lui ; sinon le FQDN (DNS, et
   # clés d'hôte déjà connues sous ce nom).
   private def hostname(h : Beryl::Config::ResolvedHost, jumps : Array(String)) : String
-    if !jumps.empty? && (ip = h.vrack_ips.first?)
+    if !jumps.empty? && (ip = h.vm_ip || h.vrack_ips.first?)
       return ip
     end
     h.merged[YAML::Any.new("ssh_host")]?.try(&.as_s?) || h.fqdn
@@ -138,6 +138,9 @@ module Beryl::SshConfig
     return "bastion" if h.bastion?
     return "via #{h.proxy_command}" if h.proxy_command
     return "public" if jumps.empty?
+    if carrier = h.vm_carrier
+      return "machine virtuelle de #{carrier.split('.').first}"
+    end
     "caché, via " + jumps.map { |j| j.rpartition('@').last.split('.').first }.join(", puis ")
   end
 

@@ -84,6 +84,47 @@ add-provider:
     failed: "clé précédente (%{id}) NON révoquée (%{message}) : à faire à la main, DELETE /me/api/credential/%{id}"
     kept: "clé précédente (%{id}) GARDÉE : nouvelle clé pas encore validée chez OVH. Révoquez-la ensuite dans l'espace client (API, clés) ou par DELETE /me/api/credential/%{id}."
     same: "nouvelle clé = clé précédente (%{id}), rien à révoquer"
+add-vm:
+  aborted: "beryl add-vm : abandon, rien n'est écrit."
+  ask:
+    cpus: "Processeurs"
+    disk: "Disque"
+    group: "Groupe"
+    host: "Serveur porteur"
+    ip: "Adresse"
+    memory: "Mémoire"
+    name: "Nom de la VM"
+  commit: "add-vm : %{name} (portée par %{host})"
+  error:
+    cpus: "processeurs « %{value} » : nombre entier attendu (ex. 2)"
+    disk: "disque « %{value} » : taille attendue en G ou T (ex. 20G)"
+    group: "groupe « %{value} » : minuscules, chiffres et tirets, ni `keys` ni le nom d'un serveur"
+    host: "serveur porteur « %{value} » inconnu ou ambigu (porteurs : %{known})"
+    ip: "adresse « %{value} » : adresse libre de %{subnet} attendue, autre que celle de %{host}"
+    ip_taken: "adresse %{value} déjà prise par une autre VM de %{host}"
+    memory: "mémoire « %{value} » : taille attendue en M ou G (ex. 4G)"
+    missing: "réponse manquante : %{question} (donnez l'option correspondante)"
+    name: "nom « %{value} » : minuscules, chiffres et tirets, commençant par une lettre"
+    name_taken: "le nom « %{value} » est déjà pris : %{path}"
+  no_carrier: "aucun serveur porteur : déclarez la recette `%{recipe}` (avec `address` et `subnet`) dans la fiche de celui qui portera les VM"
+  not_installable: "L'installation de la VM par `beryl bootstrap` n'est pas encore dans cette version de beryl."
+  option:
+    account: "Société cible (si ambiguë)"
+    cpus: "Processeurs virtuels"
+    disk: "Taille du disque (ex. 20G)"
+    group: "Groupe où ranger la fiche (défaut : vm)"
+    host: "Serveur porteur (recette bhyve-host)"
+    ip: "Adresse sur le réseau des VM (défaut : première libre)"
+    memory: "Mémoire (ex. 4G)"
+    no-commit: "N'auto-commite pas la fiche dans le dépôt git de config"
+  refused: "beryl add-vm : %{message}"
+  rerun: "Rien n'est écrit. Pour créer cette fiche : %{command}"
+  usage: |-
+    USAGE : beryl add-vm [[<société>/]<nom>] [options]
+
+    Crée la fiche d'une machine virtuelle. Chaque réponse non donnée en option est demandée.
+  would_write: "Fiche prévue : %{path}"
+  written: "[beryl add-vm] %{path} créé."
 apply:
   dns_record:
     api_error: "dns-record %{type} %{fqdn} : erreur du fournisseur DNS — %{class}: %{message}"
@@ -282,6 +323,7 @@ cli:
   subcommand:
     add-domain: "Ajoute un domaine à une société (zone DNS)"
     add-provider: "Ajoute un fournisseur à une société (credentials)"
+    add-vm: "Crée la fiche d'une machine virtuelle (questions) — DRY-RUN par défaut"
     bake-seed: "cloud-init seed.img pour Ubuntu Server live"
     boot-hd: "Bascule sur le disque via l'API (inverse rescue)"
     bootstrap: "Installe FreeBSD 15 (mfsBSD-in-QEMU)"

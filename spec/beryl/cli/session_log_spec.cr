@@ -28,7 +28,7 @@ describe Beryl::CLI::SessionLog do
     end
 
     it "ne journalise ni l'aide ni la saisie de secrets" do
-      %w[env init add-provider add-domain help version show list-hosts fmt].each do |cmd|
+      %w[env init add-provider add-domain add-vm help version show list-hosts fmt].each do |cmd|
         Beryl::CLI::SessionLog.wanted?(cmd, [] of String, false, false).should be_false
       end
       Beryl::CLI::SessionLog.wanted?("sync", ["--help"], false, false).should be_false
