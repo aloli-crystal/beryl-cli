@@ -9,6 +9,21 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl bootstrap` installe les machines virtuelles (0.7.48)
+
+* `beryl bootstrap <vm>` installe FreeBSD sur le porteur de la VM (recette
+  `bhyve-host`), par SSH : mêmes comptes, clés, paquets, sudo et fuseau
+  qu'un serveur, d'après la fiche ; clé d'hôte publiée, puis recettes
+  enchaînées (sauf `--skip-recipes`). Essai à blanc par défaut.
+* La VM provisoire reçoit 4 Go, dont l'image d'installation a besoin ; la VM
+  définitive n'a que la mémoire de sa fiche. Serveurs DNS : ceux du porteur.
+* VM déjà installée : refus, rien n'est effacé. Installation interrompue
+  après la mise en place du disque : la même commande reprend au démarrage.
+* Options sans objet pour une VM (`--force`, `--iso-url`, `--no-monitoring`,
+  `--provider`) et pools déclarés (`freebsd.zfs`) : refusés.
+* À valider in vivo : démarrage de mfsBSD sous bhyve. Pas encore gérés pour
+  une VM : effacement et redémarrage matériel.
+
 === `beryl add-vm` : la fiche d'une machine virtuelle, par questions (0.7.47)
 
 * Une machine virtuelle est un serveur beryl comme un autre, avec sa fiche

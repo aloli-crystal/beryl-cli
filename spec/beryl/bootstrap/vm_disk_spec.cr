@@ -103,6 +103,25 @@ describe Beryl::Bootstrap::VmDisk do
       post.should contain("nameserver 213.186.33.99\nnameserver 213.186.33.98\n")
     end
 
+    it "invité d'une fiche : ses comptes, paquets, sudo, fuseau et clé d'hôte" do
+      guest = Beryl::Bootstrap::VmDisk::Guest.new(
+        users: [Beryl::Bootstrap::UserSpec.new("admin", "www", ["wheel"], "/bin/sh", [KEY]),
+                Beryl::Bootstrap::UserSpec.new("deploy", "www", [] of String, "/bin/sh", [KEY])],
+        packages: ["curl", "sudo"],
+        sudoers: ["%wheel ALL=(ALL) NOPASSWD:ALL"],
+        timezone: "Europe/Paris",
+        host_key: Beryl::HostKey::Pair.new("PRIVEE", "ssh-ed25519 PUBLIQUE"),
+      )
+      sh = make_disk(**bhyve.merge(guest: guest)).render_install
+      decode = ->(name : String) { Base64.decode_string(sh.match!(/^#{name}="([^"]*)"/m)[1]) }
+      decode.call("USERS_TSV_B64").should eq("admin|www|wheel|/bin/sh|#{KEY}\ndeploy|www||/bin/sh|#{KEY}\n")
+      decode.call("SUDOERS_B64").should eq("%wheel ALL=(ALL) NOPASSWD:ALL\n")
+      decode.call("HOST_KEY_B64").should eq("PRIVEE")
+      decode.call("HOST_KEY_PUB_B64").should eq("ssh-ed25519 PUBLIQUE\n")
+      sh.should contain(%(PACKAGES="curl sudo"))
+      sh.should contain(%(TIMEZONE="Europe/Paris"))
+    end
+
     it "QEMU : aucune fin d'installation" do
       make_disk.render_install.should contain(%(POST_INSTALL_B64=""))
     end

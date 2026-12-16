@@ -24,7 +24,7 @@ module Beryl
       if adapter = Adapter.for_host(name, host.kind)
         return new(host, adapter)
       end
-      raise Adapter::UnsupportedKind.new(name, host.kind, host.fqdn) if Adapter.provider_names.includes?(name)
+      raise Adapter::UnsupportedKind.new(name, host.kind, host.fqdn) if host.vm? || Adapter.provider_names.includes?(name)
       raise Adapter::UnknownAdapter.new(name, Adapter.provider_names)
     end
 

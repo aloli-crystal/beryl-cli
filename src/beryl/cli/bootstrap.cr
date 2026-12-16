@@ -104,6 +104,16 @@ module Beryl::CLI::Bootstrap
     hostname = host.fqdn
     Beryl.log_host = host.short_name
     host.apply_all_credentials_to_env!
+    # Machine virtuelle : installée sur son porteur, sans rescue ni API.
+    if host.vm?
+      unused = {"--provider" => provider_override, "--iso-url" => iso_url_override, "--force" => force || nil, "--no-monitoring" => monitoring ? nil : true}.compact.keys
+      unless unused.empty?
+        STDERR.puts I18n.t("bootstrap.vm.unused_options", options: unused.join(", "))
+        return EXIT_USAGE
+      end
+      rerun = Beryl.rerun_hint("bootstrap", all_args, replace_host: {raw, Beryl::CLI::AccountUtils.host_ref(host)})
+      return run_vm(config_root, root, host, freebsd_version_flag, dry_run, chain_apply, rerun)
+    end
     # GARDE-FOU boot-sur-disque : après l'installation, seule l'API de
     # l'hébergeur rebascule le démarrage sur le disque ; sans elle, le
     # serveur reviendrait dans le rescue et l'attente SSH de l'étape 4

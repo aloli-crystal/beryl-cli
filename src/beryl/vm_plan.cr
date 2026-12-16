@@ -43,6 +43,23 @@ module Beryl::VmPlan
     Carrier.new(host, gateway, subnet)
   end
 
+  # Réponses lues dans la fiche d'une VM ; "" pour un champ absent.
+  def spec(host : Beryl::Config::ResolvedHost, carrier : Carrier) : Spec
+    block = host.merged[YAML::Any.new("bhyve")]?.try(&.as_h?) || {} of YAML::Any => YAML::Any
+    field = ->(name : String) { block[YAML::Any.new(name)]?.try(&.raw.to_s) || "" }
+    Spec.new(host.short_name, carrier.name, field.call("cpus"), field.call("memory"), field.call("disk"), field.call("ip"))
+  end
+
+  # Champs de `bhyve:` absents ou mal formés, triés. Pur.
+  def spec_errors(spec : Spec, carrier : Carrier) : Array(String)
+    bad = [] of String
+    bad << "cpus" unless CPUS.matches?(spec.cpus)
+    bad << "disk" unless SIZE.matches?(spec.disk)
+    bad << "ip" unless usable_ip?(spec.ip, carrier.subnet, carrier.gateway)
+    bad << "memory" unless MEMORY.matches?(spec.memory)
+    bad
+  end
+
   # Adresses déjà données aux VM de `carrier`.
   def taken(carrier : Carrier, hosts : Array(Beryl::Config::ResolvedHost)) : Array(String)
     hosts.select { |h| h.vm_carrier == carrier.host.fqdn }.compact_map(&.vm_ip)

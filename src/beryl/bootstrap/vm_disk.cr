@@ -1,5 +1,7 @@
 require "base64"
 require "./mfsbsd_release"
+require "./qemu_in_rescue"
+require "../apply/shell"
 
 module Beryl::Bootstrap
   # Disque d'une machine virtuelle FreeBSD, installé comme un serveur : même
@@ -42,6 +44,17 @@ module Beryl::Bootstrap
     # Nom de la VM bhyve provisoire (une installation à la fois par hôte).
     BHYVE_INSTALL_VM = "beryl-install"
 
+    # Invité décrit par une fiche (`beryl bootstrap` d'une VM) : mêmes
+    # comptes, paquets, sudo, fuseau et clé d'hôte qu'un serveur. Sans lui
+    # (primitive `freebsd-vm-disk`), un seul compte `user` avec sa clé `key`.
+    record Guest,
+      users : Array(UserSpec),
+      packages : Array(String),
+      sudoers : Array(String),
+      timezone : String,
+      host_key : Beryl::HostKey::Pair
+
+    getter guest : Guest?
     getter path : String
     getter size : String
     getter release : String
@@ -68,7 +81,7 @@ module Beryl::Bootstrap
                    @owner : String, @memory : String, @cpus : String,
                    @mfsbsd_url : String = "", @mfsbsd_sha256 : String = "",
                    @bridge : String? = nil, @address : String? = nil, @gateway : String? = nil,
-                   @nameservers : String? = nil)
+                   @nameservers : String? = nil, @guest : Guest? = nil)
     end
 
     # Hôte bhyve : réseau fixe fourni.
@@ -110,8 +123,11 @@ module Beryl::Bootstrap
 
     # Script exécuté DANS mfsBSD : installation pkgbase sur /dev/vtbd0.
     def render_install : String
-      users_tsv = "#{@user}|#{@user}|wheel|/bin/sh|#{@key}\n"
-      sudoers = "#{@user} ALL=(ALL) NOPASSWD: ALL\n"
+      guest = @guest
+      users_tsv = guest ? guest.users.map(&.to_tsv).join("\n") + "\n" : "#{@user}|#{@user}|wheel|/bin/sh|#{@key}\n"
+      sudoers = guest ? guest.sudoers.join("\n") + "\n" : "#{@user} ALL=(ALL) NOPASSWD: ALL\n"
+      packages = guest ? (guest.packages + PACKAGES).uniq : PACKAGES
+      host_key = guest.try(&.host_key)
       TEMPLATE_INSTALL
         .gsub("__BOOT_DISKS__", "/dev/vtbd0")
         .gsub("__BOOT_RAID__", "stripe")
@@ -122,16 +138,16 @@ module Beryl::Bootstrap
         .gsub("__BASE_RELEASE__", Beryl::Bootstrap.base_release_branch(@release))
         .gsub("__SWAP_GB__", SWAP_GB.to_s)
         .gsub("__BOOT_ASHIFT__", ASHIFT.to_s)
-        .gsub("__TIMEZONE__", "UTC")
+        .gsub("__TIMEZONE__", guest.try(&.timezone) || "UTC")
         .gsub("__USERS_TSV_B64__", Base64.strict_encode(users_tsv))
-        .gsub("__PACKAGES__", PACKAGES.join(" "))
+        .gsub("__PACKAGES__", packages.join(" "))
         .gsub("__SUDOERS_B64__", Base64.strict_encode(sudoers))
         .gsub("__DATA_POOLS_SCRIPT_B64__", "")
         .gsub("__SYSTEM_DATASETS_SCRIPT_B64__", "")
         .gsub("__ROOT_KEYS_B64__", "")
         .gsub("__UNLOCK_GATE_B64__", "")
-        .gsub("__HOST_KEY_B64__", "")
-        .gsub("__HOST_KEY_PUB_B64__", "")
+        .gsub("__HOST_KEY_B64__", host_key ? Base64.strict_encode(host_key.private_key) : "")
+        .gsub("__HOST_KEY_PUB_B64__", host_key ? Base64.strict_encode(host_key.public_key + "\n") : "")
         .gsub("__LOADER_EXTRA_B64__", Base64.strict_encode(LOADER_EXTRA + "\n"))
         .gsub("__POST_INSTALL_B64__", post_install.empty? ? "" : Base64.strict_encode(post_install))
     end
@@ -152,6 +168,19 @@ module Beryl::Bootstrap
         DNS
 
         SH
+    end
+
+    # Dépose les deux scripts à côté du disque, lance le pilote, puis les
+    # retire (succès ou échec : ils portent les clés des comptes et de l'hôte).
+    def install(shell : Beryl::Apply::Shell) : SSH::Result
+      install = "#{@path}.install-pkgbase.sh"
+      driver = "#{@path}.install-driver.sh"
+      shell.write_file(install, render_install, "0600")
+      shell.write_file(driver, render_driver(install), "0700")
+      shell.exec(
+        "#{bhyve? ? "sh" : "bash"} #{Process.quote(driver)}; rc=$?; rm -f #{Process.quote(driver)} #{Process.quote(install)}; exit $rc",
+        raise_on_error: false,
+      )
     end
 
     # Pilote exécuté sur l'hôte (root) : VM provisoire sur mfsBSD (QEMU sous

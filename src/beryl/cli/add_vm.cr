@@ -102,7 +102,7 @@ module Beryl::CLI::AddVm
     File.write(target, content)
     STDERR.puts I18n.t("add-vm.written", path: target)
     Beryl::CLI::ConfigGit.commit([target], I18n.t("add-vm.commit", name: name, host: carrier.name), no_commit)
-    STDERR.puts I18n.t("add-vm.not_installable")
+    STDERR.puts I18n.t("add-vm.next", command: "beryl bootstrap #{name}")
     EXIT_OK
   rescue ex : Invalid
     STDERR.puts I18n.t("add-vm.refused", message: ex.message)

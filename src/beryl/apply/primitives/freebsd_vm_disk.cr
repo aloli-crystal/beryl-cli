@@ -89,14 +89,7 @@ module Beryl::Apply
       msg = "#{path} : FreeBSD #{disk.release} installé en pkgbase (#{disk.size}, compte #{disk.user}, mfsBSD #{image.version})"
       return StepResult.applied("#{msg} (dry-run)") if dry_run
 
-      install = "#{path}.install-pkgbase.sh"
-      driver = "#{path}.install-driver.sh"
-      shell.write_file(install, disk.render_install, "0600")
-      shell.write_file(driver, disk.render_driver(install), "0700")
-      result = shell.exec(
-        "#{bhyve ? "sh" : "bash"} #{Process.quote(driver)}; rc=$?; rm -f #{Process.quote(driver)} #{Process.quote(install)}; exit $rc",
-        raise_on_error: false,
-      )
+      result = disk.install(shell)
       return StepResult.applied(msg) if result.success?
 
       detail = (result.stdout + result.stderr).strip.lines.map(&.strip).reject(&.empty?).last(8).join(" | ")
