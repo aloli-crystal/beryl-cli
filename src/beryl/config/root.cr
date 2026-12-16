@@ -569,9 +569,16 @@ module Beryl::Config
     # Champ d'`inventory:` → son nom à l'ancien emplacement.
     LEGACY_INVENTORY_NAMES = InventoryMigration::LEGACY_FIELDS.to_h { |old, field| {field, old} }
 
-    # L'ancien emplacement n'est signalé qu'une fois par exécution : une
-    # ligne, qui donne la commande de migration, pas une par fiche.
-    @@legacy_inventory_warned = false
+    # Serveurs dont l'ancien emplacement a déjà été signalé (nom court).
+    @@legacy_inventory_warned = Set(String).new
+
+    # Signaler l'ancien emplacement de `host` ? Seulement pour le serveur en
+    # cours (`Beryl.log_host`), une fois : les fiches de ses voisins, lues au
+    # passage (pairs WireGuard, bastions…), ne le concernent pas. Commande sans
+    # serveur en cours : une seule ligne, pas une par fiche.
+    def self.warn_legacy_inventory?(host : String, current : String?, warned : Set(String)) : Bool
+      current ? host == current && !warned.includes?(host) : warned.empty?
+    end
 
     # Bloc de l'ancien emplacement : celui de l'hébergeur déclaré, sinon le
     # premier bloc d'hébergeur présent.
@@ -588,17 +595,17 @@ module Beryl::Config
       if v = inventory_block.try(&.[YAML::Any.new(field)]?)
         return v
       end
-      name, block = legacy_inventory_block || return
+      _, block = legacy_inventory_block || return
       legacy = LEGACY_INVENTORY_NAMES[field]? || field
       v = block[YAML::Any.new(legacy)]?
-      warn_legacy_inventory_once("#{name}.#{legacy}") if v
+      warn_legacy_inventory if v
       v
     end
 
-    private def warn_legacy_inventory_once(field : String) : Nil
-      return if @@legacy_inventory_warned
-      @@legacy_inventory_warned = true
-      STDERR.puts I18n.t("fmt.legacy_inventory", host: @short_name, field: field)
+    private def warn_legacy_inventory : Nil
+      return unless ResolvedHost.warn_legacy_inventory?(@short_name, Beryl.log_host, @@legacy_inventory_warned)
+      @@legacy_inventory_warned << @short_name
+      STDERR.puts I18n.t("fmt.legacy_inventory", host: @short_name)
     end
 
     # Valeur scalaire en chaîne : YAML lit `rack: 1234` comme un entier.

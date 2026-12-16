@@ -319,6 +319,16 @@ describe Beryl::Config::ResolvedHost do
     hw.disks.should eq(["2 x 960 GB SSD", "4 x 7680 GB SSD"])
   end
 
+  it "inventaire à l'ancien emplacement : signalé pour le serveur en cours, une fois" do
+    none = Set(String).new
+    Beryl::Config::ResolvedHost.warn_legacy_inventory?("web01", "web01", none).should be_true
+    Beryl::Config::ResolvedHost.warn_legacy_inventory?("web02", "web01", none).should be_false
+    Beryl::Config::ResolvedHost.warn_legacy_inventory?("web01", "web01", Set{"web01"}).should be_false
+    Beryl::Config::ResolvedHost.warn_legacy_inventory?("web01", "web01", Set{"web02"}).should be_true
+    Beryl::Config::ResolvedHost.warn_legacy_inventory?("web02", nil, none).should be_true
+    Beryl::Config::ResolvedHost.warn_legacy_inventory?("web02", nil, Set{"web01"}).should be_false
+  end
+
   it "kind : dedicated par défaut (champ absent)" do
     rh = Beryl::Config::Root.load(fixture("machine-kind")).resolve("netbast")
     rh.kind.should eq("dedicated")

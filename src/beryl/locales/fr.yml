@@ -576,7 +576,7 @@ fmt:
     one: "Tout est déjà normalisé (%{count} fichier)."
     other: "Tout est déjà normalisé (%{count} fichiers)."
   apply_and_check: "beryl fmt : --apply et --check s'excluent (--check est la simulation, déjà par défaut)."
-  legacy_inventory: "beryl : ⚠️  inventaire à l'ancien emplacement (ex. %{host} : `%{field}`) — relisez la simulation `beryl fmt %{host}`, puis `beryl fmt %{host} --apply` le range dans `inventory:`."
+  legacy_inventory: "beryl : ⚠️  inventaire à l'ancien emplacement — relisez la simulation `beryl fmt %{host}`, puis `beryl fmt %{host} --apply` le range dans `inventory:`."
   normalized:
     one: "%{changed}/%{count} fichier normalisé. Relisez `git diff` avant de committer."
     other: "%{changed}/%{count} fichiers normalisés. Relisez `git diff` avant de committer."

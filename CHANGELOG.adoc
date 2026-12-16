@@ -9,6 +9,12 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Inventaire à l'ancien emplacement : le message vise le serveur en cours (0.7.46)
+
+* L'avertissement ne concerne plus que le serveur sur lequel beryl travaille,
+  et donne sa commande `beryl fmt`. Il nommait en exemple la première fiche
+  lue, parfois celle d'un voisin (pair WireGuard).
+
 === `beryl reboot` déverrouille aussi le zroot (0.7.45)
 
 * Un serveur dont seul le zroot porte des données chiffrées
