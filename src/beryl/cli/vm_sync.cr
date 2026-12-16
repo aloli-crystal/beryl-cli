@@ -290,6 +290,6 @@ module Beryl::CLI::VmSync
   end
 
   private def self.log(command : String, message : String) : Nil
-    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag(command)} VM › #{message}" # i18n: gabarit
+    STDERR.puts "[#{Beryl.format_timestamp(Time.local)}] #{Beryl.log_tag(command)} #{I18n.t("vm.sync.line", message: message)}" # i18n: gabarit
   end
 end

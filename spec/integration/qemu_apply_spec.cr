@@ -17,8 +17,11 @@ require "socket"
 # La logique vit dans `qemu/test-apply.sh` ; cette spec est un wrapper
 # qui exécute le script et asserte le bilan (évite la duplication).
 
+# Ce dépôt : les scripts du banc compilent beryl à partir de lui.
+private BERYL_REPO = File.expand_path("../..", __DIR__)
+
 private TEST_APPLY_SCRIPT = File.expand_path(
-  File.join(__DIR__, "..", "..", "qemu", "test-apply.sh")
+  File.join(__DIR__, "..", "..", "..", "..", "qemu", "test-apply.sh")
 )
 
 private def tcp_open?(host : String, port : Int32, timeout : Time::Span = 1.second) : Bool
@@ -45,7 +48,7 @@ describe "intégration beryl sync (banc QEMU)" do
     end
 
     output = IO::Memory.new
-    status = Process.run(TEST_APPLY_SCRIPT, output: output, error: output)
+    status = Process.run(TEST_APPLY_SCRIPT, env: {"BERYL_REPO" => BERYL_REPO}, output: output, error: output)
     out = output.to_s
 
     unless status.success? && out.includes?("test-apply.sh : tous les tests sont passés")

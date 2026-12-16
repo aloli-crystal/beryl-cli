@@ -1,4 +1,5 @@
 require "./config"
+require "./i18n"
 
 # Machines virtuelles : serveurs porteurs du parc, adresses libres, contrôle
 # des réponses et fiche d'une VM (`beryl vm add`).
@@ -90,8 +91,7 @@ module Beryl::VmPlan
   # tant que FreeBSD n'y est pas installé.
   def render(spec : Spec) : String
     <<-YAML
-      # Machine virtuelle FreeBSD portée par #{spec.carrier} (bhyve), créée par `beryl vm add`.
-      # Jointe en SSH par rebond sur #{spec.carrier}, à l'adresse `bhyve.ip`.
+      #{I18n.t("vm.fiche.header", host: spec.carrier)}
 
       bhyve:
         cpus: #{spec.cpus}
@@ -100,7 +100,7 @@ module Beryl::VmPlan
         ip: #{spec.ip}
         memory: #{spec.memory}
 
-      installed: false # retiré par `beryl bootstrap`
+      installed: false #{I18n.t("vm.fiche.installed")}
 
       kind: vm
 

@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/age_identity"
 require "file_utils"
 require "../../../src/beryl/cli/keys"
 require "../../../src/beryl/cli/unlock"
@@ -39,16 +40,6 @@ end
 
 private def web1(root : String) : Beryl::Config::ResolvedHost
   Beryl::Config::Root.load(root).resolve("web-1", account_hint: "initech")
-end
-
-private def throwaway_identity : {String, String}?
-  return unless Process.find_executable("age-keygen")
-  buf = IO::Memory.new
-  return unless Process.run("age-keygen", output: buf, error: Process::Redirect::Close).success?
-  text = buf.to_s
-  identity = text.lines.find(&.starts_with?("AGE-SECRET-KEY-1")).try(&.strip)
-  recipient = text.lines.find(&.starts_with?("# public key:")).try(&.split(' ', 4).last.strip)
-  identity && recipient ? {identity, recipient} : nil
 end
 
 describe Beryl::CLI::KeyStore do

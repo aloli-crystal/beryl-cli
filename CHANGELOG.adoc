@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Textes des VM sortis du code, tests réveillés (0.7.51)
+
+* Les textes des machines virtuelles (messages, commentaires écrits dans la
+  fiche et dans `vm.conf`, contrôles de la primitive `freebsd-vm-disk`) sont
+  dans `locales/fr.yml`.
+* Garde-fou renforcé : une spec compte tout texte français du code, même hors
+  de `puts` et `raise`, et même dans un bloc ; ce nombre ne peut que baisser.
+* Deux tests du coffre étaient sautés en silence depuis `age` 1.4, qui crée des
+  clés post-quantiques : ils tournent de nouveau. Les deux tests du banc QEMU
+  retrouvent ses scripts.
+
 === `beryl sync` met une machine virtuelle en accord avec sa fiche (0.7.50)
 
 * Fiche d'une VM renommée, ou ses `cpus`, `disk`, `memory` changés :

@@ -29,8 +29,11 @@ require "socket"
 # script et asserte le code de retour + la ligne de bilan.
 # Évite la duplication de logique entre shell et Crystal.
 
+# Ce dépôt : les scripts du banc compilent beryl à partir de lui.
+private BERYL_REPO = File.expand_path("../..", __DIR__)
+
 private TEST_BERYL_SCRIPT = File.expand_path(
-  File.join(__DIR__, "..", "..", "qemu", "test-beryl.sh")
+  File.join(__DIR__, "..", "..", "..", "..", "qemu", "test-beryl.sh")
 )
 
 # Tente une connexion TCP rapide. Vrai si le port répond.
@@ -63,6 +66,7 @@ describe "intégration beryl ↔ clevis-zfs (banc QEMU)" do
     output = IO::Memory.new
     status = Process.run(
       TEST_BERYL_SCRIPT,
+      env: {"BERYL_REPO" => BERYL_REPO},
       output: output,
       error: output,
     )

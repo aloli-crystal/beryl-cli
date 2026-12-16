@@ -184,7 +184,7 @@ module Beryl::CLI::Bootstrap
 
   def self.vm_conf(spec : Beryl::VmPlan::Spec) : String
     <<-CONF
-      # Géré par beryl (`beryl bootstrap #{spec.name}`), lu par bhyve-vm-run.
+      #{I18n.t("bootstrap.vm.conf", name: spec.name)}
       CPUS="#{spec.cpus}"
       MEMORY="#{spec.memory}"
 

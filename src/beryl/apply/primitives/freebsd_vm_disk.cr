@@ -71,29 +71,29 @@ module Beryl::Apply
       image_repo = required_string(params, "mfsbsd_repo")
       image_version = required_string(params, "mfsbsd_version")
       errors = disk.errors
-      return StepResult.failed("freebsd-vm-disk : #{errors.join(" ; ")}") unless errors.empty?
+      return StepResult.failed(I18n.t("apply.freebsd_vm_disk.refused", message: errors.join(" ; "))) unless errors.empty?
 
       path = disk.path
       if shell.exec("test -e #{Process.quote(path)}", raise_on_error: false).success?
-        return StepResult.skipped("#{path} déjà présent (créé une seule fois)")
+        return StepResult.skipped(I18n.t("apply.freebsd_vm_disk.exists", path: path))
       end
 
       begin
         image = Images.latest(image_repo, image_version, @fetcher)
       rescue ex : Images::DetectionFailed
-        return StepResult.failed("freebsd-vm-disk : #{ex.message}")
+        return StepResult.failed(I18n.t("apply.freebsd_vm_disk.refused", message: ex.message))
       end
       disk.mfsbsd_url = image.image_url
       disk.mfsbsd_sha256 = image.sha256
 
-      msg = "#{path} : FreeBSD #{disk.release} installé en pkgbase (#{disk.size}, compte #{disk.user}, mfsBSD #{image.version})"
-      return StepResult.applied("#{msg} (dry-run)") if dry_run
+      installed = {path: path, release: disk.release, size: disk.size, user: disk.user, image: image.version}
+      return StepResult.applied(I18n.t("apply.freebsd_vm_disk.would_install", **installed)) if dry_run
 
       result = disk.install(shell)
-      return StepResult.applied(msg) if result.success?
+      return StepResult.applied(I18n.t("apply.freebsd_vm_disk.installed", **installed)) if result.success?
 
       detail = (result.stdout + result.stderr).strip.lines.map(&.strip).reject(&.empty?).last(8).join(" | ")
-      StepResult.failed("#{path} : installation en échec (code #{result.exit_code}) : #{detail}")
+      StepResult.failed(I18n.t("apply.freebsd_vm_disk.failed", path: path, code: result.exit_code, detail: detail))
     end
   end
 

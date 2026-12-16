@@ -17,15 +17,28 @@ private PLACEHOLDER = /%\{(\w+)\}/
 private HARD_CODED_CEILING = 989
 private HARD_CODED_LINE    = /(STDERR\.puts|\bputs|\bprint|\bp\.on|raise [A-Za-z:]+\.new)\b.*"/
 
+# Deuxième filet : tout texte français entre guillemets ou dans un bloc,
+# quelle que soit la façon dont il sera affiché (message rangé dans une
+# liste, commentaire écrit dans une fiche…). Reconnu à ses accents, ou à un
+# mot courant. Même règle : le plafond ne monte jamais. `# i18n:` n'en
+# dispense PAS : un gabarit n'a pas de texte.
+private FRENCH_CEILING = 2011
+private FRENCH_WORDS   = /".*\b(attendue?s?|aucune?|avec|dans|depuis|est|introuvable|invalide|manque|pas|pour|sans|sur|une)\b.*"/
+
 private def source_files : Array(String)
   Dir.glob(File.join(SRC, "**", "*.cr")).sort
+end
+
+# Ligne de commentaire (`#{…}` en tête de ligne, dans un bloc, n'en est pas un).
+private def comment?(line : String) : Bool
+  line.lstrip.starts_with?('#') && !line.lstrip.starts_with?("\#{")
 end
 
 # Clés appelées dans le code : `I18n.t("…")` écrites en toutes lettres.
 private def used_keys : Set(String)
   keys = Set(String).new
   source_files.each do |f|
-    File.read_lines(f).reject(&.lstrip.starts_with?('#')).each do |l|
+    File.read_lines(f).reject { |l| comment?(l) }.each do |l|
       l.scan(/I18n\.t\(\s*"([^"]+)"/) { |m| keys << m[1] }
     end
   end
@@ -35,8 +48,28 @@ end
 private def hard_coded_lines : Int32
   source_files.sum do |f|
     File.read_lines(f).count do |l|
-      !l.lstrip.starts_with?('#') && !l.includes?("I18n.t(") && !l.includes?("# i18n:") && HARD_CODED_LINE.matches?(l)
+      !comment?(l) && !l.includes?("I18n.t(") && !l.includes?("# i18n:") && HARD_CODED_LINE.matches?(l)
     end
+  end
+end
+
+# Dans un bloc (`<<-YAML`…), une ligne en `#` est du texte écrit quelque part,
+# pas un commentaire du code : elle compte.
+private def french_lines : Array(String)
+  source_files.flat_map do |f|
+    found = [] of String
+    block = nil
+    File.read_lines(f).each.with_index(1) do |line, number|
+      if block
+        block = nil if line.lstrip.starts_with?(block)
+      elsif comment?(line)
+        next
+      end
+      code = block ? line : line.sub(/\s# .*\z/, "")
+      found << "#{Path[f].relative_to(SRC)}:#{number}" if !code.ascii_only? || FRENCH_WORDS.matches?(code)
+      block ||= line[/<<-'?([A-Z_]+)/, 1]?
+    end
+    found
   end
 end
 
@@ -102,5 +135,15 @@ describe "locales (garde-fous i18n)" do
     n = hard_coded_lines
     n.should be <= HARD_CODED_CEILING
     puts "\n  textes en dur : reste #{n} (plafond #{HARD_CODED_CEILING})" if n < HARD_CODED_CEILING
+  end
+
+  it "textes français dans le code, quel que soit leur usage : jamais plus que le plafond" do
+    n = french_lines.size
+    n.should be <= FRENCH_CEILING
+    puts "\n  textes français en dur : reste #{n} (plafond #{FRENCH_CEILING})" if n < FRENCH_CEILING
+  end
+
+  it "machines virtuelles : aucun texte français dans le code" do
+    french_lines.select(&.matches?(/(vm_\w+|\/vm|bootstrap_vm|freebsd_vm_disk)\.cr:/)).should eq([] of String)
   end
 end

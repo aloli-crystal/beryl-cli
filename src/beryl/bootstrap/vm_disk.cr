@@ -1,5 +1,6 @@
 require "base64"
 require "./mfsbsd_release"
+require "../i18n"
 require "./qemu_in_rescue"
 require "../apply/shell"
 
@@ -93,15 +94,15 @@ module Beryl::Bootstrap
     # action sur l'hôte.
     def errors : Array(String)
       errs = [] of String
-      errs << "release `#{@release}` : attendu X.Y (ex. 15.1)" unless @release.matches?(/\A\d+\.\d+\z/)
-      errs << "size `#{@size}` : taille QEMU attendue (ex. 100G)" unless @size.matches?(/\A\d+[KMGT]?\z/)
-      errs << "memory `#{@memory}` : taille QEMU attendue (ex. 4G)" unless @memory.matches?(/\A\d+[MG]?\z/)
-      errs << "cpus `#{@cpus}` : entier attendu" unless @cpus.matches?(/\A[1-9]\d*\z/)
-      errs << "owner `#{@owner}` : attendu compte:groupe" unless @owner.matches?(/\A[a-z_][a-z0-9_-]*:[a-z_][a-z0-9_-]*\z/)
-      errs << "key : clé publique SSH attendue" unless @key.matches?(/\A(ssh-|ecdsa-|sk-)\S+ \S+/)
-      errs << "user `#{@user}` : nom de compte invalide" unless @user.matches?(/\A[a-z_][a-z0-9_-]*\z/)
-      errs << "hostname `#{@hostname}` : nom d'hôte invalide" unless @hostname.matches?(/\A[A-Za-z0-9][A-Za-z0-9.-]*\z/)
-      errs << "path `#{@path}` : chemin absolu attendu" unless @path.matches?(%r{\A/[A-Za-z0-9._/-]+\z})
+      errs << I18n.t("bootstrap.vm.error.release", value: @release) unless @release.matches?(/\A\d+\.\d+\z/)
+      errs << I18n.t("bootstrap.vm.error.size", value: @size) unless @size.matches?(/\A\d+[KMGT]?\z/)
+      errs << I18n.t("bootstrap.vm.error.memory", value: @memory) unless @memory.matches?(/\A\d+[MG]?\z/)
+      errs << I18n.t("bootstrap.vm.error.cpus", value: @cpus) unless @cpus.matches?(/\A[1-9]\d*\z/)
+      errs << I18n.t("bootstrap.vm.error.owner", value: @owner) unless @owner.matches?(/\A[a-z_][a-z0-9_-]*:[a-z_][a-z0-9_-]*\z/)
+      errs << I18n.t("bootstrap.vm.error.key") unless @key.matches?(/\A(ssh-|ecdsa-|sk-)\S+ \S+/)
+      errs << I18n.t("bootstrap.vm.error.user", value: @user) unless @user.matches?(/\A[a-z_][a-z0-9_-]*\z/)
+      errs << I18n.t("bootstrap.vm.error.hostname", value: @hostname) unless @hostname.matches?(/\A[A-Za-z0-9][A-Za-z0-9.-]*\z/)
+      errs << I18n.t("bootstrap.vm.error.path", value: @path) unless @path.matches?(%r{\A/[A-Za-z0-9._/-]+\z})
       errs.concat(bhyve_errors) if bhyve?
       errs
     end
@@ -110,10 +111,10 @@ module Beryl::Bootstrap
 
     private def bhyve_errors : Array(String)
       errs = [] of String
-      errs << "address `#{@address}` : adresse IPv4 avec préfixe attendue (ex. 10.100.0.2/24)" unless @address.to_s.matches?(/\A#{IPV4}\/\d{1,2}\z/)
-      errs << "gateway `#{@gateway}` : adresse IPv4 attendue" unless @gateway.to_s.matches?(/\A#{IPV4}\z/)
-      errs << "nameservers `#{@nameservers}` : adresses IPv4 séparées par des espaces attendues" unless @nameservers.to_s.matches?(/\A#{IPV4}( #{IPV4})*\z/)
-      errs << "bridge `#{@bridge}` : interface de pont attendue (ex. bridge0)" unless @bridge.to_s.matches?(/\Abridge\d+\z/)
+      errs << I18n.t("bootstrap.vm.error.address", value: @address) unless @address.to_s.matches?(/\A#{IPV4}\/\d{1,2}\z/)
+      errs << I18n.t("bootstrap.vm.error.gateway", value: @gateway) unless @gateway.to_s.matches?(/\A#{IPV4}\z/)
+      errs << I18n.t("bootstrap.vm.error.nameservers", value: @nameservers) unless @nameservers.to_s.matches?(/\A#{IPV4}( #{IPV4})*\z/)
+      errs << I18n.t("bootstrap.vm.error.bridge", value: @bridge) unless @bridge.to_s.matches?(/\Abridge\d+\z/)
       errs
     end
 

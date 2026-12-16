@@ -1,22 +1,11 @@
 require "../spec_helper"
+require "../support/age_identity"
 require "file_utils"
 require "../../src/beryl/zfs_keys"
 require "../../src/beryl/zfs_keys/paper"
 
 private KEY_A = "a" * 64
 private KEY_B = "0123456789abcdef" * 4
-
-# Identité age JETABLE (jamais la clé maîtresse du poste) : vrai chiffrement
-# du coffre, sans trousseau. nil si `age-keygen` est absent.
-private def throwaway_identity : {String, String}?
-  return unless Process.find_executable("age-keygen")
-  buf = IO::Memory.new
-  return unless Process.run("age-keygen", output: buf, error: Process::Redirect::Close).success?
-  text = buf.to_s
-  identity = text.lines.find(&.starts_with?("AGE-SECRET-KEY-1")).try(&.strip)
-  recipient = text.lines.find(&.starts_with?("# public key:")).try(&.split(' ', 4).last.strip)
-  identity && recipient ? {identity, recipient} : nil
-end
 
 private def with_tmpdir(&)
   dir = File.join(Dir.tempdir, "beryl-zfs-keys-spec-#{Random::Secure.hex(6)}")
