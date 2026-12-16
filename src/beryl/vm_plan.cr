@@ -1,7 +1,7 @@
 require "./config"
 
 # Machines virtuelles : serveurs porteurs du parc, adresses libres, contrôle
-# des réponses et fiche d'une VM (`beryl add-vm`).
+# des réponses et fiche d'une VM (`beryl vm add`).
 #
 # Un porteur est un serveur dont la fiche déclare la recette `bhyve-host` ;
 # le réseau de ses VM est celui de cette recette (`address`, `subnet`). Une
@@ -90,7 +90,7 @@ module Beryl::VmPlan
   # tant que FreeBSD n'y est pas installé.
   def render(spec : Spec) : String
     <<-YAML
-      # Machine virtuelle FreeBSD portée par #{spec.carrier} (bhyve), créée par `beryl add-vm`.
+      # Machine virtuelle FreeBSD portée par #{spec.carrier} (bhyve), créée par `beryl vm add`.
       # Jointe en SSH par rebond sur #{spec.carrier}, à l'adresse `bhyve.ip`.
 
       bhyve:

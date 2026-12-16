@@ -5,7 +5,7 @@ require "../bootstrap/vm_disk"
 require "../vm_plan"
 
 # `beryl bootstrap` d'une machine virtuelle (`kind: vm`, fiche créée par
-# `beryl add-vm`). Ni rescue ni API d'hébergeur : tout se joue sur le porteur
+# `beryl vm add`). Ni rescue ni API d'hébergeur : tout se joue sur le porteur
 # (recette `bhyve-host`), par SSH et sudo.
 #
 #   1  préparation : porteur, réponses de la fiche, image mfsBSD, version ;
@@ -46,12 +46,7 @@ module Beryl::CLI::Bootstrap
 
     conn = carrier.host.connection
     shell = Beryl::Apply.root_shell(conn, carrier.host.connect_user, persistent: false)
-    survey = shell.exec(vm_carrier_script(spec.name), raise_on_error: false)
-    unless survey.success?
-      raise VmFailed.new(I18n.t("bootstrap.vm.carrier_unreachable", host: carrier.name, error: survey.stderr.strip.lines.last? || ""), EXIT_SSH_FAILED)
-    end
-    state = parse_carrier_state(survey.stdout)
-    raise VmFailed.new(I18n.t("bootstrap.vm.carrier_not_ready", host: carrier.name)) unless state.ready
+    state = vm_carrier_state(shell, carrier, spec.name)
     raise VmFailed.new(I18n.t("bootstrap.vm.no_nameserver", host: carrier.name)) if state.nameservers.empty?
     dir = File.join(state.root, spec.name)
     raise VmFailed.new(I18n.t("bootstrap.vm.already_installed", host: host.fqdn, path: "#{carrier.name}:#{dir}")) if state.disk && host.installed?
@@ -121,6 +116,17 @@ module Beryl::CLI::Bootstrap
   rescue ex : Beryl::Bootstrap::MfsBSDRelease::DetectionFailed
     STDERR.puts I18n.t("bootstrap.image.failed", message: ex.message)
     EXIT_USAGE
+  end
+
+  # État du porteur ; refus s'il ne répond pas ou ne peut pas porter de VM.
+  def self.vm_carrier_state(shell : Beryl::Apply::Shell, carrier : Beryl::VmPlan::Carrier, name : String) : CarrierState
+    survey = shell.exec(vm_carrier_script(name), raise_on_error: false)
+    unless survey.success?
+      raise VmFailed.new(I18n.t("bootstrap.vm.carrier_unreachable", host: carrier.name, error: survey.stderr.strip.lines.last? || ""), EXIT_SSH_FAILED)
+    end
+    state = parse_carrier_state(survey.stdout)
+    raise VmFailed.new(I18n.t("bootstrap.vm.carrier_not_ready", host: carrier.name)) unless state.ready
+    state
   end
 
   # Porteur et réponses de la fiche, contrôlés sans connexion.
@@ -204,10 +210,11 @@ module Beryl::CLI::Bootstrap
 
   # Attend que la VM réponde en SSH, par son porteur. Au terme du délai, la
   # fin du journal de sa console aide à comprendre.
-  private def self.wait_vm_ssh(shell : Beryl::Apply::Shell, host : Beryl::Config::ResolvedHost, name : String) : Nil
+  def self.wait_vm_ssh(shell : Beryl::Apply::Shell, host : Beryl::Config::ResolvedHost, name : String,
+                       command : String = "beryl bootstrap", step : Int32 = 4) : Nil
     conn = host.connection
     last = ""
-    ok = Beryl.log_step("beryl bootstrap", I18n.t("bootstrap.vm.wait_ssh", user: conn.user, ip: conn.host)) do
+    ok = Beryl.log_step(command, I18n.t("bootstrap.vm.wait_ssh", step: step, user: conn.user, ip: conn.host)) do
       deadline = Time.instant + VM_SSH_TIMEOUT
       loop do
         begin

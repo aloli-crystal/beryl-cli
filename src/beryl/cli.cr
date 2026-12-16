@@ -17,7 +17,6 @@ require "./cli/dns_commands"
 require "./cli/init"
 require "./cli/add_provider"
 require "./cli/add_domain"
-require "./cli/add_vm"
 require "./cli/bootstrap"
 require "./cli/bootstrap_vm"
 require "./cli/follow_install"
@@ -44,6 +43,7 @@ require "./cli/session_log"
 require "./cli/monitoring"
 require "./cli/ovh_credentials"
 require "./cli/terminate"
+require "./cli/vm"
 require "./i18n"
 
 # Point d'entrée CLI de beryl.
@@ -152,7 +152,6 @@ module Beryl::CLI
     when "init"               then Beryl::CLI::Init.run(config_root, sub_args)
     when "add-provider"       then Beryl::CLI::AddProvider.run(config_root, sub_args)
     when "add-domain"         then Beryl::CLI::AddDomain.run(config_root, sub_args)
-    when "add-vm"             then Beryl::CLI::AddVm.run(config_root, sub_args)
     when "list-hosts"         then cmd_list_hosts(config_root)
     when "show"               then cmd_show(config_root, sub_args)
     when "rescue"             then Beryl::CLI::Rescue.run(config_root, sub_args)
@@ -168,6 +167,7 @@ module Beryl::CLI
     when "dns"                then Beryl::CLI::DnsCommands.run(config_root, sub_args)
     when "sync"               then Beryl::CLI::Apply.run(config_root, sub_args)
     when "rotate-key"         then Beryl::CLI::RotateKey.run(config_root, sub_args)
+    when "vm"                 then Beryl::CLI::Vm.run(config_root, sub_args)
     when "vrack"              then Beryl::CLI::Vrack.run(config_root, sub_args)
     when "prep-rescue"        then Beryl::CLI::PrepRescue.run(sub_args)
     when "bake-seed"          then Beryl::CLI::BakeSeed.run(sub_args)
@@ -207,7 +207,6 @@ module Beryl::CLI
   SUBCOMMANDS = [
     {"add-domain", "ad", I18n.t("cli.subcommand.add-domain")},
     {"add-provider", "ap", I18n.t("cli.subcommand.add-provider")},
-    {"add-vm", "av", I18n.t("cli.subcommand.add-vm")},
     {"bake-seed", "bs", I18n.t("cli.subcommand.bake-seed")},
     {"boot-hd", "bh", I18n.t("cli.subcommand.boot-hd")},
     {"bootstrap", "b", I18n.t("cli.subcommand.bootstrap")},
@@ -247,6 +246,7 @@ module Beryl::CLI
     {"update", "", I18n.t("cli.subcommand.update")},
     {"upgrade", "", I18n.t("cli.subcommand.upgrade")},
     {"version", "v", I18n.t("cli.subcommand.version")},
+    {"vm", "", I18n.t("cli.subcommand.vm")},
     {"vrack", "", I18n.t("cli.subcommand.vrack")},
     {"wipe", "w", I18n.t("cli.subcommand.wipe")},
     {"zpool-create", "", I18n.t("cli.subcommand.zpool-create")},
@@ -287,7 +287,6 @@ module Beryl::CLI
     when "init"         then Beryl::CLI::Init.run(config_root, ["--help"])
     when "add-provider" then Beryl::CLI::AddProvider.run(config_root, ["--help"])
     when "add-domain"   then Beryl::CLI::AddDomain.run(config_root, ["--help"])
-    when "add-vm"       then Beryl::CLI::AddVm.run(config_root, ["--help"])
     when "list-hosts"
       puts I18n.t("cli.help.list-hosts", root: config_root)
       0
@@ -317,6 +316,7 @@ module Beryl::CLI
     when "status"          then Beryl::CLI::Status.run(config_root, ["--help"])
     when "tang-enroll"     then Beryl::CLI::TangEnroll.run(config_root, ["--help"])
     when "terminate"       then Beryl::CLI::Terminate.run(config_root, ["--help"])
+    when "vm"              then Beryl::CLI::Vm.run(config_root, ["--help"])
     when "zpool-create"    then Beryl::CLI::ZpoolCreate.run(config_root, ["--help"])
     when "env"             then Beryl::CLI::Env.run(config_root, ["--help"])
     when "keys"            then Beryl::CLI::Keys.run(config_root, ["--help"])

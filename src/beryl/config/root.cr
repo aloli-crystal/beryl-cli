@@ -504,7 +504,7 @@ module Beryl::Config
       kind == "vps"
     end
 
-    # Machine virtuelle portée par un serveur du parc (`beryl add-vm`). Lu sans
+    # Machine virtuelle portée par un serveur du parc (`beryl vm add`). Lu sans
     # `kind`, qui refuse une valeur inconnue : la connexion n'a pas à échouer.
     def vm? : Bool
       @merged[YAML::Any.new("kind")]?.try(&.as_s?) == "vm"

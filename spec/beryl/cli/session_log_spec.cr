@@ -28,7 +28,7 @@ describe Beryl::CLI::SessionLog do
     end
 
     it "ne journalise ni l'aide ni la saisie de secrets" do
-      %w[env init add-provider add-domain add-vm help version show list-hosts fmt].each do |cmd|
+      %w[env init add-provider add-domain help version show list-hosts fmt].each do |cmd|
         Beryl::CLI::SessionLog.wanted?(cmd, [] of String, false, false).should be_false
       end
       Beryl::CLI::SessionLog.wanted?("sync", ["--help"], false, false).should be_false
@@ -38,6 +38,12 @@ describe Beryl::CLI::SessionLog do
     it "laisse l'orchestrateur d'une tâche détachée à son propre journal" do
       Beryl::CLI::SessionLog.wanted?("upgrade", ["aloli.net", "--job=/tmp/j"], false, false).should be_false
       Beryl::CLI::SessionLog.wanted?("upgrade", ["aloli.net", "--job", "/tmp/j"], false, false).should be_false
+    end
+
+    it "`vm add` n'écrit qu'une fiche : pas de journal ; `vm resize` en a un" do
+      Beryl::CLI::SessionLog.wanted?("vm", ["add", "vm1"], false, false).should be_false
+      Beryl::CLI::SessionLog.wanted?("vm", [] of String, false, false).should be_false
+      Beryl::CLI::SessionLog.wanted?("vm", ["resize", "vm1"], false, false).should be_true
     end
 
     it "sans sous-commande : rien" do
@@ -56,6 +62,13 @@ describe Beryl::CLI::SessionLog do
     it "commande qui agit : sans dry-run ; la portée saute les options" do
       Beryl::CLI::SessionLog.path("upgrade", ["--apply", "aloli.net"], now, "/logs")
         .should eq("/logs/2026-10-20--21-45-00--upgrade--aloli.net.log")
+    end
+
+    it "action de `vm` : son nom, puis la VM" do
+      Beryl::CLI::SessionLog.path("vm", ["resize", "vm1"], now, "/logs")
+        .should eq("/logs/2026-10-20--21-45-00--vm-resize-dry-run--vm1.log")
+      Beryl::CLI::SessionLog.path("vm", ["resize", "--disk=20G", "vm1", "--apply"], now, "/logs")
+        .should eq("/logs/2026-10-20--21-45-00--vm-resize--vm1.log")
     end
 
     it "sans portée : date, heure et commande" do

@@ -60,7 +60,6 @@ Chaque commande est utilisable sous sa forme longue ou sa forme courte :
 |`init` |`i` |Initialise `~/.config/beryl/<société>/` + propose providers/domaines
 |`add-provider` |`ap` |Ajoute un fournisseur à une société (credentials)
 |`add-domain` |`ad` |Ajoute un domaine à une société (zone DNS)
-|`add-vm` |`av` |Crée la fiche d'une machine virtuelle (questions)
 |`list-hosts` |`ls` |Liste les hôtes de toutes les sociétés
 |`show` |`sh` |Détails d'un hôte (config mergée complète)
 |`rescue` |`r` |Bascule un hôte en rescue via l'API hébergeur
@@ -74,6 +73,7 @@ Chaque commande est utilisable sous sa forme longue ou sa forme courte :
 |`prep-rescue` |`pr` |HTTP local pour préparer un rescue Debian
 |`bake-seed` |`bs` |cloud-init seed.img pour Ubuntu Server live
 |`version` |`v` |Affiche la version
+|`vm` | |Machines virtuelles : `vm add`, `vm resize`
 |===
 
 == Options globales
@@ -135,7 +135,7 @@ Chaque commande est utilisable sous sa forme longue ou sa forme courte :
 |`--help` |`-h` |Aide
 |===
 
-=== `beryl add-vm [[<société>/]<nom>]`
+=== `beryl vm add [[<société>/]<nom>]`
 
 Crée la fiche d'une machine virtuelle portée par un serveur du parc (recette
 `bhyve-host`). Chaque réponse non donnée en option est demandée. Essai à blanc
@@ -155,6 +155,25 @@ par défaut : la fiche prévue est affichée, avec la commande qui l'écrit.
 |`--memory=SIZE` | |Mémoire (défaut : 4G)
 |`--no-commit` | |N'auto-commite pas la fiche
 |`--non-interactive` |`-N` |Aucune question
+|`--help` |`-h` |Aide
+|===
+
+=== `beryl vm resize [<société>/]<nom>`
+
+Met une VM installée aux dimensions de sa fiche (`bhyve.cpus`, `bhyve.disk`,
+`bhyve.memory`). Une option donnée remplace la valeur de la fiche et y est
+écrite. La VM est arrêtée puis redémarrée ; la partition et le pool ZFS sont
+étendus à chaud. Un disque ne peut que grandir.
+
+[cols="2,1,4",options="header"]
+|===
+|Long |Court |Description
+
+|`--apply` | |Redimensionne (essai à blanc sans elle)
+|`--cpus=N` | |Processeurs virtuels
+|`--disk=SIZE` | |Taille du disque
+|`--memory=SIZE` | |Mémoire
+|`--no-commit` | |N'auto-commite pas la fiche
 |`--help` |`-h` |Aide
 |===
 

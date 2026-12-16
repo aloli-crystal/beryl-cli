@@ -28,7 +28,7 @@ module Beryl::CLI::SessionLog
   KEEP_DAYS  = 90
 
   # Sous-commandes (noms longs) jamais journalisées.
-  SKIP = {"add-domain", "add-provider", "add-vm", "env", "fmt", "help", "init", "keys", "list-hosts", "show", "version"}
+  SKIP = {"add-domain", "add-provider", "env", "fmt", "help", "init", "keys", "list-hosts", "show", "version"}
 
   # Retire `--no-log` d'argv (où qu'il soit). Renvoie {argv nettoyé, journal
   # refusé ?}. Pur.
@@ -41,6 +41,8 @@ module Beryl::CLI::SessionLog
   def wanted?(subcommand : String?, sub_args : Array(String), no_log : Bool, active : Bool) : Bool
     return false if no_log || active
     return false if subcommand.nil? || SKIP.includes?(subcommand)
+    # `vm add` n'écrit qu'une fiche ; les autres actions agissent sur le parc.
+    return false if subcommand == "vm" && {nil, "add", "help"}.includes?(sub_args.first?)
     # Clé ZFS fournie à la main (`unlock --key-file`) : un tube rejoué dans
     # le terminal journalisé finirait en clair dans le journal.
     return false if sub_args.any? { |a| a == "-k" || a.starts_with?("--key-file") }
@@ -69,6 +71,8 @@ module Beryl::CLI::SessionLog
   # pour scan, qui l'implique), `upgrade-status` pour `--status` (lecture
   # de l'état d'une tâche). Les commandes sans `--apply` gardent leur nom. Pur.
   def label(subcommand : String, sub_args : Array(String)) : String
+    # `vm resize` → `vm-resize`, toujours en essai à blanc par défaut.
+    return "vm-#{sub_args.first?}#{sub_args.includes?("--apply") ? "" : "-dry-run"}" if subcommand == "vm"
     return "#{subcommand}-status" if sub_args.includes?("--status")
     return subcommand unless DRY_RUN_BY_DEFAULT.includes?(subcommand)
     # `firewall` et `monitoring` sans on/off : lecture de l'état, pas un essai à blanc.
@@ -83,7 +87,9 @@ module Beryl::CLI::SessionLog
   # heure, libellé de la commande, puis la portée (premier argument qui n'est
   # pas une option), réduite aux caractères sûrs dans un nom de fichier. Pur.
   def path(subcommand : String, sub_args : Array(String), now : Time, base : String = dir) : String
-    ::SessionLog.path(base, label(subcommand, sub_args), sub_args.find { |a| !a.starts_with?("-") }, now)
+    # `vm resize vm1` : la portée suit le nom de l'action.
+    scope = (subcommand == "vm" ? sub_args.skip(1) : sub_args).find { |a| !a.starts_with?("-") }
+    ::SessionLog.path(base, label(subcommand, sub_args), scope, now)
   end
 
   # Relance beryl (`argv` complet, options globales comprises) sous journal

@@ -1,11 +1,11 @@
 require "../../spec_helper"
 require "file_utils"
-require "../../../src/beryl/cli/add_vm"
+require "../../../src/beryl/cli/vm_add"
 require "../../../src/beryl/ssh_config"
 
 # Configuration jetable : `no` porte les VM, `web01` n'en porte pas.
 private def with_config(&)
-  root = File.join(Dir.tempdir, "beryl-add-vm-spec-#{Random::Secure.hex(6)}")
+  root = File.join(Dir.tempdir, "beryl-vm-add-spec-#{Random::Secure.hex(6)}")
   domain = File.join(root, "initech", "initech.example")
   Dir.mkdir_p(domain)
   File.write(File.join(root, "initech", "initech.example.domain.yml"), "provider: ovh\n")
@@ -21,14 +21,14 @@ ensure
   FileUtils.rm_rf(root) if root
 end
 
-private def add_vm(root : String, *args : String) : Int32
-  Beryl::CLI::AddVm.run(root, args.to_a + ["--non-interactive", "--no-commit"])
+private def vm_add(root : String, *args : String) : Int32
+  Beryl::CLI::VmAdd.run(root, args.to_a + ["--non-interactive", "--no-commit"])
 end
 
-describe Beryl::CLI::AddVm do
+describe Beryl::CLI::VmAdd do
   it "écrit une fiche complète, réponses par défaut comprises" do
     with_config do |root, domain|
-      add_vm(root, "tang1", "--memory=1G", "--apply").should eq(0)
+      vm_add(root, "tang1", "--memory=1G", "--apply").should eq(0)
       path = File.join(domain, "vm", "tang1.host.yml")
       yaml = YAML.parse(File.read(path))
       yaml["bhyve"]["host"].as_s.should eq("no")
@@ -44,7 +44,7 @@ describe Beryl::CLI::AddVm do
   it "toutes les réponses en options : la fiche en une commande, sans question" do
     with_config do |root, domain|
       # Sans --non-interactive : une question lirait l'entrée et échouerait.
-      Beryl::CLI::AddVm.run(root, %w[initech/tang1 --cpus=1 --disk=10G --group=services --host=no
+      Beryl::CLI::VmAdd.run(root, %w[initech/tang1 --cpus=1 --disk=10G --group=services --host=no
         --ip=10.100.0.9 --memory=1G --no-commit --apply]).should eq(0)
       yaml = YAML.parse(File.read(File.join(domain, "services", "tang1.host.yml")))
       yaml["bhyve"].as_h.transform_keys(&.as_s).transform_values(&.to_s).should eq(
@@ -54,14 +54,14 @@ describe Beryl::CLI::AddVm do
 
   it "essai à blanc par défaut : rien n'est écrit" do
     with_config do |root, domain|
-      add_vm(root, "tang1").should eq(0)
+      vm_add(root, "tang1").should eq(0)
       Dir.exists?(File.join(domain, "vm")).should be_false
     end
   end
 
   it "la VM écrite se joint par son porteur, à son adresse privée" do
     with_config do |root, _domain|
-      add_vm(root, "tang1", "--apply").should eq(0)
+      vm_add(root, "tang1", "--apply").should eq(0)
       vm = Beryl::Config::Root.load(root).resolve("tang1")
       vm.kind.should eq("vm")
       vm.installed?.should be_false
@@ -75,9 +75,9 @@ describe Beryl::CLI::AddVm do
 
   it "donne l'adresse suivante à la seconde VM, et refuse une adresse prise" do
     with_config do |root, domain|
-      add_vm(root, "tang1", "--apply").should eq(0)
-      add_vm(root, "web02", "--ip=10.100.0.2", "--apply").should eq(1)
-      add_vm(root, "web02", "--apply").should eq(0)
+      vm_add(root, "tang1", "--apply").should eq(0)
+      vm_add(root, "web02", "--ip=10.100.0.2", "--apply").should eq(1)
+      vm_add(root, "web02", "--apply").should eq(0)
       File.read(File.join(domain, "vm", "web02.host.yml")).should contain("ip: 10.100.0.3")
     end
   end
@@ -90,7 +90,7 @@ describe Beryl::CLI::AddVm do
         ["tang1", "--cpus=0"], ["tang1", "--memory=4"], ["tang1", "--disk=20"],
         ["tang1", "--ip=10.100.0.1"], ["tang1", "--ip=10.100.0.255"], ["tang1", "--ip=10.200.0.2"],
       ].each do |args|
-        Beryl::CLI::AddVm.run(root, args + ["--non-interactive", "--no-commit", "--apply"]).should eq(1), args.inspect
+        Beryl::CLI::VmAdd.run(root, args + ["--non-interactive", "--no-commit", "--apply"]).should eq(1), args.inspect
       end
       Dir.children(domain).sort.should eq(%w[no.host.yml web01.host.yml])
     end
@@ -99,14 +99,14 @@ describe Beryl::CLI::AddVm do
   it "sans serveur porteur : refus" do
     with_config do |root, domain|
       File.delete(File.join(domain, "no.host.yml"))
-      add_vm(root, "tang1", "--apply").should eq(1)
+      vm_add(root, "tang1", "--apply").should eq(1)
     end
   end
 
   it "la commande proposée reprend toutes les réponses" do
     spec = Beryl::VmPlan::Spec.new("tang1", "no", "1", "1G", "20G", "10.100.0.2")
-    Beryl::CLI::AddVm.rerun("initech", "vm", spec, false).should eq(
-      "beryl add-vm initech/tang1 --cpus=1 --disk=20G --group=vm --host=no --ip=10.100.0.2 --memory=1G --apply")
+    Beryl::CLI::VmAdd.rerun("initech", "vm", spec, false).should eq(
+      "beryl vm add initech/tang1 --cpus=1 --disk=20G --group=vm --host=no --ip=10.100.0.2 --memory=1G --apply")
   end
 end
 

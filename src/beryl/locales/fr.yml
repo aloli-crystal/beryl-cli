@@ -84,47 +84,6 @@ add-provider:
     failed: "clé précédente (%{id}) NON révoquée (%{message}) : à faire à la main, DELETE /me/api/credential/%{id}"
     kept: "clé précédente (%{id}) GARDÉE : nouvelle clé pas encore validée chez OVH. Révoquez-la ensuite dans l'espace client (API, clés) ou par DELETE /me/api/credential/%{id}."
     same: "nouvelle clé = clé précédente (%{id}), rien à révoquer"
-add-vm:
-  aborted: "beryl add-vm : abandon, rien n'est écrit."
-  ask:
-    cpus: "Processeurs"
-    disk: "Disque"
-    group: "Groupe"
-    host: "Serveur porteur"
-    ip: "Adresse"
-    memory: "Mémoire"
-    name: "Nom de la VM"
-  commit: "add-vm : %{name} (portée par %{host})"
-  error:
-    cpus: "processeurs « %{value} » : nombre entier attendu (ex. 2)"
-    disk: "disque « %{value} » : taille attendue en G ou T (ex. 20G)"
-    group: "groupe « %{value} » : minuscules, chiffres et tirets, ni `keys` ni le nom d'un serveur"
-    host: "serveur porteur « %{value} » inconnu ou ambigu (porteurs : %{known})"
-    ip: "adresse « %{value} » : adresse libre de %{subnet} attendue, autre que celle de %{host}"
-    ip_taken: "adresse %{value} déjà prise par une autre VM de %{host}"
-    memory: "mémoire « %{value} » : taille attendue en M ou G (ex. 4G)"
-    missing: "réponse manquante : %{question} (donnez l'option correspondante)"
-    name: "nom « %{value} » : minuscules, chiffres et tirets, commençant par une lettre"
-    name_taken: "le nom « %{value} » est déjà pris : %{path}"
-  next: "Pour l'installer : %{command} (essai à blanc), puis avec --apply."
-  no_carrier: "aucun serveur porteur : déclarez la recette `%{recipe}` (avec `address` et `subnet`) dans la fiche de celui qui portera les VM"
-  option:
-    account: "Société cible (si ambiguë)"
-    cpus: "Processeurs virtuels"
-    disk: "Taille du disque (ex. 20G)"
-    group: "Groupe où ranger la fiche (défaut : vm)"
-    host: "Serveur porteur (recette bhyve-host)"
-    ip: "Adresse sur le réseau des VM (défaut : première libre)"
-    memory: "Mémoire (ex. 4G)"
-    no-commit: "N'auto-commite pas la fiche dans le dépôt git de config"
-  refused: "beryl add-vm : %{message}"
-  rerun: "Rien n'est écrit. Pour créer cette fiche : %{command}"
-  usage: |-
-    USAGE : beryl add-vm [[<société>/]<nom>] [options]
-
-    Crée la fiche d'une machine virtuelle. Chaque réponse non donnée en option est demandée.
-  would_write: "Fiche prévue : %{path}"
-  written: "[beryl add-vm] %{path} créé."
 apply:
   dns_record:
     api_error: "dns-record %{type} %{fqdn} : erreur du fournisseur DNS — %{class}: %{message}"
@@ -210,7 +169,7 @@ bootstrap:
     start: "démarrage de la VM %{name}"
     sync: "enchaîne `beryl sync %{ref} --apply`"
     unused_options: "beryl bootstrap : sans objet pour une machine virtuelle : %{options}"
-    wait_ssh: "4 attente de SSH (%{user}@%{ip}, par le porteur)"
+    wait_ssh: "%{step} attente de SSH (%{user}@%{ip}, par le porteur)"
     zfs: "%{host} : `freebsd.zfs` n'est pas géré pour une VM (un seul pool, sur son disque). Retirez-le de la fiche."
 build-status:
   bench:
@@ -352,7 +311,6 @@ cli:
   subcommand:
     add-domain: "Ajoute un domaine à une société (zone DNS)"
     add-provider: "Ajoute un fournisseur à une société (credentials)"
-    add-vm: "Crée la fiche d'une machine virtuelle (questions) — DRY-RUN par défaut"
     bake-seed: "cloud-init seed.img pour Ubuntu Server live"
     boot-hd: "Bascule sur le disque via l'API (inverse rescue)"
     bootstrap: "Installe FreeBSD 15 (mfsBSD-in-QEMU)"
@@ -392,6 +350,7 @@ cli:
     update: "pkg update (rafraîchit le catalogue) sur une portée"
     upgrade: "pkg upgrade sur une portée — DRY-RUN par défaut, --apply pour exécuter"
     version: "Affiche la version"
+    vm: "Machines virtuelles : fiche, redimensionnement (sous-commandes)"
     vrack: "Gère le vRack OVH (statut / rattachement)"
     wipe: "Efface un disque sur un hôte en rescue"
     zpool-create: "Crée les pools data déclarés sur un serveur déjà installé (chiffrés : clé du poste) — DRY-RUN par défaut"
@@ -1258,6 +1217,90 @@ upgrade:
     status: "État de la dernière tâche (ou de TÂCHE)"
 user-sync:
   connect_user: "%{user} : suppression refusée, beryl se connecte par ce compte (changez `user:` de la fiche d'abord)"
+vm:
+  add:
+    aborted: "beryl vm add : abandon, rien n'est écrit."
+    ask:
+      cpus: "Processeurs"
+      disk: "Disque"
+      group: "Groupe"
+      host: "Serveur porteur"
+      ip: "Adresse"
+      memory: "Mémoire"
+      name: "Nom de la VM"
+    commit: "vm add : %{name} (portée par %{host})"
+    next: "Pour l'installer : %{command} (essai à blanc), puis avec --apply."
+    no_carrier: "aucun serveur porteur : déclarez la recette `%{recipe}` (avec `address` et `subnet`) dans la fiche de celui qui portera les VM"
+    refused: "beryl vm add : %{message}"
+    rerun: "Rien n'est écrit. Pour créer cette fiche : %{command}"
+    usage: |-
+      USAGE : beryl vm add [[<société>/]<nom>] [options]
+
+      Crée la fiche d'une machine virtuelle. Chaque réponse non donnée en option est demandée.
+    would_write: "Fiche prévue : %{path}"
+    written: "[beryl vm add] %{path} créé."
+  error:
+    cpus: "processeurs « %{value} » : nombre entier attendu (ex. 2)"
+    disk: "disque « %{value} » : taille attendue en G ou T (ex. 20G)"
+    group: "groupe « %{value} » : minuscules, chiffres et tirets, ni `keys` ni le nom d'un serveur"
+    host: "serveur porteur « %{value} » inconnu ou ambigu (porteurs : %{known})"
+    ip: "adresse « %{value} » : adresse libre de %{subnet} attendue, autre que celle de %{host}"
+    ip_taken: "adresse %{value} déjà prise par une autre VM de %{host}"
+    memory: "mémoire « %{value} » : taille attendue en M ou G (ex. 4G)"
+    missing: "réponse manquante : %{question} (donnez l'option correspondante)"
+    name: "nom « %{value} » : minuscules, chiffres et tirets, commençant par une lettre"
+    name_taken: "le nom « %{value} » est déjà pris : %{path}"
+  option:
+    account: "Société cible (si ambiguë)"
+    cpus: "Processeurs virtuels"
+    disk: "Taille du disque (ex. 20G)"
+    group: "Groupe où ranger la fiche (défaut : vm)"
+    host: "Serveur porteur (recette bhyve-host)"
+    ip: "Adresse sur le réseau des VM (défaut : première libre)"
+    memory: "Mémoire (ex. 4G)"
+    no-commit: "N'auto-commite pas la fiche dans le dépôt git de config"
+  resize:
+    commit: "vm resize : %{name} (processeurs %{cpus}, disque %{disk}, mémoire %{memory})"
+    done: "%{host} est à ses nouvelles dimensions, pool ZFS de %{pool}."
+    dry_run: "Rien n'est exécuté. Pour redimensionner : %{command}"
+    error:
+      grow: "%{host} : extension de la partition ou du pool en échec (%{error}). Aucune donnée n'est touchée ; relancez la même commande pour reprendre."
+      guest: "%{host} ne répond pas, ou son disque est illisible (%{error})"
+      no_block: "pas de bloc `bhyve:` dans %{path} : écrivez-y les valeurs à la main"
+      no_disk: "aucun disque dans %{path}"
+      no_name: "nom de la VM attendu"
+      not_installed: "%{host} n'est pas encore installée : `beryl bootstrap %{name}`"
+      not_vm: "%{host} n'est pas une machine virtuelle"
+      protected: "%{host} est protégée (`protected: true`)"
+      shrink: "%{host} : le disque fait %{current}, il ne peut pas être réduit à %{wanted} (des données seraient détruites). Remettez au moins %{current}."
+      stop: "%{host} ne s'est pas arrêtée en %{seconds} s : rien n'est modifié, et elle n'est pas coupée de force."
+    extend: "disque allongé à %{size}"
+    grow: "dans la VM : partition et pool ZFS étendus"
+    plan:
+      cpus: "processeurs : %{from} → %{to}"
+      disk: "disque : %{from} → %{to}"
+      fiche: "fiche mise à jour : %{path}"
+      grow: "dans la VM : partition et pool ZFS étendus à tout le disque, sans perte de données"
+      memory: "mémoire : %{from} → %{to}"
+      nothing: "%{host} est déjà aux dimensions de sa fiche."
+      restart: "la VM sera arrêtée proprement, puis redémarrée"
+    refused: "beryl vm resize : %{message}"
+    start: "démarrage de la VM %{name}"
+    stop: "2 arrêt de la VM %{name}"
+    usage: |-
+      USAGE : beryl vm resize [<société>/]<nom> [options]
+
+      Met une VM installée aux dimensions de sa fiche (`bhyve.cpus`, `bhyve.disk`, `bhyve.memory`).
+      Une option donnée remplace la valeur de la fiche, et y est écrite. Un disque ne peut que grandir.
+  unknown_action: "beryl vm : action inconnue : %{action}"
+  usage: |-
+    USAGE : beryl vm <action> [[<société>/]<nom>] [options]
+
+    ACTIONS :
+      add       Crée la fiche d'une machine virtuelle (questions ou options)
+      resize    Change ses processeurs, sa mémoire ou agrandit son disque
+
+    Essai à blanc par défaut, --apply pour agir. `beryl vm <action> --help` pour les options.
 vrack:
   alias:
     conflict: "%{host} : alias vRack « %{alias} » déjà pris par %{owner}"

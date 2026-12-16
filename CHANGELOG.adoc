@@ -9,6 +9,17 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `beryl vm` : ajouter et redimensionner une machine virtuelle (0.7.49)
+
+* Les actions propres aux VM sont réunies sous `beryl vm`. `beryl add-vm`
+  devient `beryl vm add` ; l'ancien nom et son raccourci `av` sont retirés.
+* `beryl vm resize <vm>` met une VM installée aux dimensions de sa fiche
+  (`cpus`, `disk`, `memory`) ; `--cpus`, `--disk` et `--memory` changent la
+  fiche du même coup. Essai à blanc par défaut.
+* La VM est arrêtée proprement puis redémarrée ; la partition et le pool ZFS
+  sont ensuite étendus à chaud, sans perte de données.
+* Réduire un disque est refusé. Interrompue, la même commande reprend.
+
 === `beryl bootstrap` installe les machines virtuelles (0.7.48)
 
 * `beryl bootstrap <vm>` installe FreeBSD sur le porteur de la VM (recette
@@ -21,8 +32,8 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
   après la mise en place du disque : la même commande reprend au démarrage.
 * Options sans objet pour une VM (`--force`, `--iso-url`, `--no-monitoring`,
   `--provider`) et pools déclarés (`freebsd.zfs`) : refusés.
-* À valider in vivo : démarrage de mfsBSD sous bhyve. Pas encore gérés pour
-  une VM : effacement et redémarrage matériel.
+* Validé in vivo : VM installée en 2 min 30, recettes comprises en 3 min. Pas
+  encore gérés pour une VM : effacement et redémarrage matériel.
 
 === `beryl add-vm` : la fiche d'une machine virtuelle, par questions (0.7.47)
 

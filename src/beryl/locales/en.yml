@@ -59,7 +59,6 @@ cli:
   subcommand:
     add-domain: "Adds a domain to a company (DNS zone)"
     add-provider: "Adds a provider to a company (credentials)"
-    add-vm: "Creates a virtual machine's host file (questions) — DRY-RUN by default"
     bake-seed: "cloud-init seed.img for Ubuntu Server live"
     boot-hd: "Boots from disk via the API (inverse of rescue)"
     bootstrap: "Installs FreeBSD 15 (mfsBSD-in-QEMU)"
@@ -98,6 +97,7 @@ cli:
     update: "pkg update (refreshes the catalog) on a scope"
     upgrade: "pkg upgrade on a scope — DRY-RUN by default, --apply to run"
     version: "Shows the version"
+    vm: "Virtual machines: host file, resizing (subcommands)"
     vrack: "Manages the OVH vRack (status / attachment)"
     wipe: "Wipes a disk on a host in rescue"
     zpool-create: "Creates the declared data pools on an installed server (encrypted: workstation key) — DRY-RUN by default"
