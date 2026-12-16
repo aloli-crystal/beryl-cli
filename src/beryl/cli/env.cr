@@ -18,9 +18,9 @@ require "../i18n"
 #   edit <société>          Ouvre le coffre dans $EDITOR, re-chiffre.
 #   show <société>          Affiche le plaintext (debug, hors prod).
 #
-# Le coffre est chiffré au roster global `secrets`
-# (`~/.config/secrets/recipients.toml`) — un roster par société
-# viendra quand `Secrets::Recipients` acceptera un path optionnel.
+# La clé et les personnes autorisées sont celles de la société, décrites par
+# `<société>/.secrets.toml` (`secrets master-key migrate`) ; à défaut, celles
+# communes au poste. `Secrets::AgeFile` les choisit d'après le chemin.
 module Beryl::CLI::Env
   extend self
 
@@ -29,35 +29,10 @@ module Beryl::CLI::Env
   # chiffrement → jamais sauvegardées dans le coffre.
   ERR_MARKER = "#!ERR"
 
-  USAGE = <<-USAGE
-    USAGE : beryl env <SOUS-COMMANDE> [args]
-
-    SOUS-COMMANDES :
-      migrate [<société>,…]      Migre .env.yml[société] vers <société>/.env.toml.age
-      edit <société>            Édite le coffre d'une société dans $EDITOR
-      show <société> [SECTION [VAR]]
-                                    Affiche le coffre en clair, ou une section, ou une variable
-      fmt <société>                 Trie le coffre (sections, variables), commentaires gardés — alias : sort
-      list <société> [SECTION]      Liste les sections et variables (NOMS seulement, jamais les valeurs)
-      set <société> <SECTION> <VAR> [--replace]
-                                    Pose une variable : saisie MASQUÉE au clavier (deux fois), ou
-                                    lue sur l'entrée (tube, multi-ligne). Existante → --replace
-      unset <société> <SECTION> <VAR>
-                                    Retire une variable (les commentaires du coffre restent)
-      get <société> <SECTION> <VAR>
-                                    Écrit une variable sur la sortie (pour un tube : empreinte…)
-
-    Séparateur : espace ou point (`quimeo mail SMTP_RELAY_USER`,
-    `quimeo.mail.SMTP_RELAY_USER`, `quimeo mail.SMTP_RELAY_USER`).
-
-    Le coffre est chiffré au roster `secrets` global. Lancer
-    `secrets init` une fois sur ce poste si ce n'est pas déjà fait.
-    USAGE
-
   # Point d'entrée appelé par `cli.cr`.
   def run(config_root : String, argv : Array(String)) : Int32
     if argv.empty? || argv.first == "--help" || argv.first == "-h" || argv.first == "help"
-      STDOUT.puts USAGE
+      STDOUT.puts I18n.t("env.usage")
       return 0
     end
 
@@ -74,7 +49,7 @@ module Beryl::CLI::Env
     when "get"         then cmd_get(config_root, rest)
     else
       STDERR.puts "beryl env : sous-commande inconnue : #{sub}"
-      STDERR.puts USAGE
+      STDERR.puts I18n.t("env.usage")
       64
     end
   end
@@ -216,8 +191,7 @@ module Beryl::CLI::Env
 
     vault_path = File.join(account_dir, Beryl::Config::EnvFile::VAULT_FILENAME)
     plaintext_before = if File.exists?(vault_path)
-                         identity = Secrets::MasterKey.read.identity
-                         Secrets::Vault.decrypt(File.read(vault_path), identity)
+                         Secrets::AgeFile.read(vault_path)
                        elsif create
                          "# beryl credentials — créez vos sections [provider] ci-dessous.\n\n[ovh]\n# OVH_APPLICATION_KEY = \"\"\n"
                        else
@@ -270,9 +244,8 @@ module Beryl::CLI::Env
       no_commit,
     )
     0
-  rescue Secrets::NotInitializedError
-    STDERR.puts "beryl env edit : aucune master key de chiffrement disponible."
-    STDERR.puts "                 Lancez `secrets init` une première fois sur ce poste."
+  rescue ex : Secrets::NotInitializedError
+    STDERR.puts I18n.t("env.key_missing", command: "edit", error: ex.message)
     1
   rescue ex
     STDERR.puts "beryl env edit : échec — #{ex.message}"
@@ -308,7 +281,7 @@ module Beryl::CLI::Env
       STDERR.puts "beryl env set : #{vault_path} n'existe pas (`beryl env edit --create #{account}`)."
       return 1
     end
-    plaintext = Secrets::Vault.decrypt(File.read(vault_path), Secrets::MasterKey.read.identity)
+    plaintext = Secrets::AgeFile.read(vault_path)
     present = Beryl::Config::EnvFile.parse_vault_toml(plaintext)[section]?.try(&.has_key?(var)) || false
     # Refus AVANT la saisie : inutile de taper un mot de passe pour rien.
     if present && !replace
@@ -391,7 +364,7 @@ module Beryl::CLI::Env
       STDERR.puts "beryl env unset : #{vault_path} n'existe pas."
       return 1
     end
-    plaintext = Secrets::Vault.decrypt(File.read(vault_path), Secrets::MasterKey.read.identity)
+    plaintext = Secrets::AgeFile.read(vault_path)
     before = Beryl::Config::EnvFile.parse_vault_toml(plaintext)
     unless before[section]?.try(&.has_key?(var))
       STDERR.puts "beryl env unset : #{path} absent du coffre #{account}."
@@ -429,7 +402,7 @@ module Beryl::CLI::Env
       STDERR.puts "beryl env fmt : #{vault_path} n'existe pas."
       return 1
     end
-    plaintext = Secrets::Vault.decrypt(File.read(vault_path), Secrets::MasterKey.read.identity)
+    plaintext = Secrets::AgeFile.read(vault_path)
     if Beryl::CLI::VaultSort.sort(plaintext) == plaintext
       STDOUT.puts "[fmt] #{vault_path} déjà trié."
       return 0
@@ -525,8 +498,7 @@ module Beryl::CLI::Env
   # Chiffre et écrit le coffre, TOUJOURS trié (sections puis variables par
   # ordre alphabétique, commentaires gardés — cf. VaultSort).
   private def self.write_vault(vault_path : String, plaintext : String) : Nil
-    File.write(vault_path, Secrets::Vault.encrypt(Beryl::CLI::VaultSort.sort(plaintext), Secrets::Recipients.encryption_keys))
-    File.chmod(vault_path, 0o600)
+    Secrets::AgeFile.write(vault_path, Beryl::CLI::VaultSort.sort(plaintext))
   end
 
   # `beryl env get <société> <SECTION.VAR>` : valeur brute sur la sortie, pour
@@ -638,8 +610,7 @@ module Beryl::CLI::Env
       return 1
     end
 
-    identity = Secrets::MasterKey.read.identity
-    plaintext = Secrets::Vault.decrypt(File.read(vault_path), identity)
+    plaintext = Secrets::AgeFile.read(vault_path)
     if section
       vars = Beryl::Config::EnvFile.parse_vault_toml(plaintext)[section]?
       unless vars
@@ -656,9 +627,8 @@ module Beryl::CLI::Env
     STDOUT.puts plaintext
     STDERR.puts "─── fin du plaintext (à NE PAS commiter en clair) ───"
     0
-  rescue Secrets::NotInitializedError
-    STDERR.puts "beryl env show : aucune master key de chiffrement disponible."
-    STDERR.puts "                 Lancez `secrets init` une première fois sur ce poste."
+  rescue ex : Secrets::NotInitializedError
+    STDERR.puts I18n.t("env.key_missing", command: "show", error: ex.message)
     1
   rescue ex
     STDERR.puts "beryl env show : échec — #{ex.message}"

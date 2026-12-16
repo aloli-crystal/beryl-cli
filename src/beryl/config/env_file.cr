@@ -175,24 +175,20 @@ module Beryl::Config
     #
     # Le niveau « société » n'existe pas dans le coffre — il est
     # porté par le dossier (`~/.config/beryl/<société>/.env.toml.age`).
-    # Cette séparation permet à chaque société d'être chiffrée à un
-    # roster `Secrets::Recipients` distinct (à terme — pour l'instant
-    # tous les coffres utilisent le roster global du shard secrets).
+    # Chaque société a sa clé et ses personnes autorisées
+    # (`<société>/.secrets.toml`, cf. `Secrets::Group`).
 
     VAULT_FILENAME = ".env.toml.age"
 
     # Charge un coffre chiffré et retourne un hash
     # `provider → var → value`. Lève si le coffre est absent,
-    # illisible, ou si le master key n'est pas accessible (le module
-    # `Secrets::MasterKey` lève `NotInitializedError`).
+    # illisible, ou si la clé de la société n'est pas sur ce poste
+    # (`Secrets::NotInitializedError`).
     def self.load_vault(vault_path : String) : Hash(String, Hash(String, String))
       unless File.exists?(vault_path)
         raise "vault not found: #{vault_path}"
       end
-      identity = Secrets::MasterKey.read.identity
-      ciphertext = File.read(vault_path)
-      plaintext = Secrets::Vault.decrypt(ciphertext, identity)
-      parse_vault_toml(plaintext)
+      parse_vault_toml(Secrets::AgeFile.read(vault_path))
     end
 
     # Variante qui retourne un hash vide si le coffre n'existe pas
@@ -251,15 +247,12 @@ module Beryl::Config
     end
 
     # Écrit un coffre chiffré à `vault_path`. Le contenu est
-    # sérialisé en TOML puis chiffré au roster `Secrets::Recipients`.
+    # sérialisé en TOML puis chiffré pour les personnes de la société.
     # Crée le dossier parent au besoin, chmod 0600.
     def self.write_vault(vault_path : String, providers : Hash(String, Hash(String, String))) : Nil
       Dir.mkdir_p(File.dirname(vault_path))
       File.chmod(File.dirname(vault_path), 0o700)
-      plaintext = serialize_account_to_toml(providers)
-      ciphertext = Secrets::Vault.encrypt(plaintext, Secrets::Recipients.encryption_keys)
-      File.write(vault_path, ciphertext)
-      File.chmod(vault_path, 0o600)
+      Secrets::AgeFile.write(vault_path, serialize_account_to_toml(providers))
     end
 
     # Sauvegarde sur disque au format YAML, chmod 0600 (fichier

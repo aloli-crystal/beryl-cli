@@ -120,15 +120,15 @@ module Beryl
     end
 
     # Coffre chiffré d'une société, vu des clés ZFS. Le (dé)chiffrement est
-    # injectable : par défaut la clé maîtresse du poste (`secrets`) et le
-    # roster `Secrets::Recipients` ; les tests passent une identité age
+    # injectable : par défaut la clé et les personnes de la société
+    # (`Secrets::AgeFile`) ; les tests passent une identité age
     # jetable.
     class Vault
       getter path : String
 
       def initialize(@path : String,
-                     @decrypt : Proc(String, String) = ->(ct : String) { Secrets::Vault.decrypt(ct, Secrets::MasterKey.read.identity) },
-                     @encrypt : Proc(String, String) = ->(pt : String) { Secrets::Vault.encrypt(pt, Secrets::Recipients.encryption_keys) })
+                     @decrypt : Proc(String, String) = ->(ct : String) { Secrets::AgeFile.decrypt(path, ct) },
+                     @encrypt : Proc(String, String) = ->(pt : String) { Secrets::AgeFile.encrypt(path, pt) })
       end
 
       def exists? : Bool

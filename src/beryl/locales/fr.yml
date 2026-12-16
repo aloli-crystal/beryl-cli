@@ -589,11 +589,38 @@ env:
     option:
       create: "Crée un coffre vide si absent"
       no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
+  key_missing: |-
+    beryl env %{command} : clé de la société absente de ce poste — %{error}
+    Société qui a déjà sa clé : importez-la avec le papier de secours. Nouvelle société : `secrets master-key migrate <dossier de la société> --apply`.
   migrate:
     option:
       force: "Écrase un coffre destination déjà présent (DANGEREUX)"
       no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
       purge-yaml: "Supprime la section migrée de .env.yml après écriture du coffre"
+  usage: |-
+    USAGE : beryl env <SOUS-COMMANDE> [args]
+
+    SOUS-COMMANDES :
+      migrate [<société>,…]      Migre .env.yml[société] vers <société>/.env.toml.age
+      edit <société>            Édite le coffre d'une société dans $EDITOR
+      show <société> [SECTION [VAR]]
+                                    Affiche le coffre en clair, ou une section, ou une variable
+      fmt <société>                 Trie le coffre (sections, variables), commentaires gardés — alias : sort
+      list <société> [SECTION]      Liste les sections et variables (NOMS seulement, jamais les valeurs)
+      set <société> <SECTION> <VAR> [--replace]
+                                    Pose une variable : saisie MASQUÉE au clavier (deux fois), ou
+                                    lue sur l'entrée (tube, multi-ligne). Existante → --replace
+      unset <société> <SECTION> <VAR>
+                                    Retire une variable (les commentaires du coffre restent)
+      get <société> <SECTION> <VAR>
+                                    Écrit une variable sur la sortie (pour un tube : empreinte…)
+
+    Séparateur : espace ou point (`quimeo mail SMTP_RELAY_USER`,
+    `quimeo.mail.SMTP_RELAY_USER`, `quimeo mail.SMTP_RELAY_USER`).
+
+    Chaque société a sa clé et ses personnes autorisées
+    (`<société>/.secrets.toml`). Pour une nouvelle société :
+    `secrets master-key migrate <dossier de la société> --apply`.
 firewall:
   api_error: "%{host} : %{message}"
   apply_hint: "(dry-run) Pour appliquer : beryl firewall %{scope} %{state} --apply"

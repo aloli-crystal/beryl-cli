@@ -14,7 +14,7 @@ private PLACEHOLDER = /%\{(\w+)\}/
 # un fichier est migré, baissez-le au « reste N » qu'affiche cette spec.
 # Ligne sans texte à traduire (gabarit, erreur interne) : commentaire
 # `# i18n: <raison>` en fin de ligne, ignorée ici.
-private HARD_CODED_CEILING = 989
+private HARD_CODED_CEILING = 985
 private HARD_CODED_LINE    = /(STDERR\.puts|\bputs|\bprint|\bp\.on|raise [A-Za-z:]+\.new)\b.*"/
 
 # Deuxième filet : tout texte français entre guillemets ou dans un bloc,
@@ -22,7 +22,7 @@ private HARD_CODED_LINE    = /(STDERR\.puts|\bputs|\bprint|\bp\.on|raise [A-Za-z
 # liste, commentaire écrit dans une fiche…). Reconnu à ses accents, ou à un
 # mot courant. Même règle : le plafond ne monte jamais. `# i18n:` n'en
 # dispense PAS : un gabarit n'a pas de texte.
-private FRENCH_CEILING = 2011
+private FRENCH_CEILING = 1993
 private FRENCH_WORDS   = /".*\b(attendue?s?|aucune?|avec|dans|depuis|est|introuvable|invalide|manque|pas|pour|sans|sur|une)\b.*"/
 
 private def source_files : Array(String)
