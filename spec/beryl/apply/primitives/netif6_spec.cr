@@ -98,6 +98,7 @@ end
 
 describe "Beryl::Apply::Netif6 — passerelle globale (anciennes gammes OVH)" do
   gw = "2001:41d0:303:97ff:ff:ff:ff:ff"
+  net = "2001:41d0:303:97ff::"
 
   it "remplace fe80::1 par la passerelle globale : route sur le lien, change, rc.conf" do
     sh = FakeShell.new
@@ -113,13 +114,45 @@ describe "Beryl::Apply::Netif6 — passerelle globale (anciennes gammes OVH)" do
     sh.stub(/grep -qx .*sysctl.conf/, exit_code: 1)
     r = Beryl::Apply::Netif6.new.apply(sh, params({"address" => "2001:41d0:303:9702::1", "gateway" => gw}), false, ctx)
     r.outcome.should eq(Beryl::Apply::Outcome::Applied)
-    sh.ran?(/route -6 add -host #{Regex.escape(gw)} -interface igb0/).should be_true
+    sh.ran?(/route -6 add -net #{Regex.escape(net)}\/64 -interface igb0/).should be_true
+    sh.ran?(/route -6 add -host/).should be_false
     sh.ran?(/route -6 change default #{Regex.escape(gw)}/).should be_true
     sh.ran?(/ipv6_static_routes\+=beryl_gw/).should be_true
     sh.ran?(/sysctl net.inet6.icmp6.nd6_onlink_ns_rfc4861=1/).should be_true
     sh.ran?(/>> \/etc\/sysctl.conf/).should be_true
-    sh.ran?(/ipv6_route_beryl_gw=#{Regex.escape(gw)} -prefixlen 128 -interface igb0/).should be_true
-    (sh.commands.index!(&.includes?("add -host")) < sh.commands.index!(&.includes?("change default"))).should be_true
+    sh.ran?(/ipv6_route_beryl_gw=#{Regex.escape(net)} -prefixlen 64 -interface igb0/).should be_true
+    (sh.commands.index!(&.includes?("add -net")) < sh.commands.index!(&.includes?("change default"))).should be_true
+  end
+
+  # han, 18 déc. 2026 : route hôte /128 vers …ff seule, le routeur …fe ne
+  # résolvait pas le serveur. Route par défaut déjà là : seul le /64 manque.
+  it "serveur déjà configuré en route hôte /128 : pose le /64 à chaud et dans rc.conf" do
+    sh = FakeShell.new
+    sh.stub(/route -n get default/, stdout: "igb0\n")
+    sh.stub(/ifconfig igb0 2>\/dev\/null/, stdout: "igb0: flags=...\n")
+    sh.stub(/ifconfig igb0 inet6/, stdout: "2001:41d0:303:9702::1\n")
+    sh.stub(/netstat -rn -f inet6/, stdout: "#{gw}\n")
+    sh.stub(/netstat .*#{Regex.escape(net)}\/64/, stdout: "")
+    sh.stub(/sysrc -n ifconfig_igb0_ipv6/, stdout: "inet6 2001:41d0:303:9702::1 prefixlen 64\n")
+    sh.stub(/sysrc -n ipv6_defaultrouter/, stdout: "#{gw}\n")
+    sh.stub(/sysrc -n ipv6_static_routes/, stdout: "beryl_gw\n")
+    sh.stub(/sysrc -n ipv6_route_beryl_gw/, stdout: "#{gw} -prefixlen 128 -interface igb0\n")
+    sh.stub(/sysctl -n net.inet6.icmp6.nd6_onlink_ns_rfc4861/, stdout: "1\n")
+    r = Beryl::Apply::Netif6.new.apply(sh, params({"address" => "2001:41d0:303:9702::1", "gateway" => gw}), false, ctx)
+    r.outcome.should eq(Beryl::Apply::Outcome::Applied)
+    sh.ran?(/route -6 add -net #{Regex.escape(net)}\/64 -interface igb0/).should be_true
+    sh.ran?(/ipv6_route_beryl_gw=#{Regex.escape(net)} -prefixlen 64 -interface igb0/).should be_true
+    sh.ran?(/ipv6_static_routes\+=beryl_gw/).should be_false
+    sh.ran?(/route -6 (add|change) default/).should be_false
+  end
+
+  it "passerelle illisible : échec, rien posé" do
+    sh = FakeShell.new
+    sh.stub(/route -n get default/, stdout: "igb0\n")
+    sh.stub(/ifconfig igb0 2>\/dev\/null/, stdout: "igb0: flags=...\n")
+    r = Beryl::Apply::Netif6.new.apply(sh, params({"address" => "2001:41d0:303:9702::1", "gateway" => "pas-une-ip"}), false, ctx)
+    r.outcome.should eq(Beryl::Apply::Outcome::Failed)
+    sh.ran?(/sysrc [^-]|route -6 add/).should be_false
   end
 
   it "skip quand tout est déjà en place" do
@@ -131,10 +164,31 @@ describe "Beryl::Apply::Netif6 — passerelle globale (anciennes gammes OVH)" do
     sh.stub(/sysrc -n ifconfig_igb0_ipv6/, stdout: "inet6 2001:41d0:303:9702::1 prefixlen 64\n")
     sh.stub(/sysrc -n ipv6_defaultrouter/, stdout: "#{gw}\n")
     sh.stub(/sysrc -n ipv6_static_routes/, stdout: "beryl_gw\n")
-    sh.stub(/sysrc -n ipv6_route_beryl_gw/, stdout: "#{gw} -prefixlen 128 -interface igb0\n")
+    sh.stub(/netstat .*#{Regex.escape(net)}\/64/, stdout: "igb0\n")
+    sh.stub(/sysrc -n ipv6_route_beryl_gw/, stdout: "#{net} -prefixlen 64 -interface igb0\n")
     sh.stub(/sysctl -n net.inet6.icmp6.nd6_onlink_ns_rfc4861/, stdout: "1\n")
     r = Beryl::Apply::Netif6.new.apply(sh, params({"address" => "2001:41d0:303:9702::1", "gateway" => gw}), false, ctx)
     r.outcome.should eq(Beryl::Apply::Outcome::Skipped)
+  end
+end
+
+describe "Beryl::Apply::Netif6.gw_network / .gw_route_value" do
+  it "rend le /64 de la passerelle, quelle que soit sa forme" do
+    Beryl::Apply::Netif6.gw_network("2001:41d0:303:fcff:ff:ff:ff:ff").should eq("2001:41d0:303:fcff::")
+    Beryl::Apply::Netif6.gw_network("2001:41d0:0306:3dff:00ff:00ff:00ff:00ff").should eq("2001:41d0:306:3dff::")
+    Beryl::Apply::Netif6.gw_network("2001:db8::1").should eq("2001:db8::")
+    Beryl::Apply::Netif6.gw_network("2001:db8:0:0:1::1").should eq("2001:db8::")
+  end
+
+  it "nil pour une adresse illisible" do
+    Beryl::Apply::Netif6.gw_network("pas-une-ip").should be_nil
+    Beryl::Apply::Netif6.gw_network("141.94.98.129").should be_nil
+    Beryl::Apply::Netif6.gw_route_value("pas-une-ip", "ix0").should be_nil
+  end
+
+  it "route rc.conf : le /64 sur l'interface" do
+    Beryl::Apply::Netif6.gw_route_value("2001:41d0:303:fcff:ff:ff:ff:ff", "ix0")
+      .should eq("2001:41d0:303:fcff:: -prefixlen 64 -interface ix0")
   end
 end
 

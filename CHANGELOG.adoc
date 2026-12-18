@@ -9,6 +9,26 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `netif6` : le /64 de la passerelle sur le lien (0.7.57)
+
+* Passerelle IPv6 globale (OVH) : la route « sur le lien » couvre le /64
+  de la passerelle (`<réseau>::/64`), au lieu de la seule passerelle en
+  `/128`. OVH y a plusieurs routeurs (`…ff`, `…fe`, `…fd`) ; FreeBSD
+  répondait aux demandes NDP de `…fe` par la MAC de `…ff`, et l'IPv6
+  entrante se perdait par intermittence (han, 18 décembre 2026 : `ssh -6`
+  figé). Le /64 est tiré de la passerelle déclarée, jamais de l'adresse
+  du serveur.
+* La route est vérifiée dans la table active, à part de la route par
+  défaut : un serveur déjà configuré la reçoit à la prochaine sync
+  `--apply`, à chaud et dans `rc.conf` (`ipv6_route_beryl_gw`).
+* Passerelle illisible : l'étape échoue, rien n'est posé.
+
+=== `beryl firewall` : l'IPv6 aussi (0.7.56)
+
+* Chaque serveur est traité pour son IPv4 (bloc `/32`) puis pour son
+  IPv6 (`inventory.ipv6`), dans le bloc `inventory.ipv6_block` — jamais
+  déduit de l'adresse. Une IPv6 sans bloc est signalée et ignorée.
+
 === Commentaires et exemples alignés sur `--apply` (0.7.55)
 
 * Les commandes que citent les commentaires et les exemples portent

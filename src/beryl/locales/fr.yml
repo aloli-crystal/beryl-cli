@@ -105,6 +105,8 @@ apply:
     installed: "%{path} : FreeBSD %{release} installé en pkgbase (%{size}, compte %{user}, mfsBSD %{image})"
     refused: "freebsd-vm-disk : %{message}"
     would_install: "%{path} : FreeBSD %{release} installé en pkgbase (%{size}, compte %{user}, mfsBSD %{image}) (dry-run)"
+  netif6:
+    bad_gateway: "passerelle IPv6 illisible : %{gateway}"
   sshd_config_set:
     not_repeatable: "%{directive} n'accepte qu'une valeur, la commande en rend plusieurs : %{values}"
 bake-seed:

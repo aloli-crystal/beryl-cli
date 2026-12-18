@@ -29,11 +29,20 @@ module Beryl::Apply
   # (`fe80::`) et `::1` ne sont jamais touchées.
   #
   # Passerelle GLOBALE (anciennes gammes OVH : `<bloc /56>ff:ff:ff:ff:ff`, hors
-  # du /64 du serveur) : elle n'est joignable qu'avec une route hôte « sur le
-  # lien » posée AVANT la route par défaut — à chaud (`route -6 add -host GW
-  # -interface IFACE`) et au boot (`ipv6_static_routes` += `beryl_gw`, que
-  # rc.d/routing applique avant `ipv6_defaultrouter`). Revenir à `fe80::1`
-  # retire cette route de rc.conf.
+  # du /64 du serveur) : elle n'est joignable qu'avec une route « sur le
+  # lien » posée AVANT la route par défaut — à chaud (`route -6 add -net
+  # <réseau>/64 -interface IFACE`) et au boot (`ipv6_static_routes` +=
+  # `beryl_gw`, que rc.d/routing applique avant `ipv6_defaultrouter`). Revenir
+  # à `fe80::1` retire cette route de rc.conf.
+  #
+  # La route couvre le /64 ENTIER de la passerelle, pas la seule passerelle :
+  # OVH y a plusieurs routeurs (`…ff`, `…fe`, `…fd`), et le trafic entrant
+  # arrive par l'un ou l'autre. Avec une route hôte vers `…ff` seule, FreeBSD
+  # répondait aux demandes NDP de `…fe` par la MAC de `…ff` : `…fe` ne
+  # résolvait jamais le serveur et jetait ce qui passait par lui — IPv6
+  # entrante perdue par intermittence (han, 18 déc. 2026 : `ssh -6` figé, SYN
+  # jamais reçu ; réparé par la route /64). Le /64 est tiré de la passerelle
+  # déclarée par l'hébergeur, jamais de l'adresse du serveur.
   #
   # Le routeur interroge alors le serveur (NDP « who has <adresse> ») depuis
   # une adresse HORS du préfixe du serveur ; FreeBSD ignore ces demandes par
@@ -41,6 +50,11 @@ module Beryl::Apply
   # ne le joint : qwerty, 8 oct. 2026). La primitive active donc
   # `net.inet6.icmp6.nd6_onlink_ns_rfc4861=1`, à chaud et dans
   # /etc/sysctl.conf.
+  #
+  # La route sur le lien est vérifiée dans la table À CHAUD, à part de la
+  # route par défaut : un serveur déjà configuré (route par défaut en place)
+  # la reçoit aussi. Une ancienne route hôte `/128` vers la passerelle reste
+  # en table jusqu'au redémarrage, sans gêne (même interface).
   #         iface: auto              # optionnel (défaut : l'interface publique)
   class Netif6 < Primitive
     def name : String
@@ -75,9 +89,25 @@ module Beryl::Apply
     # Nom de la route statique rc.conf vers une passerelle globale.
     GW_ROUTE = "beryl_gw"
 
-    # Valeur `ipv6_route_beryl_gw` (route hôte sur le lien). Pur, exposé pour test.
-    def self.gw_route_value(gateway : String, iface : String) : String
-      "#{gateway} -prefixlen 128 -interface #{iface}"
+    # Valeur `ipv6_route_beryl_gw` (le /64 de la passerelle, sur le lien).
+    # `nil` si la passerelle est illisible. Pur, exposé pour test.
+    def self.gw_route_value(gateway : String, iface : String) : String?
+      gw_network(gateway).try { |net| "#{net} -prefixlen 64 -interface #{iface}" }
+    end
+
+    # Réseau /64 d'une passerelle globale, forme canonique (`2001:41d0:303:fcff::`).
+    # `nil` si l'adresse n'est pas une IPv6 lisible. Pur, exposé pour test.
+    def self.gw_network(gateway : String) : String?
+      ip = canonical(gateway.partition('%')[0])
+      return nil unless ip.includes?(':') && Socket::IPAddress.valid_v6?(ip)
+      head, sep, tail = ip.partition("::")
+      groups = head.empty? ? [] of String : head.split(':')
+      unless sep.empty?
+        rest = tail.empty? ? [] of String : tail.split(':')
+        groups = groups + Array.new(8 - groups.size - rest.size, "0") + rest
+      end
+      return nil unless groups.size == 8
+      canonical("#{groups[0, 4].join(':')}::")
     end
 
     def apply(shell : Shell, params : Hash(String, YAML::Any), dry_run : Bool, context : Context) : StepResult
@@ -120,26 +150,37 @@ module Beryl::Apply
       has_route = cur_route == gw
       rc_addr_ok = shell.exec("sysrc -n #{Process.quote(rc_var)} 2>/dev/null", raise_on_error: false).stdout.strip == rc_val
       rc_router_ok = shell.exec("sysrc -n ipv6_defaultrouter 2>/dev/null", raise_on_error: false).stdout.strip == gw
-      # Passerelle globale → route hôte sur le lien (rc.conf + table).
+      # Passerelle globale → son /64 sur le lien (rc.conf + table).
       onlink = !gw.starts_with?("fe80")
+      gw_net = nil
+      gw_route = nil
+      if onlink
+        gw_net = self.class.gw_network(gw)
+        gw_route = self.class.gw_route_value(gw, iface)
+        return StepResult.failed(I18n.t("apply.netif6.bad_gateway", gateway: gateway)) unless gw_net && gw_route
+      end
       statics = shell.exec("sysrc -n ipv6_static_routes 2>/dev/null", raise_on_error: false).stdout.split
       rc_gw_route = shell.exec("sysrc -n ipv6_route_#{GW_ROUTE} 2>/dev/null", raise_on_error: false).stdout.strip
       ns_live = shell.exec("sysctl -n #{NS_SYSCTL} 2>/dev/null", raise_on_error: false).stdout.strip == "1"
       ns_boot = Primitive.probe?(shell, "grep -qx #{Process.quote("#{NS_SYSCTL}=1")} /etc/sysctl.conf 2>/dev/null")
       ns_ok = !onlink || (ns_live && ns_boot)
+      # Route /64 sur le lien présente dans la table (interface de la ligne).
+      net_live = gw_net.nil? || shell.exec(
+        "netstat -rn -f inet6 2>/dev/null | awk '$1==\"#{gw_net}/64\"{print $4; exit}'", # i18n: commande awk
+        raise_on_error: false).stdout.strip == iface
       rc_gw_ok =
         if onlink
-          statics.includes?(GW_ROUTE) && rc_gw_route == self.class.gw_route_value(gw, iface)
+          statics.includes?(GW_ROUTE) && rc_gw_route == gw_route
         else
           !statics.includes?(GW_ROUTE)
         end
 
-      if has_addr && stale.empty? && has_route && rc_addr_ok && rc_router_ok && rc_gw_ok && ns_ok
+      if has_addr && stale.empty? && has_route && rc_addr_ok && rc_router_ok && rc_gw_ok && ns_ok && net_live
         return StepResult.skipped("#{iface} déjà en #{address} (défaut via #{gw})")
       end
 
       if dry_run
-        via = onlink ? " (route sur le lien vers la passerelle)" : ""
+        via = onlink ? " (#{gw_net}/64 sur le lien)" : ""
         old = !cur_route.empty? && !has_route ? ", remplace #{cur_route}" : ""
         drop = stale.empty? ? "" : ", retire #{stale.join(", ")}"
         return StepResult.applied("#{iface} → #{address} prefixlen #{prefixlen}, défaut via #{gw}#{via}#{old}#{drop} (dry-run)")
@@ -154,7 +195,7 @@ module Beryl::Apply
           line = Process.quote("#{NS_SYSCTL}=1")
           shell.exec("sed -i '' '/^#{NS_SYSCTL}=/d' /etc/sysctl.conf 2>/dev/null; echo #{line} >> /etc/sysctl.conf")
         end
-        shell.exec("sysrc #{Process.quote("ipv6_route_#{GW_ROUTE}=#{self.class.gw_route_value(gw, iface)}")}")
+        shell.exec("sysrc #{Process.quote("ipv6_route_#{GW_ROUTE}=#{gw_route}")}")
         shell.exec("sysrc #{Process.quote("ipv6_static_routes+=#{GW_ROUTE}")}") unless statics.includes?(GW_ROUTE)
       elsif statics.includes?(GW_ROUTE)
         shell.exec("sysrc #{Process.quote("ipv6_static_routes-=#{GW_ROUTE}")}")
@@ -165,13 +206,14 @@ module Beryl::Apply
       unless has_addr
         shell.exec("ifconfig #{Process.quote(iface)} inet6 #{Process.quote(address)} prefixlen #{Process.quote(prefixlen)} alias", raise_on_error: false)
       end
+      # Le /64 de la passerelle sur le lien, AVANT la route par défaut, et même
+      # si celle-ci est déjà là (« File exists » : non bloquant).
+      unless net_live
+        shell.exec("route -6 add -net #{Process.quote("#{gw_net}/64")} -interface #{Process.quote(iface)}", raise_on_error: false)
+      end
       unless has_route
-        # Route hôte vers une passerelle globale (« File exists » si déjà là :
-        # non bloquant), puis route par défaut : `change` si une autre existe
-        # (`add` échouerait en « route already in table »).
-        if onlink
-          shell.exec("route -6 add -host #{Process.quote(gw)} -interface #{Process.quote(iface)}", raise_on_error: false)
-        end
+        # Route par défaut : `change` si une autre existe (`add` échouerait en
+        # « route already in table »).
         verb = cur_route.empty? ? "add" : "change"
         shell.exec("route -6 #{verb} default #{Process.quote(gw)}", raise_on_error: false)
       end
