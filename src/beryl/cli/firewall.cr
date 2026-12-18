@@ -17,7 +17,7 @@ require "../i18n"
 # sortie d'erreur.
 #
 # Seuls les serveurs dont l'adaptateur sait faire `edge_firewall`, et dont
-# la fiche donne `inventory.ipv4` (`beryl info --refresh`). Ancien nom :
+# la fiche donne `inventory.ipv4` (`beryl info --refresh --apply`). Ancien nom :
 # `beryl ovh-firewall` (alias retiré en 0.7.35).
 module Beryl::CLI::Firewall
   extend self

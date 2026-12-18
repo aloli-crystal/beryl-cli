@@ -245,7 +245,7 @@ Nouvelle sous-commande :
 
 [source,sh]
 ----
-beryl bake-seed --pubkey ~/.ssh/id_ed25519.pub --output ~/vms/seed.iso
+beryl bake-seed --pubkey ~/.ssh/id_ed25519.pub --output ~/vms/seed.iso --apply
 ----
 
 Extension de `launch.sh` : si le YAML VM contient un champ `seed_iso:`,

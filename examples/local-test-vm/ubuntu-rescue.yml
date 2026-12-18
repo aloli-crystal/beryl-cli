@@ -39,7 +39,7 @@ boot_mode: cdrom-once
 # à la racine du projet beryl, non suivi par git).
 #
 # Générez-le (une seule fois, ou à chaque changement de clé) avec :
-#   beryl bake-seed
+#   beryl bake-seed --apply
 #
 # ATTENTION : cette ISO est une ISO d'installation Ubuntu (subiquity),
 # pas un live minimaliste. Elle posera plusieurs questions à l'écran.

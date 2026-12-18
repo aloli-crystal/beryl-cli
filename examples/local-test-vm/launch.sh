@@ -124,7 +124,7 @@ seed_args=""
 if [ -n "$SEED_ISO" ]; then
   if [ ! -f "$SEED_ISO" ]; then
     echo "erreur : seed_iso introuvable : $SEED_ISO" >&2
-    echo "         (générez-le avec : beryl bake-seed --output \"$SEED_ISO\")" >&2
+    echo "         (générez-le avec : beryl bake-seed --output \"$SEED_ISO\" --apply)" >&2
     exit 1
   fi
   seed_args="-drive file=$SEED_ISO,media=cdrom,readonly=on,if=virtio"

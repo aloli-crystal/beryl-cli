@@ -296,7 +296,7 @@ module Beryl::CLI::Env
 
   # `beryl env set <société> <SECTION.VAR> [--replace] [--apply]` : pose UNE variable,
   # jamais en argument (historique du shell), jamais affichée. Au clavier :
-  # saisie MASQUÉE, deux fois (une ligne). En tube : `… | beryl env set …`
+  # saisie MASQUÉE, deux fois (une ligne). En tube : `… | beryl env set … --apply`
   # (multi-ligne accepté : clé PEM). Insertion CIBLÉE dans le texte
   # déchiffré : les commentaires du coffre sont conservés. Variable déjà
   # présente : refusée sans `--replace` (pas d'écrasement silencieux).
@@ -362,7 +362,7 @@ module Beryl::CLI::Env
     1
   end
 
-  # Valeur lue sur l'entrée (`gh api … | beryl env set …`). Une seule ligne :
+  # Valeur lue sur l'entrée (`gh api … | beryl env set … --apply`). Une seule ligne :
   # son retour final est retiré, comme le ferait `$(…)` (sinon un jeton
   # garde son « \n », refusé dans un en-tête HTTP). Plusieurs lignes (clé
   # PEM…) : gardée à l'identique, retour final compris.

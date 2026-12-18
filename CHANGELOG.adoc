@@ -9,6 +9,13 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Commentaires et exemples alignés sur `--apply` (0.7.55)
+
+* Les commandes que citent les commentaires et les exemples portent
+  `--apply` : `env set` en tube, `info --refresh` (pare-feu),
+  `bake-seed` (`IDEAS.adoc`, `examples/local-test-vm/`). Aucun
+  changement de comportement.
+
 === Aucune commande n'agit sans `--apply` (0.7.54)
 
 Les dernières commandes qui écrivaient ou agissaient d'emblée simulent
