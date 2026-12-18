@@ -9,6 +9,22 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== Aucune commande n'agit sans `--apply` (0.7.54)
+
+Les dernières commandes qui écrivaient ou agissaient d'emblée simulent
+désormais par défaut et donnent la commande à relancer. À corriger dans
+les scripts qui les appellent :
+
+* `env migrate`, `env edit`, `env set`, `env unset`, `env fmt` : coffre
+  intact sans `--apply`. `edit` n'ouvre pas l'éditeur et `set` ne demande
+  pas la valeur ; `fmt` sort en code 3 si le coffre reste à trier.
+* `rotate-key` : liste les rotations prévues, sans connexion aux serveurs.
+* `info --refresh` : lit l'API et marque `≠` les fiches qui changeraient.
+* `scan --write-to` n'implique plus `--apply`.
+* `bake-seed` : image écrite avec `--apply` seulement.
+* `fmt` : `--check` est retiré, la simulation étant le défaut depuis la
+  0.7.36 ; l'option est refusée comme toute option inconnue (code 2).
+
 === Clés d'hôte SSH hybrides, post-quantiques (0.7.53)
 
 * `beryl sync` et `beryl host-keys` inscrivent la clé d'hôte hybride

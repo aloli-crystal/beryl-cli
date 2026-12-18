@@ -17,9 +17,10 @@ module Beryl::CLI::BakeSeed
     hostname = DEFAULT_HOSTNAME
     size_kb = DEFAULT_SIZE_KB
     ssh_user = "root"
+    apply = false
 
     parser = OptionParser.new do |p|
-      p.banner = "USAGE : beryl bake-seed [options]\n\n" \
+      p.banner = "USAGE : beryl bake-seed [options] [--apply]\n\n" \
                  "Génère un seed.img NoCloud cloud-init contenant votre clé SSH\n" \
                  "publique, prêt à attacher à une VM Ubuntu Server live en 2ᵉ\n" \
                  "cdrom. Cloud-init configure SSH pour l'utilisateur choisi\n" \
@@ -33,12 +34,13 @@ module Beryl::CLI::BakeSeed
       p.on("-H NAME", "--hostname=NAME", I18n.t("bake-seed.option.hostname", default_hostname: DEFAULT_HOSTNAME)) { |v| hostname = v }
       p.on("-u USER", "--user=USER", I18n.t("bake-seed.option.user")) { |v| ssh_user = v }
       p.on("-s KB", "--size=KB", I18n.t("bake-seed.option.size", default_size_kb: DEFAULT_SIZE_KB)) { |v| size_kb = v.to_i }
+      p.on("--apply", I18n.t("common.option.apply")) { apply = true }
       p.on("-h", "--help", I18n.t("common.option.help")) do
         puts p
         exit 0
       end
     end
-    Beryl::CLI.handle_option_errors(parser).parse(args)
+    Beryl::CLI.handle_option_errors(parser).parse(args.dup)
 
     unless File.exists?(pubkey_path)
       STDERR.puts "beryl bake-seed : clé publique SSH introuvable : #{pubkey_path}"
@@ -56,6 +58,12 @@ module Beryl::CLI::BakeSeed
     image = Silex::FatImage.new(size_bytes: size_kb * 1024, label: "CIDATA")
     image.add_file("meta-data", meta_data)
     image.add_file("user-data", user_data)
+
+    unless apply
+      STDERR.puts I18n.t("bake-seed.dry_run", path: output_path, hostname: hostname, user: ssh_user,
+        pubkey: pubkey_path, command: Beryl.rerun_hint("bake-seed", args))
+      return 0
+    end
 
     Dir.mkdir_p(File.dirname(output_path))
     File.write(output_path, image.to_slice)

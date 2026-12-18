@@ -666,9 +666,9 @@ module Beryl::CLI::Apply
 
   # Variables fournies par l'hôte → ce qu'il faut renseigner pour les avoir.
   VARIABLE_SOURCES = {
-    "public_ip"          => "`inventory.ipv4` (ou `beryl info --refresh`)",
+    "public_ip"          => "`inventory.ipv4` (ou `beryl info --refresh --apply`)",
     "public_ip6"         => "`inventory.ipv6`",
-    "public_ip6_gateway" => "`inventory.ipv6_gateway` (`beryl info --refresh` la lit dans l'API de l'hébergeur)",
+    "public_ip6_gateway" => "`inventory.ipv6_gateway` (`beryl info --refresh --apply` la lit dans l'API de l'hébergeur)",
     "vrack_ip"           => "`vrack-interface: { ip: … }` dans `apply_recipes`",
   }
 

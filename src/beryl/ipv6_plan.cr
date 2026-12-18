@@ -15,7 +15,7 @@ module Beryl::Ipv6Plan
       block = h.inventory.ipv6_block
       next unless ip && block
       next if in_block?(ip, block)
-      "#{h.short_name} : IPv6 #{ip} hors du bloc #{block} (OVH) — `beryl info #{h.short_name} --refresh` puis `beryl sync #{h.short_name} --apply`"
+      "#{h.short_name} : IPv6 #{ip} hors du bloc #{block} (OVH) — `beryl info #{h.short_name} --refresh --apply` puis `beryl sync #{h.short_name} --apply`"
     end
   end
 

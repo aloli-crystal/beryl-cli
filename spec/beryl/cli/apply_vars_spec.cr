@@ -16,7 +16,7 @@ describe "Beryl::CLI::Apply.missing_variable_message" do
 
   it "renvoie à beryl info --refresh pour la passerelle IPv6" do
     ex = Beryl::Apply::MissingVariable.new("netif-ipv6", "public_ip6_gateway", ["fqdn"])
-    Beryl::CLI::Apply.missing_variable_message(ex, host).should contain("renseignez `inventory.ipv6_gateway` (`beryl info --refresh` la lit dans l'API de l'hébergeur)")
+    Beryl::CLI::Apply.missing_variable_message(ex, host).should contain("renseignez `inventory.ipv6_gateway` (`beryl info --refresh --apply` la lit dans l'API de l'hébergeur)")
   end
 
   it "liste les variables connues pour une variable inconnue" do

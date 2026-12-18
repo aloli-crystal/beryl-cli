@@ -75,7 +75,7 @@ module Beryl
           "clé ZFS divergente : coffre [#{SECTION}] #{var} (empreinte #{fingerprint(vault_hex)}) " \
           "≠ fichier #{file_path} (empreinte #{fingerprint(file_hex)}). beryl ne choisit pas : " \
           "trouvez celle qui ouvre les pools (`beryl unlock <host> --key-file <fichier> --apply`), " \
-          "puis corrigez l'autre exemplaire à la main (`beryl env edit <société>` ou le fichier)."
+          "puis corrigez l'autre exemplaire à la main (`beryl env edit <société> --apply` ou le fichier)."
         )
       end
       if vault_hex

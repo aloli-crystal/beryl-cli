@@ -237,9 +237,8 @@ aussi la VM sur son porteur quand sa fiche a changé de nom.
 |`--account=NAME` |`-a` |Forcer la société
 |`--domain=NAME` |`-d` |Forcer le domaine
 |`--provider=NAME` |`-P` |Surcharge `provider:` du merge
-|`--dry-run` |`-n` |Affiche sans écrire ni appeler d'API
-|`--write` |`-w` |Écrit `~/.config/beryl/<société>/<domaine>/<host>.yml`
-|`--write-to=PATH` |`-W` |Écrit dans le chemin explicite
+|`--apply` | |Écrit la fiche (sinon : simulation)
+|`--write-to=PATH` |`-W` |Chemin du fichier à écrire, au lieu de la fiche (avec `--apply`)
 |`--disks=LIST` |`-k` |Disques à inclure (non-interactif)
 |`--raid=N` |`-r` |Niveau RAID (0\|1\|5\|6\|7\|10)
 |`--hostname=NAME` |`-H` |Nom court à poser
@@ -336,6 +335,7 @@ succès / en cours, 1 dernier build en échec, 2 SSH / usage.
 |===
 |Long |Court |Description
 
+|`--apply` | |Écrit l'image (sinon : simulation)
 |`--output=PATH` |`-o` |Fichier de sortie
 |`--pubkey=FILE` |`-k` |Clé publique SSH
 |`--hostname=NAME` |`-H` |Hostname cible

@@ -32,7 +32,7 @@ private def refresh_transport : FakeOvhTransport
   t
 end
 
-private def refresh_run(root : String, t : FakeOvhTransport, scope : String) : Int32
+private def refresh_run(root : String, t : FakeOvhTransport, scope : String, dry_run : Bool = false) : Int32
   fresh = ->(registered : Beryl::Adapter::Abstract) do
     a = registered.class.new
     if ovh = a.as?(Beryl::Adapter::OvhBase)
@@ -42,7 +42,7 @@ private def refresh_run(root : String, t : FakeOvhTransport, scope : String) : I
     a.as(Beryl::Adapter::Abstract)
   end
   root_cfg = Beryl::Config::Root.load(root)
-  Beryl::CLI::Info.refresh_metadata(root_cfg, scope, no_commit: true, fresh: fresh, resolve_ip: ->(_name : String) { "192.0.2.10".as(String?) })
+  Beryl::CLI::Info.refresh_metadata(root_cfg, scope, no_commit: true, fresh: fresh, resolve_ip: ->(_name : String) { "192.0.2.10".as(String?) }, dry_run: dry_run)
 end
 
 describe "Beryl::CLI::Info --refresh par l'adaptateur" do
@@ -53,6 +53,17 @@ describe "Beryl::CLI::Info --refresh par l'adaptateur" do
       yml.should contain("ssh_key_name: admin")
       yml.should contain("inventory:\n  commercial_range: advance-1\n  datacenter: gra3\n  ipv4: 192.0.2.10\n")
       yml.should contain("rack: G123A")
+    end
+  end
+
+  it "essai à blanc : l'API est lue, la fiche reste intacte" do
+    with_refresh_config do |root, dom|
+      path = File.join(dom, "srv1.host.yml")
+      before = File.read(path)
+      t = refresh_transport
+      refresh_run(root, t, "srv1", dry_run: true).should eq 0
+      t.requests.should_not be_empty
+      File.read(path).should eq(before)
     end
   end
 

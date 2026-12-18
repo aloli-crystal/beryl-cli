@@ -107,6 +107,9 @@ apply:
   sshd_config_set:
     not_repeatable: "%{directive} n'accepte qu'une valeur, la commande en rend plusieurs : %{values}"
 bake-seed:
+  dry_run: |-
+    DRY-RUN : image %{path} à écrire (hostname %{hostname}, utilisateur %{user}, clé %{pubkey}). Rien n'est écrit.
+    Pour écrire : %{command}
   option:
     hostname: "Hostname cible (défaut : %{default_hostname})"
     output: "Fichier de sortie (défaut : %{default_output})"
@@ -346,7 +349,7 @@ cli:
     headscale-authkey: "Génère une pre-auth key sur le serveur Headscale (à injecter dans un node)"
     help: "Aide globale ou d'une sous-commande précise"
     host-keys: "Inscrit les clés d'hôte des serveurs installés dans <société>/known_hosts — DRY-RUN par défaut"
-    info: "Inventaire serveurs (gamme/CPU/RAM/disques ; --usage = live ; --refresh = MAJ via API OVH)"
+    info: "Inventaire serveurs (gamme/CPU/RAM/disques ; --usage = live ; --refresh = MAJ via API OVH, --apply écrit)"
     init: "Initialise ~/.config/beryl/<société>/ + providers/domaines"
     keys: "Clés ZFS des serveurs : import dans le coffre [tang], séquestre papier PDF — DRY-RUN par défaut"
     list-hosts: "Liste les hôtes de toutes les sociétés"
@@ -360,7 +363,7 @@ cli:
     prep-rescue: "HTTP local pour préparer un rescue Debian"
     reboot: "Reboot d'un host (--soft via SSH ou --hard via API)"
     rescue: "Bascule un hôte en rescue via l'API hébergeur"
-    rotate-key: "Rotation des clés SSH d'un host/domaine"
+    rotate-key: "Rotation des clés SSH d'un host/domaine — simulation, --apply agit"
     scaleway-reinstall: "Réinstalle un serveur Scaleway via l'API"
     scan: "Détecte les disques et propose un YAML host"
     show: "Détails d'un hôte (config mergée complète)"
@@ -587,7 +590,18 @@ dns:
     unclosed_quote: "guillemet jamais refermé"
     unsupported_type: "type %{type} non géré (types : %{types})"
 env:
+  dry_run:
+    edit: "DRY-RUN : %{path} s'ouvrirait dans $EDITOR, puis serait rechiffré. L'éditeur n'est pas ouvert."
+    edit_create: "DRY-RUN : %{path} serait créé, puis ouvert dans $EDITOR. L'éditeur n'est pas ouvert."
+    fmt: "≠ %{path} : à trier (sections, variables)."
+    hint: "Rien n'est écrit. Pour écrire : %{command}"
+    migrate: "[%{account}] DRY-RUN : %{count} provider(s) → %{path}"
+    purge: "DRY-RUN : sections migrées à supprimer de %{path}"
+    replace: "DRY-RUN : %{var} serait remplacé dans %{path} (valeur demandée avec --apply)."
+    set: "DRY-RUN : %{var} serait posé dans %{path} (valeur demandée avec --apply)."
+    unset: "DRY-RUN : %{var} serait retiré de %{path}."
   edit:
+    missing: "beryl env edit : %{path} n'existe pas. Passez `--create` pour le créer vide."
     option:
       create: "Crée un coffre vide si absent"
       no-commit: "N'auto-commite pas le coffre chiffré dans le dépôt git de config"
@@ -617,6 +631,9 @@ env:
       get <société> <SECTION> <VAR>
                                     Écrit une variable sur la sortie (pour un tube : empreinte…)
 
+    `migrate`, `edit`, `fmt`, `set` et `unset` simulent par défaut :
+    ajoutez `--apply` pour écrire.
+
     Séparateur : espace ou point (`quimeo mail SMTP_RELAY_USER`,
     `quimeo.mail.SMTP_RELAY_USER`, `quimeo mail.SMTP_RELAY_USER`).
 
@@ -634,7 +651,7 @@ firewall:
   option:
     apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
     debug: "Affiche sur la sortie d'erreur chaque requête à l'API de l'hébergeur et sa réponse brute"
-  out_of_scope: "hébergeur sans pare-feu pilotable par beryl, ou fiche sans `inventory.ipv4` (beryl info --refresh)"
+  out_of_scope: "hébergeur sans pare-feu pilotable par beryl, ou fiche sans `inventory.ipv4` (beryl info --refresh --apply)"
   regen_hint: "  Régénérez la clé d'API de beryl : beryl add-provider %{provider} --account=%{account} --regen-credentials"
   state: "%{host} (%{ip}) : %{status}"
   status:
@@ -655,14 +672,12 @@ fmt:
   all_normalized:
     one: "Tout est déjà normalisé (%{count} fichier)."
     other: "Tout est déjà normalisé (%{count} fichiers)."
-  apply_and_check: "beryl fmt : --apply et --check s'excluent (--check est la simulation, déjà par défaut)."
   legacy_inventory: "beryl : ⚠️  inventaire à l'ancien emplacement — relisez la simulation `beryl fmt %{host}`, puis `beryl fmt %{host} --apply` le range dans `inventory:`."
   normalized:
     one: "%{changed}/%{count} fichier normalisé. Relisez `git diff` avant de committer."
     other: "%{changed}/%{count} fichiers normalisés. Relisez `git diff` avant de committer."
   option:
     apply: "Écrit les fichiers normalisés (sinon : simulation, liste sans rien écrire)"
-    check: "Simulation (défaut, gardé pour les scripts) : liste les fichiers à normaliser SANS écrire"
   scope_refused: "beryl fmt : portée refusée, rien n'est lancé — inconnu(s) : %{names}."
   to_normalize:
     one: "%{changed}/%{count} fichier à normaliser — `beryl fmt %{scope} --apply` pour écrire."
@@ -731,11 +746,12 @@ info:
   option:
     adoc: "Document AsciiDoc sur stdout ; `--adoc=NOM` → écrit NOM.adoc, le convertit en PDF (crystal-asciidoctor-pdf) et l'ouvre"
     all-pkgs: "Avec --versions : TOUS les paquets installés (défaut : seulement ceux des recettes)"
+    apply: "Avec --refresh : écrit les fiches et les commite (sinon : dry-run)"
     freebsd: "Dernières RELEASE FreeBSD disponibles en amont (signale ex. 15.1 ; réseau, sans SSH)"
     html: "Génère un site HTML triable dans <config>/<scope>/info/ (index + 1 page par serveur)"
     no-commit: "Avec --refresh : n'auto-commite pas les host.yml dans le dépôt git de config"
     ovh-network: "Réponses BRUTES de l'API OVH (IP/blocs + specifications/network, dont routing.ipv6) — lecture seule, pour un ticket"
-    refresh: "Rafraîchit gamme + specs + prix via l'API de l'hébergeur (écrit les host.yml et les commite, SANS SSH)"
+    refresh: "Rafraîchit gamme + specs + prix via l'API de l'hébergeur (essai à blanc ; avec --apply : écrit les host.yml et les commite ; SANS SSH)"
     system-ssh: "Pour --usage : utilise VOTRE ssh (~/.ssh/config + agent) au lieu de la clé beryl"
     updates: "Pour les paquets des recettes : version DISPONIBLE au dépôt vs installée (retards)"
     usage: "Utilisation LIVE (zpool/df via SSH)"
@@ -745,7 +761,8 @@ info:
     api_error: "  ⚠ %{host} : %{message}"
     commit: "info --refresh : fiches mises à jour par l'API de l'hébergeur (%{names})"
     commit_pending: fiches déjà à jour, modifications en attente
-    done: "  ✓ %{host} : %{range}%{rack}%{price} — %{specs}"
+    done: "  %{mark} %{host} : %{range}%{rack}%{price} — %{specs}"
+    dry_run: "DRY-RUN : %{changed}/%{total} fiche(s) à mettre à jour, rien n'est écrit. Pour écrire : %{command}"
     no_credentials: "⚠ %{account} : identifiants %{provider} absents — serveurs ignorés."
     no_ref: "  ⚠ %{host} : serveur introuvable chez %{provider} (référence absente de la fiche, recherche par IP impossible ou vaine) — ignoré."
     no_specs: specs indisponibles
@@ -994,6 +1011,11 @@ rescue:
     link_unknown: "courriel d'OVH trouvé, mais lien du mot de passe non reconnu (liens OVH, valeurs masquées : %{links})"
     mail_forbidden: "la clé OVH de beryl ne peut pas lire les courriels du compte : beryl add-provider ovh --account=<société> --regen-credentials --apply"
     secret_unavailable: "mot de passe du rescue de %{service} indisponible chez OVH (lien expiré ou déjà consulté ?) : repassez le VPS en mode normal, puis relancez beryl rescue"
+rotate-key:
+  dry_run:
+    hint: "DRY-RUN : aucune connexion, rien n'est modifié (ni serveur, ni %{path}). Pour exécuter : %{command}"
+    line: "≠ %{host}/%{user} : %{active} → %{next_key}"
+  usage: "USAGE : beryl rotate-key <host-fqdn | domaine> [--apply]"
 scaleway-reinstall:
   aborted: "beryl : abandon"
   confirm: "Exécuter l'installation ? Tapez `REINSTALL` pour confirmer :"
@@ -1062,7 +1084,7 @@ scan:
     pool: "Pool additionnel NAME:DISKS:RAID (répétable, ex: zdata:sda,sdb:10)"
     raid: "Niveau RAID du pool zroot (0|1|5|6|7|10)"
     server-id: "ID serveur côté hébergeur (ex: Dedibox entier, Scaleway UUID). Inutile pour OVH (le FQDN est le service_name)"
-    write-to: "Écrit dans un chemin explicite (implique --apply)"
+    write-to: "Chemin du fichier à écrire, au lieu de la fiche (avec --apply)"
     zone: "Zone DNS (défaut : le domaine)"
   provider:
     found: "  ✓ %{field} = %{value}"

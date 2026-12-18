@@ -82,7 +82,7 @@ module Beryl::Apply
             end
           return StepResult.failed(
             "variable #{wanted} absente ou vide. " \
-            "Posez-la dans le coffre de la société (`beryl env edit <société>`) puis relancez."
+            "Posez-la dans le coffre de la société (`beryl env edit <société> --apply`) puis relancez."
           )
         end
         rendered = rendered.gsub(placeholder, value)

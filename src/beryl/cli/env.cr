@@ -21,8 +21,21 @@ require "../i18n"
 # La clé et les personnes autorisées sont celles de la société, décrites par
 # `<société>/.secrets.toml` (`secrets master-key migrate`) ; à défaut, celles
 # communes au poste. `Secrets::AgeFile` les choisit d'après le chemin.
+#
+# Rien n'est écrit sans `--apply` (`migrate`, `edit`, `set`, `unset`, `fmt`) :
+# sans lui, la commande contrôle, dit ce qu'elle ferait et s'arrête. `edit`
+# n'ouvre pas l'éditeur et `set` ne demande pas la valeur : une saisie qui
+# serait jetée.
 module Beryl::CLI::Env
   extend self
+
+  # `fmt` en simulation : le coffre reste à trier (comme `beryl fmt`).
+  EXIT_PENDING = 3
+
+  # Lecture et écriture du coffre chiffré ; remplacées par les specs, qui
+  # n'ont pas la clé de la société.
+  class_property read_file : Proc(String, String) = ->(path : String) { Secrets::AgeFile.read(path) }
+  class_property write_file : Proc(String, String, Nil) = ->(path : String, text : String) { Secrets::AgeFile.write(path, text) }
 
   # Préfixe des lignes de NOTE injectées dans l'éditeur quand le TOML est
   # invalide (boucle d'édition de `env edit`). Retirées avant tout
@@ -59,12 +72,14 @@ module Beryl::CLI::Env
   # ─────────────────────────────────────────────────────────────
 
   private def self.cmd_migrate(config_root : String, argv : Array(String)) : Int32
+    apply = false
     force = false
     purge = false
     no_commit = false
     OptionParser.parse(argv.dup) do |parser|
       Beryl::CLI.handle_option_errors(parser)
-      parser.banner = "USAGE : beryl env migrate [--force] [--purge-yaml] [<société>,…]"
+      parser.banner = "USAGE : beryl env migrate [--force] [--purge-yaml] [<société>,…] [--apply]"
+      parser.on("--apply", I18n.t("common.option.apply")) { apply = true }
       parser.on("-f", "--force", I18n.t("env.migrate.option.force")) { force = true }
       parser.on("-p", "--purge-yaml", I18n.t("env.migrate.option.purge-yaml")) { purge = true }
       parser.on("--no-commit", I18n.t("env.migrate.option.no-commit")) { no_commit = true }
@@ -116,6 +131,12 @@ module Beryl::CLI::Env
         next
       end
 
+      unless apply
+        migrated << account
+        STDOUT.puts I18n.t("env.dry_run.migrate", account: account, count: providers.size, path: vault_path)
+        next
+      end
+
       begin
         Beryl::Config::EnvFile.write_vault(vault_path, providers)
       rescue ex
@@ -141,6 +162,12 @@ module Beryl::CLI::Env
       end
     end
 
+    unless apply
+      STDOUT.puts I18n.t("env.dry_run.purge", path: env_yml_path) if purge && !migrated.empty?
+      dry_run_hint("migrate", argv)
+      return failed.empty? ? 0 : 1
+    end
+
     if purge && !migrated.empty?
       env_file.save
       STDOUT.puts "[migrate] sections migrées supprimées de #{env_yml_path}"
@@ -162,11 +189,13 @@ module Beryl::CLI::Env
 
   private def self.cmd_edit(config_root : String, argv : Array(String)) : Int32
     account = ""
+    apply = false
     create = false
     no_commit = false
     OptionParser.parse(argv.dup) do |parser|
       Beryl::CLI.handle_option_errors(parser)
-      parser.banner = "USAGE : beryl env edit [--create] <société>"
+      parser.banner = "USAGE : beryl env edit [--create] <société> [--apply]"
+      parser.on("--apply", I18n.t("common.option.apply")) { apply = true }
       parser.on("-c", "--create", I18n.t("env.edit.option.create")) { create = true }
       parser.on("--no-commit", I18n.t("env.edit.option.no-commit")) { no_commit = true }
       parser.on("-h", "--help", I18n.t("common.option.help")) { puts parser; exit 0 }
@@ -190,12 +219,21 @@ module Beryl::CLI::Env
     end
 
     vault_path = File.join(account_dir, Beryl::Config::EnvFile::VAULT_FILENAME)
+    unless apply
+      unless create || File.exists?(vault_path)
+        STDERR.puts I18n.t("env.edit.missing", path: vault_path)
+        return 1
+      end
+      STDOUT.puts(File.exists?(vault_path) ? I18n.t("env.dry_run.edit", path: vault_path) : I18n.t("env.dry_run.edit_create", path: vault_path))
+      dry_run_hint("edit", argv)
+      return 0
+    end
     plaintext_before = if File.exists?(vault_path)
-                         Secrets::AgeFile.read(vault_path)
+                         read_file.call(vault_path)
                        elsif create
                          "# beryl credentials — créez vos sections [provider] ci-dessous.\n\n[ovh]\n# OVH_APPLICATION_KEY = \"\"\n"
                        else
-                         STDERR.puts "beryl env edit : #{vault_path} n'existe pas. Passez `--create` pour le créer vide."
+                         STDERR.puts I18n.t("env.edit.missing", path: vault_path)
                          return 1
                        end
 
@@ -256,7 +294,7 @@ module Beryl::CLI::Env
   # show
   # ─────────────────────────────────────────────────────────────
 
-  # `beryl env set <société> <SECTION.VAR> [--replace]` : pose UNE variable,
+  # `beryl env set <société> <SECTION.VAR> [--replace] [--apply]` : pose UNE variable,
   # jamais en argument (historique du shell), jamais affichée. Au clavier :
   # saisie MASQUÉE, deux fois (une ligne). En tube : `… | beryl env set …`
   # (multi-ligne accepté : clé PEM). Insertion CIBLÉE dans le texte
@@ -264,29 +302,35 @@ module Beryl::CLI::Env
   # présente : refusée sans `--replace` (pas d'écrasement silencieux).
   # Relecture vérifiée avant chiffrement.
   private def self.cmd_set(config_root : String, argv : Array(String)) : Int32
+    apply = argv.includes?("--apply")
     no_commit = argv.includes?("--no-commit")
     replace = argv.includes?("--replace")
-    unknown = argv.select(&.starts_with?("-")) - ["--no-commit", "--replace"]
+    unknown = argv.select(&.starts_with?("-")) - ["--apply", "--no-commit", "--replace"]
     positional = argv.reject(&.starts_with?("-"))
     t = target(positional)
     unless unknown.empty? && t && (section = t[1]) && (var = t[2])
-      STDERR.puts "USAGE : beryl env set <société> <SECTION> <VAR> [--replace] [--no-commit]"
-      STDERR.puts "        (valeur saisie masquée au clavier, ou lue sur l'entrée : `… | beryl env set …`)"
+      STDERR.puts "USAGE : beryl env set <société> <SECTION> <VAR> [--replace] [--no-commit] [--apply]"
+      STDERR.puts "        (valeur saisie masquée au clavier, ou lue sur l'entrée : `… | beryl env set … --apply`)"
       return 64
     end
     account = t[0]
     path = "#{section}.#{var}"
     vault_path = File.join(config_root, account, Beryl::Config::EnvFile::VAULT_FILENAME)
     unless File.exists?(vault_path)
-      STDERR.puts "beryl env set : #{vault_path} n'existe pas (`beryl env edit --create #{account}`)."
+      STDERR.puts "beryl env set : #{vault_path} n'existe pas (`beryl env edit --create #{account} --apply`)."
       return 1
     end
-    plaintext = Secrets::AgeFile.read(vault_path)
+    plaintext = read_file.call(vault_path)
     present = Beryl::Config::EnvFile.parse_vault_toml(plaintext)[section]?.try(&.has_key?(var)) || false
     # Refus AVANT la saisie : inutile de taper un mot de passe pour rien.
     if present && !replace
       STDERR.puts "beryl env set : #{path} existe déjà dans le coffre #{account} — ajoutez --replace pour le remplacer."
       return 1
+    end
+    unless apply
+      STDOUT.puts(present ? I18n.t("env.dry_run.replace", var: path, path: vault_path) : I18n.t("env.dry_run.set", var: path, path: vault_path))
+      dry_run_hint("set", argv)
+      return 0
     end
     value = STDIN.tty? ? prompt_value(path) : piped_value(STDIN.gets_to_end)
     return 1 unless value
@@ -297,7 +341,7 @@ module Beryl::CLI::Env
     base = present ? remove_var(plaintext, section, var) : plaintext
     updated = base.try { |b| insert_var(b, section, var, value) }
     unless updated
-      STDERR.puts "beryl env set : #{path} : remplacement impossible sans risque — rien n'est écrit (`beryl env edit #{account}`)."
+      STDERR.puts "beryl env set : #{path} : remplacement impossible sans risque — rien n'est écrit (`beryl env edit #{account} --apply`)."
       return 1
     end
     begin
@@ -346,15 +390,16 @@ module Beryl::CLI::Env
     first
   end
 
-  # `beryl env unset <société> <SECTION.VAR>` : retire UNE variable. Les
+  # `beryl env unset <société> <SECTION.VAR> [--apply]` : retire UNE variable. Les
   # commentaires et les autres variables restent ; relecture vérifiée.
   private def self.cmd_unset(config_root : String, argv : Array(String)) : Int32
+    apply = argv.includes?("--apply")
     no_commit = argv.includes?("--no-commit")
-    unknown = argv.select(&.starts_with?("-")) - ["--no-commit"]
+    unknown = argv.select(&.starts_with?("-")) - ["--apply", "--no-commit"]
     positional = argv.reject(&.starts_with?("-"))
     t = target(positional)
     unless unknown.empty? && t && (section = t[1]) && (var = t[2])
-      STDERR.puts "USAGE : beryl env unset <société> <SECTION> <VAR> [--no-commit]"
+      STDERR.puts "USAGE : beryl env unset <société> <SECTION> <VAR> [--no-commit] [--apply]"
       return 64
     end
     account = t[0]
@@ -364,7 +409,7 @@ module Beryl::CLI::Env
       STDERR.puts "beryl env unset : #{vault_path} n'existe pas."
       return 1
     end
-    plaintext = Secrets::AgeFile.read(vault_path)
+    plaintext = read_file.call(vault_path)
     before = Beryl::Config::EnvFile.parse_vault_toml(plaintext)
     unless before[section]?.try(&.has_key?(var))
       STDERR.puts "beryl env unset : #{path} absent du coffre #{account}."
@@ -373,8 +418,13 @@ module Beryl::CLI::Env
     updated = remove_var(plaintext, section, var)
     after = updated.try { |u| Beryl::Config::EnvFile.parse_vault_toml(u) rescue nil }
     unless updated && after && !after[section]?.try(&.has_key?(var)) && same_except?(before, after, section, var)
-      STDERR.puts "beryl env unset : #{path} : retrait impossible sans risque — rien n'est écrit (`beryl env edit #{account}`)."
+      STDERR.puts "beryl env unset : #{path} : retrait impossible sans risque — rien n'est écrit (`beryl env edit #{account} --apply`)."
       return 1
+    end
+    unless apply
+      STDOUT.puts I18n.t("env.dry_run.unset", var: path, path: vault_path)
+      dry_run_hint("unset", argv)
+      return 0
     end
     write_vault(vault_path, updated)
     STDOUT.puts "[unset] #{path} retiré de #{vault_path}."
@@ -385,16 +435,17 @@ module Beryl::CLI::Env
     1
   end
 
-  # `beryl env fmt <société>` : trie le coffre existant (sections puis
+  # `beryl env fmt <société> [--apply]` : trie le coffre existant (sections puis
   # variables par ordre alphabétique, commentaires gardés). `set`, `unset` et
   # `edit` l'écrivent déjà trié ; ceci range un coffre plus ancien.
   private def self.cmd_fmt(config_root : String, argv : Array(String)) : Int32
+    apply = argv.includes?("--apply")
     no_commit = argv.includes?("--no-commit")
-    unknown = argv.select(&.starts_with?("-")) - ["--no-commit"]
+    unknown = argv.select(&.starts_with?("-")) - ["--apply", "--no-commit"]
     positional = argv.reject(&.starts_with?("-"))
     account = positional.first?
     unless account && positional.size == 1 && unknown.empty?
-      STDERR.puts "USAGE : beryl env fmt <société> [--no-commit]"
+      STDERR.puts "USAGE : beryl env fmt <société> [--no-commit] [--apply]"
       return 64
     end
     vault_path = File.join(config_root, account, Beryl::Config::EnvFile::VAULT_FILENAME)
@@ -402,10 +453,15 @@ module Beryl::CLI::Env
       STDERR.puts "beryl env fmt : #{vault_path} n'existe pas."
       return 1
     end
-    plaintext = Secrets::AgeFile.read(vault_path)
+    plaintext = read_file.call(vault_path)
     if Beryl::CLI::VaultSort.sort(plaintext) == plaintext
       STDOUT.puts "[fmt] #{vault_path} déjà trié."
       return 0
+    end
+    unless apply
+      STDOUT.puts I18n.t("env.dry_run.fmt", path: vault_path)
+      dry_run_hint("fmt", argv)
+      return EXIT_PENDING
     end
     write_vault(vault_path, plaintext)
     STDOUT.puts "[fmt] #{vault_path} trié (sections, variables ; commentaires gardés)."
@@ -495,10 +551,15 @@ module Beryl::CLI::Env
     strip.call(a) == strip.call(b)
   end
 
+  # Fin d'une simulation : la commande exacte à relancer.
+  private def self.dry_run_hint(sub : String, argv : Array(String)) : Nil
+    STDOUT.puts I18n.t("env.dry_run.hint", command: Beryl.rerun_hint("env #{sub}", argv))
+  end
+
   # Chiffre et écrit le coffre, TOUJOURS trié (sections puis variables par
   # ordre alphabétique, commentaires gardés — cf. VaultSort).
   private def self.write_vault(vault_path : String, plaintext : String) : Nil
-    Secrets::AgeFile.write(vault_path, Beryl::CLI::VaultSort.sort(plaintext))
+    write_file.call(vault_path, Beryl::CLI::VaultSort.sort(plaintext))
   end
 
   # `beryl env get <société> <SECTION.VAR>` : valeur brute sur la sortie, pour
@@ -610,7 +671,7 @@ module Beryl::CLI::Env
       return 1
     end
 
-    plaintext = Secrets::AgeFile.read(vault_path)
+    plaintext = read_file.call(vault_path)
     if section
       vars = Beryl::Config::EnvFile.parse_vault_toml(plaintext)[section]?
       unless vars

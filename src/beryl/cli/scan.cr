@@ -153,7 +153,7 @@ module Beryl::CLI::Scan
       p.on("-P NAME", "--provider=NAME", I18n.t("common.option.provider")) { |v| provider_override = v }
       p.on("-I ID", "--server-id=ID", I18n.t("scan.option.server-id")) { |v| server_id_flag = v }
       p.on("--apply", I18n.t("scan.option.apply")) { dry_run = false; write_auto = true }
-      p.on("-W PATH", "--write-to=PATH", I18n.t("scan.option.write-to")) { |v| write_path = File.expand_path(v, home: true); dry_run = false }
+      p.on("-W PATH", "--write-to=PATH", I18n.t("scan.option.write-to")) { |v| write_path = File.expand_path(v, home: true) }
       p.on("-k LIST", "--disks=LIST", I18n.t("scan.option.disks")) { |v| disks_flag = v }
       p.on("-r N", "--raid=N", I18n.t("scan.option.raid")) { |v| raid_flag = v }
       p.on("--pool=SPEC", I18n.t("scan.option.pool")) { |v| pool_specs << v }
@@ -302,7 +302,7 @@ module Beryl::CLI::Scan
       if target
         STDERR.puts "  - Écriture YAML dans : #{target}"
       else
-        STDERR.puts "  - YAML affiché à l'écran (dry-run — --apply ou --write-to pour écrire)"
+        STDERR.puts "  - YAML affiché à l'écran (dry-run — --apply pour écrire)"
       end
       STDERR.puts "  - DNS : proposé après l'écriture (question ; forward, reverse, rename)" if dns_setup
       STDERR.puts "DRY-RUN : aucune action exécutée."

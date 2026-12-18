@@ -3,6 +3,7 @@ require "yaml"
 require "../config"
 require "../apply"
 require "./apply"
+require "../i18n"
 
 module Beryl::CLI::RotateKey
   EXIT_OK    = 0
@@ -13,7 +14,10 @@ module Beryl::CLI::RotateKey
   # `user` nil = paire au niveau racine `ssh_keys:` (concerne TOUS les users).
   record Pair, user : String?, active : String, suivante : String
 
-  # `beryl rotate-key <host-fqdn | domaine>`
+  # `beryl rotate-key <host-fqdn | domaine> [--apply]`
+  #
+  # Essai à blanc par défaut : liste les rotations prévues, sans connexion ni
+  # écriture ; `--apply` les exécute.
   #
   # Fait tourner les PAIRES de clés `[active, suivante]` déclarées dans le
   # fichier de la portée (host ou domaine). Par (host, user) : connexion
@@ -21,15 +25,16 @@ module Beryl::CLI::RotateKey
   # connexion avec la suivante → retire l'active. La 2ᵉ vérif garantit
   # qu'on ne se verrouille jamais dehors. Le fichier de conf n'est mis à
   # jour (`[active, suivante]` → `[suivante]`) que si TOUT a réussi.
-  def self.run(config_root : String, args : Array(String)) : Int32
-    scope = args.first?
-    unless scope && args.size == 1
-      STDERR.puts "USAGE : beryl rotate-key <host-fqdn | domaine>  (un seul argument)"
+  def self.run(config_root : String, args : Array(String), ssh_dir : String = Beryl::Config::DEFAULT_SSH_DIR) : Int32
+    apply = args.includes?("--apply")
+    positional = args.reject("--apply")
+    scope = positional.first?
+    unless scope && positional.size == 1 && !scope.starts_with?("-")
+      STDERR.puts I18n.t("rotate-key.usage")
       return EXIT_USAGE
     end
 
-    root = Beryl::Config::Root.load(config_root)
-    ssh_dir = root.ssh_dir
+    root = Beryl::Config::Root.load(config_root, ssh_dir: ssh_dir)
 
     prim = Beryl::Apply::Primitive["user-update-keys"]?
     unless prim
@@ -52,6 +57,18 @@ module Beryl::CLI::RotateKey
     all_users = user_names(hosts.first)
     log "portée : #{hosts.size} host(s), #{pairs.size} paire(s) — fichier #{file_path}"
 
+    unless apply
+      hosts.each do |host|
+        pairs.each do |pair|
+          ((u = pair.user) ? [u] : all_users).each do |user|
+            STDOUT.puts I18n.t("rotate-key.dry_run.line", host: host.fqdn, user: user, active: pair.active, next_key: pair.suivante)
+          end
+        end
+      end
+      STDOUT.puts I18n.t("rotate-key.dry_run.hint", path: file_path, command: Beryl.rerun_hint("rotate-key", args))
+      return EXIT_OK
+    end
+
     failures = 0
     hosts.each do |host|
       Beryl.log_host = host.short_name
@@ -71,7 +88,7 @@ module Beryl::CLI::RotateKey
 
     pairs.each { |pair| swap_pair_in_file(file_path, pair) }
     log "rotation terminée pour toutes les paires. #{file_path} mis à jour."
-    root_side_failures = refresh_root_side(config_root, hosts)
+    root_side_failures = refresh_root_side(config_root, hosts, ssh_dir)
     return EXIT_FAIL if root_side_failures > 0
     EXIT_OK
   end
@@ -81,9 +98,9 @@ module Beryl::CLI::RotateKey
   # refaites depuis les authorized_keys des comptes, (2) clés de root (limitées
   # au déverrouillage) = nouvelles clés des comptes. Rend le nombre d'échecs ;
   # les clés des comptes sont déjà tournées, `beryl sync` refait la partie root.
-  private def self.refresh_root_side(config_root : String, hosts : Array(Beryl::Config::ResolvedHost)) : Int32
+  private def self.refresh_root_side(config_root : String, hosts : Array(Beryl::Config::ResolvedHost), ssh_dir : String) : Int32
     prim = Beryl::Apply::Primitive["root-unlock-keys"]?.not_nil!
-    root = Beryl::Config::Root.load(config_root)
+    root = Beryl::Config::Root.load(config_root, ssh_dir: ssh_dir)
     failures = 0
     hosts.each do |old|
       host = root.resolve(old.fqdn)

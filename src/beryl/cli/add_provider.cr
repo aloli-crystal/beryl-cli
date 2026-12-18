@@ -201,7 +201,7 @@ module Beryl::CLI::AddProvider
     EXIT_OK
   rescue ex
     STDERR.puts "beryl : échec de la régénération dans le coffre — #{ex.message}"
-    STDERR.puts "  (l'app key/secret doivent déjà être dans le coffre ; sinon `beryl env edit #{account}`.)"
+    STDERR.puts "  (l'app key/secret doivent déjà être dans le coffre ; sinon `beryl env edit #{account} --apply`.)"
     EXIT_ABORTED
   end
 

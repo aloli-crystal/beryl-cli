@@ -14,7 +14,7 @@ private PLACEHOLDER = /%\{(\w+)\}/
 # un fichier est migré, baissez-le au « reste N » qu'affiche cette spec.
 # Ligne sans texte à traduire (gabarit, erreur interne) : commentaire
 # `# i18n: <raison>` en fin de ligne, ignorée ici.
-private HARD_CODED_CEILING = 985
+private HARD_CODED_CEILING = 984
 private HARD_CODED_LINE    = /(STDERR\.puts|\bputs|\bprint|\bp\.on|raise [A-Za-z:]+\.new)\b.*"/
 
 # Deuxième filet : tout texte français entre guillemets ou dans un bloc,

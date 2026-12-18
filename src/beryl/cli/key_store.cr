@@ -60,7 +60,7 @@ module Beryl::CLI::KeyStore
     v = var(host)
     unless vault.exists?
       log.call "⚠ coffre #{vault.path} absent : la clé ZFS n'est que dans le fichier du poste. " \
-               "Créez le coffre (`beryl env edit --create #{host.account_name}`) puis " \
+               "Créez le coffre (`beryl env edit --create #{host.account_name} --apply`) puis " \
                "`beryl keys import #{host.account_name} --apply`."
       return false
     end

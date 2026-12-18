@@ -15,8 +15,7 @@ module Beryl::CLI
   #
   # Comme les autres commandes qui modifient : SIMULATION par défaut (liste
   # `≠ …` des fichiers à normaliser, sans rien écrire, code de sortie
-  # EXIT_PENDING s'il en reste) ; `--apply` écrit (`✓ …`). `--check`, ancien
-  # nom de la simulation, reste accepté.
+  # EXIT_PENDING s'il en reste) ; `--apply` écrit (`✓ …`).
   #
   # NE TOUCHE PAS aux secrets (`.env*`, `*.sample`). N'a PAS besoin du coffre :
   # c'est de la lecture/écriture de fichiers, aucune résolution de config.
@@ -30,20 +29,14 @@ module Beryl::CLI
 
     def self.run(config_root : String, args : Array(String)) : Int32
       apply = false
-      check = false
       positional = [] of String
       parser = OptionParser.new do |p|
         p.banner = "USAGE : beryl fmt [host|société|domaine|a,b,…] [--apply]"
         p.on("--apply", I18n.t("fmt.option.apply")) { apply = true }
-        p.on("--check", I18n.t("fmt.option.check")) { check = true }
         p.on("-h", "--help", I18n.t("common.option.help")) { puts p; exit 0 }
         p.unknown_args { |rest, _| positional = rest }
       end
       Beryl::CLI.handle_option_errors(parser).parse(args)
-      if apply && check
-        STDERR.puts I18n.t("fmt.apply_and_check")
-        return EXIT_USAGE
-      end
 
       scope, _ = Beryl::CLI::Scope.args("fmt", positional) || return EXIT_USAGE
       files = config_files(config_root)

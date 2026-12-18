@@ -39,6 +39,7 @@ module Beryl::CLI
       account_hint : String? = nil
       domain_hint : String? = nil
       positional = [] of String
+      apply = false
 
       # OptionParser ne gère pas l'argument OPTIONNEL d'un flag : on extrait
       # `--adoc=NOM` AVANT le parse, et on laisse `--adoc` nu à OptionParser.
@@ -58,7 +59,7 @@ module Beryl::CLI
                    "        beryl info --versions [--all-pkgs] [société|domaine]   (matrice serveurs × paquets, live)\n" \
                    "        beryl info --updates [société|domaine]                 (versions dispo vs installées, recettes)\n" \
                    "        beryl info --freebsd                                   (dernières RELEASE FreeBSD en amont, ex. 15.1)\n" \
-                   "        beryl info --refresh [société|domaine]                 (MAJ fiches via l'API de l'hébergeur)\n" \
+                   "        beryl info --refresh [société|domaine] [--apply]       (MAJ fiches via l'API de l'hébergeur)\n" \
                    "        beryl info --ovh-network <portée>                       (réponses brutes réseau de l'API OVH, lecture seule)"
         p.on("--usage", I18n.t("info.option.usage")) { usage = true }
         p.on("--system-ssh", I18n.t("info.option.system-ssh")) { system_ssh = true }
@@ -66,6 +67,7 @@ module Beryl::CLI
         p.on("--html", I18n.t("info.option.html")) { html = true }
         p.on("--ovh-network", I18n.t("info.option.ovh-network")) { ovh_network = true }
         p.on("--refresh", I18n.t("info.option.refresh")) { refresh = true }
+        p.on("--apply", I18n.t("info.option.apply")) { apply = true }
         p.on("--no-commit", I18n.t("info.option.no-commit")) { no_commit = true }
         p.on("--versions", I18n.t("info.option.versions")) { versions = true }
         p.on("--updates", I18n.t("info.option.updates")) { updates = true }
@@ -85,7 +87,7 @@ module Beryl::CLI
       root = Beryl::Config::Root.load(config_root)
       # Chaque élément de la portée doit désigner au moins un serveur.
       return EXIT_USAGE if raw_scope && !Beryl::CLI::Scope.hosts("info", root, raw_scope) { true }
-      return refresh_metadata(root, positional.first?, no_commit) if refresh
+      return refresh_metadata(root, positional.first?, no_commit, dry_run: !apply) if refresh
       return render_ovh_network(root, positional.first?) if ovh_network
       if versions
         return render_pkg_versions(config_root, root, positional.first?, all_pkgs, system_ssh)
@@ -724,18 +726,21 @@ module Beryl::CLI
     # fiche la donnait déjà.
     record Refreshed, inventory : Beryl::Adapter::Inventory, ref : Beryl::Adapter::ServerRef?
 
-    # `--refresh [portée]` : pour chaque serveur de la portée, l'inventaire
+    # `--refresh [portée] [--apply]` : pour chaque serveur de la portée, l'inventaire
     # que donne l'API de son hébergeur (gamme, baie, adresses, prix,
     # matériel), écrit dans sa fiche puis commité. Aucun SSH, aucune
     # modification du serveur. Fiche sans référence chez l'hébergeur : le
     # serveur est cherché par l'IP de son nom (`find_by_ip`), et la
-    # référence trouvée est écrite. `fresh` et `resolve_ip` : specs.
+    # référence trouvée est écrite. Essai à blanc par défaut : l'API est lue,
+    # les fiches qui changeraient sont marquées `≠`, rien n'est écrit ni
+    # commité. `fresh` et `resolve_ip` : specs.
     def self.refresh_metadata(
       root : Beryl::Config::Root,
       scope : String?,
       no_commit : Bool = false,
       fresh : Beryl::CLI::AdapterScope::Fresh = Beryl::CLI::AdapterScope::FRESH,
       resolve_ip : Proc(String, String?) = ->(name : String) { Beryl::CLI::Scan.resolve_host_ipv4(name) },
+      dry_run : Bool = true,
     ) : Int32
       targets = scoped_hosts(root, scope).reject(&.virtual).select do |h|
         Beryl::CLI::AdapterScope.capable?(h, "inventory") ||
@@ -770,11 +775,14 @@ module Beryl::CLI
         got.ref.try { |ref| content = upsert_key(content, server.adapter.provider_name, server.adapter.as(Beryl::Adapter::Compute).ref_field, ref.value) }
         content = upsert_block(content, "inventory", inventory_block(got.inventory))
         got.inventory.hardware.try { |hw| content = upsert_block(content, "hardware", hardware_block(hw)) }
-        Beryl::CLI::Fmt.write(path, content)
-        written[h.account_name] << path
-        changed[h.account_name] << h.short_name if File.read(path) != before
+        differs = Beryl::CLI::Fmt.normalize(path, content) != before
+        changed[h.account_name] << h.short_name if differs
+        unless dry_run
+          Beryl::CLI::Fmt.write(path, content)
+          written[h.account_name] << path
+        end
         ok += 1
-        puts refreshed_line(h.short_name, got.inventory)
+        puts refreshed_line(h.short_name, got.inventory, dry_run ? (differs ? "≠" : "=") : "✓")
       rescue ex : Beryl::Adapter::Error
         puts I18n.t("info.refresh.api_error", host: server.host.short_name, message: ex.message)
       end
@@ -787,6 +795,11 @@ module Beryl::CLI
         Beryl::CLI::ConfigGit.commit(paths, I18n.t("info.refresh.commit", names: names), no_commit)
       end
       puts
+      if dry_run
+        puts I18n.t("info.refresh.dry_run", changed: changed.values.sum(&.size), total: targets.size,
+          command: Beryl.rerun_hint("info", ["--refresh", scope, no_commit ? "--no-commit" : nil].compact))
+        return EXIT_OK
+      end
       puts I18n.t("info.refresh.summary", ok: ok, total: targets.size)
       EXIT_OK
     end
@@ -805,13 +818,13 @@ module Beryl::CLI
     end
 
     # Ligne de compte rendu d'un serveur rafraîchi. Pur.
-    def self.refreshed_line(name : String, inv : Beryl::Adapter::Inventory) : String
+    def self.refreshed_line(name : String, inv : Beryl::Adapter::Inventory, mark : String) : String
       range = inv.commercial_range || I18n.t("info.refresh.range_unknown")
       rack = inv.rack.try { |r| " [#{r}]" }     # i18n: format
       price = inv.price.try { |pr| " — #{pr}" } # i18n: format
       specs = inv.hardware.try { |hw| I18n.t("info.refresh.specs", cores: hw.cores, threads: hw.threads, ram: hw.ram_gb, disks: hw.disks.size) } ||
               I18n.t("info.refresh.no_specs")
-      I18n.t("info.refresh.done", host: name, range: range, rack: rack.to_s, price: price.to_s, specs: specs)
+      I18n.t("info.refresh.done", mark: mark, host: name, range: range, rack: rack.to_s, price: price.to_s, specs: specs)
     end
 
     # Pose `key: value` dans le bloc top-level `block:`, en gardant ses

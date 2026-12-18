@@ -93,9 +93,15 @@ describe Beryl::CLI::SessionLog do
       Beryl::CLI::SessionLog.label("os-upgrade", ["aloli.net", "--apply"]).should eq("os-upgrade")
     end
 
-    it "scan -W / --write-to implique --apply" do
-      Beryl::CLI::SessionLog.label("scan", ["loulou", "-W", "/x.yml"]).should eq("scan")
-      Beryl::CLI::SessionLog.label("scan", ["loulou", "--write-to=/x.yml"]).should eq("scan")
+    it "scan -W / --write-to n'implique pas --apply" do
+      Beryl::CLI::SessionLog.label("scan", ["loulou", "-W", "/x.yml"]).should eq("scan-dry-run")
+      Beryl::CLI::SessionLog.label("scan", ["loulou", "--write-to=/x.yml", "--apply"]).should eq("scan")
+    end
+
+    it "info : dry-run seulement pour --refresh sans --apply" do
+      Beryl::CLI::SessionLog.label("info", ["quimeo"]).should eq("info")
+      Beryl::CLI::SessionLog.label("info", ["--refresh"]).should eq("info-dry-run")
+      Beryl::CLI::SessionLog.label("info", ["--refresh", "--apply"]).should eq("info")
     end
 
     it "--status : lecture de l'état d'une tâche" do

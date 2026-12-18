@@ -71,7 +71,6 @@ describe "Beryl::CLI::Fmt.run" do
     Dir.mkdir_p(File.dirname(path))
     File.write(path, unsorted)
     Beryl::CLI::Fmt.run(dir, ["web1"]).should eq(Beryl::CLI::Fmt::EXIT_PENDING)
-    Beryl::CLI::Fmt.run(dir, ["web1", "--check"]).should eq(Beryl::CLI::Fmt::EXIT_PENDING)
     File.read(path).should eq(unsorted)
   ensure
     FileUtils.rm_rf(dir) if dir
@@ -85,17 +84,6 @@ describe "Beryl::CLI::Fmt.run" do
     Beryl::CLI::Fmt.run(dir, ["web1", "--apply"]).should eq(Beryl::CLI::Fmt::EXIT_OK)
     File.read(path).should eq("# web1.example.net\n\nhardware:\n  cpu: X\n\novh:\n  service_name: ns1.eu\n")
     Beryl::CLI::Fmt.run(dir, ["web1"]).should eq(Beryl::CLI::Fmt::EXIT_OK)
-  ensure
-    FileUtils.rm_rf(dir) if dir
-  end
-
-  it "refuse --apply avec --check, sans rien écrire" do
-    dir = File.join(Dir.tempdir, "beryl-fmt-run-#{Random::Secure.hex(6)}")
-    path = File.join(dir, "acme", "example.net", "web1.host.yml")
-    Dir.mkdir_p(File.dirname(path))
-    File.write(path, unsorted)
-    Beryl::CLI::Fmt.run(dir, ["--apply", "--check"]).should eq(Beryl::CLI::Fmt::EXIT_USAGE)
-    File.read(path).should eq(unsorted)
   ensure
     FileUtils.rm_rf(dir) if dir
   end
