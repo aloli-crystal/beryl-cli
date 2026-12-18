@@ -1,10 +1,9 @@
-require "uri"
 require "api-ovh/ovh_api"
 require "../adapter"
 require "../i18n"
 
 module Beryl::Adapter
-  # Filtres réseau d'OVH en amont d'une IPv4 publique (`edge_firewall`) :
+  # Filtres réseau d'OVH en amont d'une IP publique (`edge_firewall`) :
   #
   # * mode pare-feu de la protection GAME (`/ip/{ip}/game/{ip}`,
   #   `firewallModeEnabled`) : en UDP, seul passe ce qui correspond aux
@@ -17,6 +16,13 @@ module Beryl::Adapter
   # Les règles enregistrées chez OVH sont gardées quand un filtre est coupé.
   # L'absorption anti-DDoS (`/ip/{ip}/mitigation`) ne se coupe pas et
   # n'agit que pendant une attaque : elle n'est que lue (remarque).
+  #
+  # Le chemin porte le BLOC de l'IP : `/32` pour une IPv4 ; pour une IPv6,
+  # le bloc que l'appelant a lu chez OVH (`inventory.ipv6_block`), jamais
+  # déduit de l'adresse (sa taille change d'un produit à l'autre). Les
+  # filtres du bloc IPv6 se lisent et se règlent à part de ceux de l'IPv4 :
+  # sur han (18 déc. 2026), filtres IPv4 coupés, l'IPv6 était encore
+  # filtrée en amont et beryl ne regardait que l'IPv4.
   module OvhFirewall
     extend self
 
@@ -27,21 +33,28 @@ module Beryl::Adapter
       {key: "edge", segment: "firewall", field: "enabled"},
     ]
 
-    # Bloc de l'IP dans le chemin de l'API (`141.94.97.138/32`, `/` encodé).
-    # Pur.
-    def block(ip : String) : String
-      URI.encode_path_segment("#{ip}/32")
+    # Bloc de l'IP dans le chemin de l'API, `/` encodé
+    # (`141.94.97.138%2F32`, `2001:db8::%2F64`) ; les `:` restent bruts,
+    # comme dans le shard api-ovh (`encode_ip`). IPv4 : `/32` ; IPv6 : le
+    # bloc donné, obligatoire. Pur.
+    def block(ip : String, ipv6_block : String? = nil) : String
+      cidr = if ip.includes?(':')
+               ipv6_block || raise Error.new(I18n.t("adapter.ovh.firewall.no_ipv6_block", ip: ip))
+             else
+               "#{ip}/32"
+             end
+      cidr.gsub('/', "%2F")
     end
 
     # Chemin d'un filtre pour l'IP (`segment` : `game` ou `firewall`). Pur.
-    def path(ip : String, segment : String) : String
-      "/ip/#{block(ip)}/#{segment}/#{ip}"
+    def path(ip : String, segment : String, ipv6_block : String? = nil) : String
+      "/ip/#{block(ip, ipv6_block)}/#{segment}/#{ip}"
     end
 
     # État des deux filtres et de l'absorption anti-DDoS.
-    def state(client : OvhApi::Client, ip : String, trace : IO? = nil) : FirewallState
-      filters = FILTERS.map { |f| filter(client, ip, f[:key], f[:segment], f[:field], trace) }
-      mitigated, error = list(client, "/ip/#{block(ip)}/mitigation", trace)
+    def state(client : OvhApi::Client, ip : String, trace : IO? = nil, ipv6_block : String? = nil) : FirewallState
+      filters = FILTERS.map { |f| filter(client, ip, ipv6_block, f[:key], f[:segment], f[:field], trace) }
+      mitigated, error = list(client, "/ip/#{block(ip, ipv6_block)}/mitigation", trace)
       note = if error
                I18n.t("adapter.ovh.firewall.mitigation.error", message: error)
              elsif mitigated.includes?(ip)
@@ -54,23 +67,23 @@ module Beryl::Adapter
 
     # Pose l'état voulu sur les filtres présents qui en diffèrent. Rend les
     # libellés des filtres changés (vide : rien à faire).
-    def set(client : OvhApi::Client, ip : String, current : FirewallState, on : Bool, trace : IO? = nil) : Array(String)
+    def set(client : OvhApi::Client, ip : String, current : FirewallState, on : Bool, trace : IO? = nil, ipv6_block : String? = nil) : Array(String)
       done = [] of String
       FILTERS.zip(current.filters) do |f, state|
         next unless state.to_change?(on)
-        call(client, "PUT", path(ip, f[:segment]), trace, {f[:field] => on})
+        call(client, "PUT", path(ip, f[:segment], ipv6_block), trace, {f[:field] => on})
         done << state.label
       end
       done
     end
 
     # Un filtre : absent si l'IP n'est pas dans la liste d'OVH.
-    private def filter(client : OvhApi::Client, ip : String, key : String, segment : String, field : String, trace : IO?) : FirewallFilter
+    private def filter(client : OvhApi::Client, ip : String, ipv6_block : String?, key : String, segment : String, field : String, trace : IO?) : FirewallFilter
       label = key == "game" ? I18n.t("adapter.ovh.firewall.filter.game") : I18n.t("adapter.ovh.firewall.filter.edge")
-      listed, error = list(client, "/ip/#{block(ip)}/#{segment}", trace)
+      listed, error = list(client, "/ip/#{block(ip, ipv6_block)}/#{segment}", trace)
       return FirewallFilter.new(label, false, nil, error) if error
       return FirewallFilter.new(label, false, nil) unless listed.includes?(ip)
-      FirewallFilter.new(label, true, call(client, "GET", path(ip, segment), trace).try(&.[field]?.try(&.as_bool?)))
+      FirewallFilter.new(label, true, call(client, "GET", path(ip, segment, ipv6_block), trace).try(&.[field]?.try(&.as_bool?)))
     end
 
     # Liste d'IP rendue par l'API, et le message d'OVH s'il a répondu 404

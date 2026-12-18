@@ -27,6 +27,7 @@ adapter:
         error: "absorption anti-DDoS non lue — %{message}"
         "off": "absorption anti-DDoS au repos"
         "on": "absorption anti-DDoS EN COURS (auto ou permanente)"
+      no_ipv6_block: "bloc IPv6 de %{ip} inconnu : il faut `inventory.ipv6_block` (beryl info --refresh --apply), jamais déduit de l'adresse"
     no_ip_block: "OVH ne déclare aucun bloc contenant %{ip} pour %{server} (blocs déclarés : %{blocks})"
     os_install:
       all_disks: "tous"
@@ -647,11 +648,12 @@ firewall:
   disabled: "%{host} (%{ip}) : coupé — %{filters}"
   enabled: "%{host} (%{ip}) : remis en service — %{filters}"
   missing_scope: "beryl : portée non précisée. USAGE : beryl firewall <portée> [on|off] [--apply]"
+  no_ipv6_block: "%{host} (%{ip}) : IPv6 ignorée — fiche sans `inventory.ipv6_block` (beryl info --refresh --apply)"
   nothing_to_do: "%{host} (%{ip}) : rien à changer — %{status}"
   option:
     apply: "Applique réellement (sinon : dry-run, affiche ce qui changerait)"
     debug: "Affiche sur la sortie d'erreur chaque requête à l'API de l'hébergeur et sa réponse brute"
-  out_of_scope: "hébergeur sans pare-feu pilotable par beryl, ou fiche sans `inventory.ipv4` (beryl info --refresh --apply)"
+  out_of_scope: "hébergeur sans pare-feu pilotable par beryl, ou fiche sans `inventory.ipv4` ni `inventory.ipv6` (beryl info --refresh --apply)"
   regen_hint: "  Régénérez la clé d'API de beryl : beryl add-provider %{provider} --account=%{account} --regen-credentials"
   state: "%{host} (%{ip}) : %{status}"
   status:
@@ -662,7 +664,7 @@ firewall:
     unknown: "illisible"
   usage: |-
     USAGE : beryl firewall <portée> [on|off] [--apply] [--debug]
-            Pare-feu de l'hébergeur sur l'IPv4 publique (OVH : mode pare-feu GAME, UDP limité aux règles de jeu, et pare-feu réseau).
+            Pare-feu de l'hébergeur sur l'IPv4 publique et sur le bloc IPv6 (OVH : mode pare-feu GAME, UDP limité aux règles de jeu, et pare-feu réseau).
             Sans on/off : état ; off : le coupe (filtrage par pf) ; on : le remet. DRY-RUN, --apply pour agir.
             Portée : serveur, domaine ou société. L'absorption anti-DDoS d'OVH reste toujours active.
   values_label: "états"

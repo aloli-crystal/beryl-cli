@@ -10,8 +10,8 @@ private alias OvhFirewall = Beryl::Adapter::OvhFirewall
 
 # IP sous protection GAME (mode pare-feu `game_mode`, nil : 404 d'OVH) ;
 # pare-feu réseau créé (`edge`, actif ou non) ou absent (nil : liste vide).
-private def stub_ip(t : FakeOvhTransport, ip : String, game_mode : Bool?, edge : Bool?) : Nil
-  block = Regex.escape(URI.encode_path_segment("#{ip}/32"))
+private def stub_ip(t : FakeOvhTransport, ip : String, game_mode : Bool?, edge : Bool?, cidr : String? = nil) : Nil
+  block = Regex.escape((cidr || "#{ip}/32").gsub('/', "%2F"))
   addr = Regex.escape(ip)
   if game_mode.nil?
     t.stub("GET", /\/ip\/#{block}\/game$/, status: 404, body: %({"message":"not found"}))
@@ -46,10 +46,15 @@ private def fresh_ovh(t : FakeOvhTransport) : Beryl::CLI::AdapterScope::Fresh
 end
 
 # Les deux serveurs de la fixture (`inventory.ipv4`) : GAME actif, pare-feu
-# réseau absent.
-private def fleet_transport : FakeOvhTransport
+# réseau absent. neuf a aussi une IPv6 (`inventory.ipv6`, bloc /56) :
+# `game_v6` y règle le mode pare-feu GAME (nil : 404 d'OVH).
+private NEUF_V6       = "2001:db8:364:3e00::1"
+private NEUF_V6_BLOCK = "2001:db8:364:3e00::/56"
+
+private def fleet_transport(game_v6 : Bool? = nil) : FakeOvhTransport
   t = FakeOvhTransport.new
   {"203.0.113.10", "203.0.113.11"}.each { |ip| stub_ip(t, ip, true, nil) }
+  stub_ip(t, NEUF_V6, game_v6, nil, NEUF_V6_BLOCK)
   t
 end
 
@@ -57,6 +62,22 @@ describe Beryl::Adapter::OvhFirewall do
   it "chemins : bloc /32 encodé, puis l'IP" do
     OvhFirewall.path(IP, "game").should eq "/ip/141.94.97.138%2F32/game/141.94.97.138"
     OvhFirewall.path(IP, "firewall").should eq "/ip/141.94.97.138%2F32/firewall/141.94.97.138"
+  end
+
+  it "chemins IPv6 : le bloc donné, `/` encodé, `:` bruts" do
+    OvhFirewall.path("2001:db8::1", "game", "2001:db8::/64").should eq "/ip/2001:db8::%2F64/game/2001:db8::1"
+  end
+
+  it "IPv6 sans bloc : refusée, jamais de bloc déduit de l'adresse" do
+    expect_raises(Beryl::Adapter::Error, /ipv6_block/) { OvhFirewall.block("2001:db8::1") }
+  end
+
+  it "état IPv6 : interroge le bloc, pas un /32" do
+    t = FakeOvhTransport.new
+    stub_ip(t, "2001:db8::1", true, nil, "2001:db8::/64")
+    s = OvhFirewall.state(build_fake_ovh_client(t), "2001:db8::1", ipv6_block: "2001:db8::/64")
+    s.filters.first.enabled.should be_true
+    t.requests.map(&.url.split("/ip/").last).should contain "2001:db8::%2F64/game"
   end
 
   it "état : mode pare-feu GAME actif, pare-feu réseau absent" do
@@ -151,6 +172,16 @@ describe Beryl::CLI::Firewall do
     t = fleet_transport
     Beryl::CLI::Firewall.run(CONFIG, ["initech.example", "off", "--apply"], fresh: fresh_ovh(t)).should eq(Beryl::CLI::Firewall::EXIT_OK)
     puts_of(t).sort.should eq [
+      %(203.0.113.10%2F32/game/203.0.113.10 {"firewallModeEnabled":false}),
+      %(203.0.113.11%2F32/game/203.0.113.11 {"firewallModeEnabled":false}),
+    ]
+  end
+
+  it "off --apply : coupe aussi le filtre du bloc IPv6, à part de l'IPv4" do
+    t = fleet_transport(game_v6: true)
+    Beryl::CLI::Firewall.run(CONFIG, ["initech.example", "off", "--apply"], fresh: fresh_ovh(t)).should eq(Beryl::CLI::Firewall::EXIT_OK)
+    puts_of(t).sort.should eq [
+      %(2001:db8:364:3e00::%2F56/game/2001:db8:364:3e00::1 {"firewallModeEnabled":false}),
       %(203.0.113.10%2F32/game/203.0.113.10 {"firewallModeEnabled":false}),
       %(203.0.113.11%2F32/game/203.0.113.11 {"firewallModeEnabled":false}),
     ]

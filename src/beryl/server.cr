@@ -126,12 +126,12 @@ module Beryl
       call("check_rescue_key!") { |c| c.check_rescue_key!(ref, public_key) }
     end
 
-    def edge_firewall(ip : String) : Adapter::FirewallState
-      call("edge_firewall") { |c| c.edge_firewall(ip) }
+    def edge_firewall(ip : String, ipv6_block : String? = nil) : Adapter::FirewallState
+      call("edge_firewall") { |c| c.edge_firewall(ip, ipv6_block) }
     end
 
-    def edge_firewall!(ip : String, enabled : Bool) : Array(String)
-      call("edge_firewall!") { |c| c.edge_firewall!(ip, enabled) }
+    def edge_firewall!(ip : String, enabled : Bool, ipv6_block : String? = nil) : Array(String)
+      call("edge_firewall!") { |c| c.edge_firewall!(ip, enabled, ipv6_block) }
     end
 
     def os_images : Array(String)

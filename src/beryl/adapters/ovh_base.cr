@@ -93,12 +93,12 @@ module Beryl::Adapter
     # --- Commun aux deux produits ---
 
     # Filtres d'OVH sur l'IP (`OvhFirewall`) : dédiés et VPS, par `/ip`.
-    def edge_firewall(ip : String) : FirewallState
-      OvhFirewall.state(client, ip, trace)
+    def edge_firewall(ip : String, ipv6_block : String? = nil) : FirewallState
+      OvhFirewall.state(client, ip, trace, ipv6_block)
     end
 
-    def edge_firewall!(ip : String, enabled : Bool) : Array(String)
-      OvhFirewall.set(client, ip, OvhFirewall.state(client, ip, trace), enabled, trace)
+    def edge_firewall!(ip : String, enabled : Bool, ipv6_block : String? = nil) : Array(String)
+      OvhFirewall.set(client, ip, OvhFirewall.state(client, ip, trace, ipv6_block), enabled, trace, ipv6_block)
     end
 
     # OVH pose le reverse par BLOC : le chemin porte le bloc, `ipReverse`

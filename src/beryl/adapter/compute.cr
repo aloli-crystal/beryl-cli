@@ -106,14 +106,15 @@ module Beryl::Adapter
     end
 
     # Pare-feu amont de l'hébergeur pour l'IP donnée (lecture seule).
-    def edge_firewall(ip : String) : FirewallState
+    # IPv6 : `ipv6_block`, le bloc qui la contient (`inventory.ipv6_block`).
+    def edge_firewall(ip : String, ipv6_block : String? = nil) : FirewallState
       unsupported!("edge_firewall")
     end
 
     # Pose l'état voulu sur les filtres présents qui en diffèrent ; n'en
     # crée jamais. Rend les libellés des filtres changés (vide : rien à
     # faire).
-    def edge_firewall!(ip : String, enabled : Bool) : Array(String)
+    def edge_firewall!(ip : String, enabled : Bool, ipv6_block : String? = nil) : Array(String)
       unsupported!("edge_firewall!")
     end
 
