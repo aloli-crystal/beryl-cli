@@ -107,6 +107,15 @@ apply:
     would_install: "%{path} : FreeBSD %{release} installé en pkgbase (%{size}, compte %{user}, mfsBSD %{image}) (dry-run)"
   netif6:
     bad_gateway: "passerelle IPv6 illisible : %{gateway}"
+    linux:
+      done: "%{iface} : %{address}/%{prefixlen} posée à chaud et dans %{path}"
+      missing_iface: "interface %{iface} absente — précisez `iface:`"
+      netplan_refused: "%{path} refusé par `netplan generate`, retiré : %{error}"
+      no_iface: "auto-détection de l'interface publique impossible (pas de route IPv4 par défaut) — précisez `iface:`"
+      no_netplan: "netplan absent : seule la configuration réseau par netplan (Debian, Ubuntu) est prise en charge"
+      ok: "%{iface} déjà en %{address}"
+      plan: "%{iface} → %{address}/%{prefixlen}, à chaud et dans %{path} (dry-run)"
+      route: "route IPv6 par défaut de l'installeur via %{found}, %{gateway} attendue (passerelle de la fiche) — à vérifier avant de poser l'adresse"
   sshd_config_set:
     not_repeatable: "%{directive} n'accepte qu'une valeur, la commande en rend plusieurs : %{values}"
 bake-seed:

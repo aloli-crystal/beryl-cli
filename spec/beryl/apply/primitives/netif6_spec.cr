@@ -203,3 +203,79 @@ describe "Beryl::Apply::Netif6.canonical" do
     Beryl::Apply::Netif6.canonical("pas-une-ip").should eq("pas-une-ip")
   end
 end
+
+describe "Beryl::Apply::Netif6 sous Linux (installé par l'hébergeur)" do
+  linux = Beryl::Apply::Context.new(os: Beryl::Apply::LINUX)
+  gw = "2001:41d0:303:fdff:ff:ff:ff:ff"
+  route = "default via #{gw} dev enp1s0f0 proto static metric 1024 onlink pref medium\n"
+
+  # État de ren après l'installation OVH : `<bloc>::` seule, route vers la passerelle.
+  ren = ->(addrs : String, file : String) do
+    sh = FakeShell.new
+    sh.stub(/ip -4 route show default/, stdout: "default via 141.94.99.254 dev enp1s0f0 proto dhcp\n")
+    sh.stub(/ip -6 route show default/, stdout: route)
+    sh.stub(/ip -6 -o addr show dev enp1s0f0/, stdout: addrs)
+    sh.stub(/cat \/etc\/netplan\/60-ipv6.yaml/, stdout: file)
+    sh
+  end
+  only_block = "2: enp1s0f0    inet6 2001:41d0:303:fd08::/64 scope global \\       valid_lft forever preferred_lft forever\n"
+  both = only_block + "2: enp1s0f0    inet6 2001:41d0:303:fd08::1/64 scope global \\       valid_lft forever preferred_lft forever\n"
+  p = params({"address" => "2001:41d0:303:fd08::1", "gateway" => gw})
+
+  it "est déclarée pour FreeBSD et Linux" do
+    Beryl::Apply::Netif6.new.systems.should eq([Beryl::Apply::FREEBSD, Beryl::Apply::LINUX])
+  end
+
+  it "ajoute l'adresse de la fiche par netplan et à chaud, sans toucher au fichier de l'installeur" do
+    sh = ren.call(only_block, "")
+    r = Beryl::Apply::Netif6.new.apply(sh, p, false, linux)
+    r.outcome.should eq(Beryl::Apply::Outcome::Applied)
+    sh.writes.size.should eq(1)
+    sh.writes.first.path.should eq("/etc/netplan/60-ipv6.yaml")
+    sh.writes.first.mode.should eq("0600")
+    sh.writes.first.content.should contain(%(    enp1s0f0:\n      addresses:\n      - "2001:41d0:303:fd08::1/64"\n))
+    sh.ran?(/netplan generate/).should be_true
+    sh.ran?(/ip -6 addr add '?2001:41d0:303:fd08::1\/64'? dev '?enp1s0f0/).should be_true
+    sh.ran?(/netplan apply|50-cloud-init|sysrc|ifconfig/).should be_false
+  end
+
+  it "ne fait rien quand l'adresse et le fichier sont en place" do
+    sh = ren.call(both, Beryl::Apply::Netif6.netplan("enp1s0f0", "2001:41d0:303:fd08::1", "64"))
+    Beryl::Apply::Netif6.new.apply(sh, p, false, linux).outcome.should eq(Beryl::Apply::Outcome::Skipped)
+    sh.writes.should be_empty
+  end
+
+  it "ne fait que simuler sans --apply" do
+    sh = ren.call(only_block, "")
+    Beryl::Apply::Netif6.new.apply(sh, p, true, linux).outcome.should eq(Beryl::Apply::Outcome::Applied)
+    sh.writes.should be_empty
+    sh.ran?(/ip -6 addr add|netplan generate/).should be_false
+  end
+
+  it "retire un fichier que netplan refuse" do
+    sh = ren.call(only_block, "")
+    sh.stub(/netplan generate/, stdout: "Error in network definition", exit_code: 1)
+    Beryl::Apply::Netif6.new.apply(sh, p, false, linux).outcome.should eq(Beryl::Apply::Outcome::Failed)
+    sh.ran?(/rm -f \/etc\/netplan\/60-ipv6.yaml/).should be_true
+    sh.ran?(/ip -6 addr add/).should be_false
+  end
+
+  it "échoue si la route par défaut de l'installeur ne va pas vers la passerelle de la fiche" do
+    sh = ren.call(only_block, "")
+    sh.stub(/ip -6 route show default/, stdout: "")
+    Beryl::Apply::Netif6.new.apply(sh, p, false, linux).outcome.should eq(Beryl::Apply::Outcome::Failed)
+    sh.writes.should be_empty
+  end
+
+  it "échoue sans netplan" do
+    sh = ren.call(only_block, "")
+    sh.stub(/command -v netplan/, exit_code: 1)
+    Beryl::Apply::Netif6.new.apply(sh, p, false, linux).outcome.should eq(Beryl::Apply::Outcome::Failed)
+  end
+
+  it "linux_default_via : passerelle canonique, nil sans route" do
+    Beryl::Apply::Netif6.linux_default_via(route).should eq("2001:41d0:303:fdff:ff:ff:ff:ff")
+    Beryl::Apply::Netif6.linux_default_via("default via fe80::1 dev eno1 proto static\n").should eq("fe80::1")
+    Beryl::Apply::Netif6.linux_default_via("").should be_nil
+  end
+end

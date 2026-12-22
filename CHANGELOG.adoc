@@ -9,6 +9,20 @@ et ce projet suit https://semver.org/lang/fr/[Semantic Versioning].
 
 == [Non publié]
 
+=== `netif6` sous Linux : l'adresse de la fiche par netplan (0.7.58)
+
+* Debian/Ubuntu installée par l'hébergeur (`beryl os-install`) :
+  l'installeur d'OVH ne pose que `<bloc>::`, pas l'adresse de la fiche
+  (`<bloc>::1`), qui restait injoignable (ren, 21 décembre 2026). `netif6`
+  la pose désormais aussi sous Linux : fichier `/etc/netplan/60-ipv6.yaml`
+  (celui de l'installeur n'est pas retouché), validé par `netplan generate`
+  (retiré s'il est refusé), adresse activée à chaud par `ip -6 addr add`,
+  sans `netplan apply`.
+* La route par défaut reste celle de l'installeur ; elle est vérifiée, et
+  l'étape échoue si elle ne va pas vers la passerelle de la fiche. Sans
+  netplan, l'étape échoue aussi (aucun défaut silencieux).
+* Recette `netif-ipv6` (beryl-recipes) ouverte à Linux.
+
 === `netif6` : le /64 de la passerelle sur le lien (0.7.57)
 
 * Passerelle IPv6 globale (OVH) : la route « sur le lien » couvre le /64

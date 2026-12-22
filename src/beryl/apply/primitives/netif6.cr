@@ -56,9 +56,58 @@ module Beryl::Apply
   # la reçoit aussi. Une ancienne route hôte `/128` vers la passerelle reste
   # en table jusqu'au redémarrage, sans gêne (même interface).
   #         iface: auto              # optionnel (défaut : l'interface publique)
+  #
+  # LINUX (Debian/Ubuntu installée par l'hébergeur, `beryl os-install`) :
+  # l'installeur d'OVH (cloud-init) écrit `/etc/netplan/50-cloud-init.yaml`
+  # avec l'adresse `<bloc>::` et la route par défaut vers la passerelle ; il
+  # ne pose PAS l'adresse de la fiche (`<bloc>::1`), injoignable donc (ren,
+  # 21 déc. 2026). La primitive ajoute cette adresse dans un fichier à elle,
+  # `NETPLAN_PATH` (netplan additionne les adresses des fichiers), valide par
+  # `netplan generate` et l'active à chaud par `ip -6 addr add` — jamais de
+  # `netplan apply`, ni de retouche du fichier de l'installeur, que cloud-init
+  # peut réécrire. Les autres adresses et la route restent à l'installeur :
+  # la route par défaut est seulement VÉRIFIÉE (absente ou vers une autre
+  # passerelle → échec explicite) ; le /64 de la passerelle n'est pas posé,
+  # Linux répondant aux routeurs voisins sans lui (10/10 sur ren).
   class Netif6 < Primitive
     def name : String
       "netif6"
+    end
+
+    # FreeBSD (rc.conf) et Linux (netplan).
+    def systems : Array(String)
+      [FREEBSD, LINUX]
+    end
+
+    # Fichier netplan de beryl, lu APRÈS celui de l'installeur (`50-…`).
+    NETPLAN_PATH = "/etc/netplan/60-ipv6.yaml"
+
+    # Contenu de `NETPLAN_PATH` : la seule adresse de la fiche. Pur, exposé
+    # pour test.
+    def self.netplan(iface : String, address : String, prefixlen : String) : String
+      <<-YAML
+      # beryl netif6
+      network:
+        version: 2
+        ethernets:
+          #{iface}:
+            addresses:
+            - "#{address}/#{prefixlen}"
+
+      YAML
+    end
+
+    # Passerelle de la route par défaut dans `ip -6 route show default`
+    # (mot qui suit `via`), forme canonique ; nil sans route. Pur, exposé
+    # pour test.
+    def self.linux_default_via(output : String) : String?
+      output.each_line do |line|
+        words = line.split
+        next unless words.first? == "default"
+        i = words.index("via")
+        return canonical(words[i + 1]) if i && i + 1 < words.size
+      end
+      nil
     end
 
     # Valeur `ifconfig_<iface>_ipv6` pour rc.conf. Pur, exposé pour test.
@@ -116,6 +165,7 @@ module Beryl::Apply
       prefixlen = (string(params, "prefixlen") || "64").strip
       gateway = (string(params, "gateway") || "fe80::1").strip
       iface = (string(params, "iface") || "auto").strip
+      return apply_linux(shell, address, prefixlen, gateway, iface, dry_run) if context.os == LINUX
 
       # Auto-détection : l'interface PUBLIQUE = celle de la route par défaut
       # (contraire de `netif`, qui vise l'interface privée vRack).
@@ -224,6 +274,60 @@ module Beryl::Apply
       end
       dropped = stale.empty? ? "" : " ; retirée(s) : #{stale.join(", ")}"
       StepResult.applied("#{iface} : #{address} prefixlen #{prefixlen} + défaut via #{gw}#{dropped}")
+    end
+
+    # Branche Linux (voir l'en-tête) : adresse de la fiche dans `NETPLAN_PATH`
+    # et à chaud ; route par défaut de l'installeur vérifiée.
+    private def apply_linux(shell : Shell, address : String, prefixlen : String, gateway : String,
+                            iface : String, dry_run : Bool) : StepResult
+      # Interface publique = celle de la route par défaut IPv4.
+      if iface.empty? || iface == "auto"
+        out = shell.exec("ip -4 route show default 2>/dev/null", raise_on_error: false).stdout
+        iface = out.each_line.compact_map { |l| w = l.split; i = w.index("dev"); i && w[i + 1]? }.first? || ""
+        return StepResult.failed(I18n.t("apply.netif6.linux.no_iface")) if iface.empty?
+      end
+      q = Process.quote(iface)
+      unless Primitive.probe?(shell, "ip link show dev #{q} >/dev/null 2>&1")
+        return StepResult.failed(I18n.t("apply.netif6.linux.missing_iface", iface: iface))
+      end
+      unless Primitive.probe?(shell, "command -v netplan >/dev/null 2>&1")
+        return StepResult.failed(I18n.t("apply.netif6.linux.no_netplan"))
+      end
+
+      gw = self.class.canonical(gateway.partition('%')[0])
+      via = self.class.linux_default_via(shell.exec("ip -6 route show default 2>/dev/null", raise_on_error: false).stdout)
+      unless via == gw
+        return StepResult.failed(I18n.t("apply.netif6.linux.route", gateway: gw, found: via || "-"))
+      end
+
+      wanted = self.class.canonical(address)
+      current = shell.exec("ip -6 -o addr show dev #{q} scope global 2>/dev/null", raise_on_error: false)
+        .stdout.each_line.compact_map { |l| w = l.split; i = w.index("inet6"); i && w[i + 1]?.try(&.partition('/')[0]) }
+        .map { |a| self.class.canonical(a) }
+      has_addr = current.includes?(wanted)
+      content = self.class.netplan(iface, address, prefixlen)
+      file_ok = shell.exec("cat #{NETPLAN_PATH} 2>/dev/null", raise_on_error: false).stdout == content
+
+      if has_addr && file_ok
+        return StepResult.skipped(I18n.t("apply.netif6.linux.ok", iface: iface, address: address))
+      end
+      if dry_run
+        return StepResult.applied(I18n.t("apply.netif6.linux.plan", iface: iface, address: address, prefixlen: prefixlen, path: NETPLAN_PATH))
+      end
+
+      unless file_ok
+        shell.write_file(NETPLAN_PATH, content, mode: "0600")
+        check = shell.exec("netplan generate 2>&1", raise_on_error: false)
+        unless check.success?
+          # Un fichier refusé ne doit pas attendre le prochain démarrage.
+          shell.exec("rm -f #{NETPLAN_PATH}", raise_on_error: false)
+          return StepResult.failed(I18n.t("apply.netif6.linux.netplan_refused", path: NETPLAN_PATH, error: check.stdout.strip))
+        end
+      end
+      unless has_addr
+        shell.exec("ip -6 addr add #{Process.quote("#{address}/#{prefixlen}")} dev #{q}")
+      end
+      StepResult.applied(I18n.t("apply.netif6.linux.done", iface: iface, address: address, prefixlen: prefixlen, path: NETPLAN_PATH))
     end
 
     # IPv6 GLOBALES de l'interface à retirer : ni voulues, ni link-local
